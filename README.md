@@ -26,6 +26,23 @@ weights.
 
 ## Quick Start
 
+> **Local Windows setup / 本地运行说明（2026-12-17）**：本机为 Windows + RTX 5060 Ti 16 GB，
+> 项目已自带 `.venv/`（复用 conda `video` 的 torch，Windows 专用额外包在 venv 内）与 `checkpoints/`
+> 权重（二者均不入 git）；`pyproject.toml` 的 `uv` 环境锁定为 Linux，不要直接在本机 `uv sync`。
+> 在本项目根目录运行（示例；16 GB 卡建议用小分辨率输入，上游 `assets/demo/input.mp4` 为 488×830，
+> 4× 输出 1952×3320≈6.5 MP，本机容易触发共享内存回退）：
+>
+> ```powershell
+> .venv\Scripts\python.exe inference.py --input your_clip.mp4 ^
+>   --output outputs\result_x4.mp4 --scale 4 --frames 31 ^
+>   --no-compile-blocks --no-compile-decoder
+> ```
+>
+> 环境、权重、性能基线、已验证的冒烟命令与已知坑见
+> [docs/本地环境与性能基线-20261217.md](docs/本地环境与性能基线-20261217.md)；
+> 性能优化交接（PyTorch/ONNX/TensorRT 基线、原生 CUDA、AMD Vulkan）见
+> [docs/性能优化交接-20261217.md](docs/性能优化交接-20261217.md)。
+
 **Requirements:** Linux x86-64, Python 3.11–3.13, an NVIDIA GPU, and a CUDA
 13.0-compatible driver. Install [uv](https://docs.astral.sh/uv/getting-started/installation/)
 before running these commands.
