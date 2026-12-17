@@ -10,3 +10,10 @@ dist/
 outputs/
 checkpoints/*.safetensors
 checkpoints/*.state
+benchmarks/results/
+benchmarks/engines/
+benchmarks/reference/
+benchmarks/export/
+task_plan.md
+findings.md
+progress.md
