@@ -1,0 +1,9 @@
+[io-mem] measuring B0
+[io-mem] B0: input 0.49 MiB, output 7.91 MiB, prep_peak 0.104 GiB, out_peak 0.034 GiB
+[io-mem] measuring B1
+[io-mem] B1: input 13.40 MiB, output 214.45 MiB, prep_peak 0.867 GiB, out_peak 0.137 GiB
+[io-mem] measuring B2
+[io-mem] B2: input 4.42 MiB, output 70.77 MiB, prep_peak 0.287 GiB, out_peak 0.045 GiB
+[io-mem] measuring B3
+[io-mem] B3: input 35.34 MiB, output 565.44 MiB, prep_peak 2.288 GiB, out_peak 0.363 GiB
+[io-mem] wrote benchmarks\evidence\20261218_io_memory\io_memory.json
