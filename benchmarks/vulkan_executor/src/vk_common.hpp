@@ -139,6 +139,10 @@ struct VkRuntime {
   VkCommandPool cmd_pool = VK_NULL_HANDLE;
   VkCommandBuffer cmd = VK_NULL_HANDLE;
   VkFence fence = VK_NULL_HANDLE;
+  VkCommandBuffer cmd_b[2]{};
+  VkFence fence_b[2]{};
+  bool fence_busy[2]{false, false};
+  int cur_slot = 0;
   VkQueryPool qpool = VK_NULL_HANDLE;
   VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
   VkPipelineLayout pl = VK_NULL_HANDLE;
@@ -166,10 +170,17 @@ struct VkRuntime {
   void destroy_buffer(Buffer& b);
   void submit_sync();
   void xfer_submit_copy(VkBuffer src, VkBuffer dst, uint64_t size);
+  void xfer_submit_copy_hole(VkBuffer src, VkBuffer dst, uint64_t size, uint64_t holeOff, uint64_t holeLen);
+  void xfer_submit_copy_holes(VkBuffer src, VkBuffer dst, uint64_t size, const uint64_t* holeOff, const uint64_t* holeLen, uint32_t nHoles);
   void xfer_wait();
   void record_begin();
   void record_end_submit();
+  void begin_slot(int s, bool reset_desc);
+  void end_submit_async();
+  void wait_slot(int s);
+  void wait_all_slots();
   void barrier_all();
+  void barrier_compute();
   void copy_buf(VkBuffer src, VkBuffer dst, VkDeviceSize src_off, VkDeviceSize dst_off, VkDeviceSize size);
   void fill_zero(Buffer& b);
   MemBudget query_budget();
@@ -369,10 +380,12 @@ void VkRuntime::create_cmd_and_desc() {
   cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
   VK_CHECK(vkCreateCommandPool(dev, &cpci, nullptr, &cmd_pool));
   VkCommandBufferAllocateInfo cbai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-  cbai.commandPool = cmd_pool; cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cbai.commandBufferCount = 1;
-  VK_CHECK(vkAllocateCommandBuffers(dev, &cbai, &cmd));
+  cbai.commandPool = cmd_pool; cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cbai.commandBufferCount = 2;
+  VK_CHECK(vkAllocateCommandBuffers(dev, &cbai, cmd_b));
   VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-  VK_CHECK(vkCreateFence(dev, &fci, nullptr, &fence));
+  VK_CHECK(vkCreateFence(dev, &fci, nullptr, &fence_b[0]));
+  VK_CHECK(vkCreateFence(dev, &fci, nullptr, &fence_b[1]));
+  cmd = cmd_b[0]; fence = fence_b[0];
   VkQueryPoolCreateInfo qpci{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
   qpci.queryType = VK_QUERY_TYPE_TIMESTAMP; qpci.queryCount = 64;
   VK_CHECK(vkCreateQueryPool(dev, &qpci, nullptr, &qpool));
@@ -472,24 +485,89 @@ void VkRuntime::xfer_submit_copy(VkBuffer src, VkBuffer dst, uint64_t size) {
   xfer_in_flight = true;
 }
 
+void VkRuntime::xfer_submit_copy_holes(VkBuffer src, VkBuffer dst, uint64_t size, const uint64_t* holeOff, const uint64_t* holeLen, uint32_t nHoles) {
+  if (!has_xfer_queue) { fprintf(stderr, "no dedicated transfer queue\n"); exit(1); }
+  if (xfer_in_flight) { fprintf(stderr, "xfer queue already busy\n"); exit(1); }
+  VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+  bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+  VK_CHECK(vkBeginCommandBuffer(xfer_cmd, &bi));
+  if (nHoles > 14) nHoles = 14;
+  VkBufferCopy cs[16];
+  uint32_t n = 0;
+  uint64_t pos = 0;
+  for (uint32_t i = 0; i < nHoles; ++i) {
+    uint64_t ho = holeOff[i], hl = holeLen[i];
+    if (hl == 0 || ho >= size) continue;
+    if (ho > pos) cs[n++] = {pos, pos, ho - pos};
+    uint64_t end = ho + hl;
+    if (end > pos) pos = end;
+    if (pos >= size) break;
+  }
+  if (pos < size) cs[n++] = {pos, pos, size - pos};
+  if (n) vkCmdCopyBuffer(xfer_cmd, src, dst, n, cs);
+  VK_CHECK(vkEndCommandBuffer(xfer_cmd));
+  vkResetFences(dev, 1, &xfer_fence);
+  VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+  si.commandBufferCount = 1; si.pCommandBuffers = &xfer_cmd;
+  VK_CHECK(vkQueueSubmit(xfer_queue, 1, &si, xfer_fence));
+  xfer_in_flight = true;
+}
+
+void VkRuntime::xfer_submit_copy_hole(VkBuffer src, VkBuffer dst, uint64_t size, uint64_t holeOff, uint64_t holeLen) {
+  if (holeLen == 0) xfer_submit_copy(src, dst, size);
+  else xfer_submit_copy_holes(src, dst, size, &holeOff, &holeLen, 1);
+}
+
 void VkRuntime::xfer_wait() {
   if (!xfer_in_flight) return;
   VK_CHECK(vkWaitForFences(dev, 1, &xfer_fence, VK_TRUE, UINT64_MAX));
   xfer_in_flight = false;
 }
 
-void VkRuntime::record_begin() {
+void VkRuntime::wait_slot(int s) {
+  if (fence_busy[s]) {
+    VK_CHECK(vkWaitForFences(dev, 1, &fence_b[s], VK_TRUE, UINT64_MAX));
+    fence_busy[s] = false;
+  }
+}
+
+void VkRuntime::wait_all_slots() {
+  wait_slot(0);
+  wait_slot(1);
+}
+
+void VkRuntime::begin_slot(int s, bool reset_desc) {
+  wait_slot(s);
+  cur_slot = s;
+  cmd = cmd_b[s];
+  fence = fence_b[s];
   vkResetCommandBuffer(cmd, 0);
-  vkResetDescriptorPool(dev, dpool, 0);
-  sets_used = 0;
+  if (reset_desc) {
+    vkResetDescriptorPool(dev, dpool, 0);
+    sets_used = 0;
+  }
   VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   VK_CHECK(vkBeginCommandBuffer(cmd, &bi));
 }
 
-void VkRuntime::record_end_submit() {
+void VkRuntime::end_submit_async() {
   VK_CHECK(vkEndCommandBuffer(cmd));
-  submit_sync();
+  VkFence f = fence_b[cur_slot];
+  VK_CHECK(vkResetFences(dev, 1, &f));
+  VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+  si.commandBufferCount = 1; si.pCommandBuffers = &cmd;
+  VK_CHECK(vkQueueSubmit(queue, 1, &si, f));
+  fence_busy[cur_slot] = true;
+}
+
+void VkRuntime::record_begin() {
+  begin_slot(0, true);
+}
+
+void VkRuntime::record_end_submit() {
+  end_submit_async();
+  wait_slot(cur_slot);
 }
 
 void VkRuntime::barrier_all() {
@@ -497,6 +575,14 @@ void VkRuntime::barrier_all() {
   mb.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
   mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
   vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                       0, 1, &mb, 0, nullptr, 0, nullptr);
+}
+
+void VkRuntime::barrier_compute() {
+  VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+  mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+  mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+  vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                        0, 1, &mb, 0, nullptr, 0, nullptr);
 }
 
@@ -570,7 +656,7 @@ void VkRuntime::dispatch(const char* pipe_name, uint32_t gx, uint32_t gy, uint32
     writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[i].pBufferInfo = &dbi[i];
   }
   vkUpdateDescriptorSets(dev, NUM_BINDINGS, writes, 0, nullptr);
-  if (add_barrier) barrier_all();
+  if (add_barrier) barrier_compute();
   VkPipeline pipe = get_pipeline(pipe_name);
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &dset, 0, nullptr);

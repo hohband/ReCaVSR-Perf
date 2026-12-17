@@ -1,0 +1,4 @@
+ELF file    1: recavsr_native.1.sm_120.cubin
+ELF file    2: recavsr_native.2.sm_120.cubin
+====
+PTX file    1: recavsr_native.1.sm_120.ptx

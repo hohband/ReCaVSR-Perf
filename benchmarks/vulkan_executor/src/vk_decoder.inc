@@ -158,11 +158,6 @@ static void decode_one_frame(Executor& ex, VkBuffer latentBuf, uint64_t latentOf
     ex.afree(gate);
     bfaddA(hidden.off, down.off, hidden.off, curTokens * 512u);
     ex.afree(down);
-
-    if (ex.sync_blocks) {
-      ex.vk.record_end_submit();
-      ex.vk.record_begin();
-    }
   };
 
   // ---------------- latent normalization ----------------

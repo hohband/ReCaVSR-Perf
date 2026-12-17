@@ -1,0 +1,926 @@
+{
+  "date": "2026-12-18",
+  "scope": "ReCaVSR AMD Vulkan executor optimization to beat native CUDA B1 steady loop while staying within VK_EXT_memory_budget 6.895 GiB and preserving bit-identical output",
+  "target": {
+    "ssh_host": "win-6800xt",
+    "gpu": "AMD Radeon RX 9060 XT 8 GB (RDNA4)",
+    "vulkan_api": "1.4.359",
+    "driver": "32.0.32029.2010"
+  },
+  "baseline_20261217": {
+    "steady_median_s": 7.572,
+    "dit_s": 6.484,
+    "decoder_s": 1.087,
+    "fps": 8.06,
+    "output_sha256": "21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72",
+    "heap0_usage": 7018553344
+  },
+  "final": {
+    "protocol": "2 warmup + 3 steady independent processes, default parameters, no env vars; --out-frames out_fw1/out_fw2/out_fs1/out_fs2/out_fs3.bin",
+    "processes": [
+      {
+        "file": "final_warm1.log",
+        "vk_init_s": 0.13,
+        "load_weights_s": 6.57,
+        "conditioning_s": 0.523,
+        "total_after_load_s": 7.625,
+        "model_loop_s": 7.007,
+        "dit_s": 6.009,
+        "decoder_s": 0.997,
+        "frames": 61,
+        "fps": 8.71,
+        "steps": [
+          {
+            "step": 0,
+            "frames": 6,
+            "dit_s": 2.199,
+            "dec_s": 0.366,
+            "total_s": 2.564
+          },
+          {
+            "step": 1,
+            "frames": 2,
+            "dit_s": 0.753,
+            "dec_s": 0.126,
+            "total_s": 0.88
+          },
+          {
+            "step": 2,
+            "frames": 2,
+            "dit_s": 0.767,
+            "dec_s": 0.127,
+            "total_s": 0.894
+          },
+          {
+            "step": 3,
+            "frames": 2,
+            "dit_s": 0.76,
+            "dec_s": 0.126,
+            "total_s": 0.886
+          },
+          {
+            "step": 4,
+            "frames": 2,
+            "dit_s": 0.766,
+            "dec_s": 0.126,
+            "total_s": 0.892
+          },
+          {
+            "step": 5,
+            "frames": 2,
+            "dit_s": 0.764,
+            "dec_s": 0.126,
+            "total_s": 0.89
+          }
+        ],
+        "heap0": {
+          "size": 8271167488,
+          "budget": 7403888128,
+          "usage": 7364059136,
+          "free_budget": 39828992
+        },
+        "arena": {
+          "high_water": 496717824,
+          "size": 500170752,
+          "pct": 99.3
+        },
+        "out_bytes": 224870400,
+        "pin": [
+          "[pin] freed condition_embedder device buffer",
+          "[pin] tensors=attn1.to_q.weight,attn2.to_q.weight spans=29 total=547356672"
+        ],
+        "role": "warmup"
+      },
+      {
+        "file": "final_warm2.log",
+        "vk_init_s": 0.13,
+        "load_weights_s": 6.47,
+        "conditioning_s": 0.543,
+        "total_after_load_s": 7.643,
+        "model_loop_s": 7.011,
+        "dit_s": 6.01,
+        "decoder_s": 1.001,
+        "frames": 61,
+        "fps": 8.7,
+        "steps": [
+          {
+            "step": 0,
+            "frames": 6,
+            "dit_s": 2.216,
+            "dec_s": 0.367,
+            "total_s": 2.583
+          },
+          {
+            "step": 1,
+            "frames": 2,
+            "dit_s": 0.753,
+            "dec_s": 0.127,
+            "total_s": 0.879
+          },
+          {
+            "step": 2,
+            "frames": 2,
+            "dit_s": 0.758,
+            "dec_s": 0.127,
+            "total_s": 0.885
+          },
+          {
+            "step": 3,
+            "frames": 2,
+            "dit_s": 0.756,
+            "dec_s": 0.127,
+            "total_s": 0.883
+          },
+          {
+            "step": 4,
+            "frames": 2,
+            "dit_s": 0.764,
+            "dec_s": 0.127,
+            "total_s": 0.891
+          },
+          {
+            "step": 5,
+            "frames": 2,
+            "dit_s": 0.763,
+            "dec_s": 0.127,
+            "total_s": 0.89
+          }
+        ],
+        "heap0": {
+          "size": 8271167488,
+          "budget": 7403888128,
+          "usage": 7364059136,
+          "free_budget": 39828992
+        },
+        "arena": {
+          "high_water": 496717824,
+          "size": 500170752,
+          "pct": 99.3
+        },
+        "out_bytes": 224870400,
+        "pin": [
+          "[pin] freed condition_embedder device buffer",
+          "[pin] tensors=attn1.to_q.weight,attn2.to_q.weight spans=29 total=547356672"
+        ],
+        "role": "warmup"
+      },
+      {
+        "file": "final_steady1.log",
+        "vk_init_s": 0.14,
+        "load_weights_s": 6.46,
+        "conditioning_s": 0.529,
+        "total_after_load_s": 7.643,
+        "model_loop_s": 7.021,
+        "dit_s": 6.019,
+        "decoder_s": 1.002,
+        "frames": 61,
+        "fps": 8.69,
+        "steps": [
+          {
+            "step": 0,
+            "frames": 6,
+            "dit_s": 2.225,
+            "dec_s": 0.367,
+            "total_s": 2.592
+          },
+          {
+            "step": 1,
+            "frames": 2,
+            "dit_s": 0.755,
+            "dec_s": 0.127,
+            "total_s": 0.883
+          },
+          {
+            "step": 2,
+            "frames": 2,
+            "dit_s": 0.76,
+            "dec_s": 0.127,
+            "total_s": 0.887
+          },
+          {
+            "step": 3,
+            "frames": 2,
+            "dit_s": 0.762,
+            "dec_s": 0.127,
+            "total_s": 0.888
+          },
+          {
+            "step": 4,
+            "frames": 2,
+            "dit_s": 0.759,
+            "dec_s": 0.127,
+            "total_s": 0.886
+          },
+          {
+            "step": 5,
+            "frames": 2,
+            "dit_s": 0.759,
+            "dec_s": 0.127,
+            "total_s": 0.886
+          }
+        ],
+        "heap0": {
+          "size": 8271167488,
+          "budget": 7403888128,
+          "usage": 7364059136,
+          "free_budget": 39828992
+        },
+        "arena": {
+          "high_water": 496717824,
+          "size": 500170752,
+          "pct": 99.3
+        },
+        "out_bytes": 224870400,
+        "pin": [
+          "[pin] freed condition_embedder device buffer",
+          "[pin] tensors=attn1.to_q.weight,attn2.to_q.weight spans=29 total=547356672"
+        ],
+        "role": "steady"
+      },
+      {
+        "file": "final_steady2.log",
+        "vk_init_s": 0.11,
+        "load_weights_s": 6.65,
+        "conditioning_s": 0.536,
+        "total_after_load_s": 7.676,
+        "model_loop_s": 7.044,
+        "dit_s": 6.041,
+        "decoder_s": 1.003,
+        "frames": 61,
+        "fps": 8.66,
+        "steps": [
+          {
+            "step": 0,
+            "frames": 6,
+            "dit_s": 2.251,
+            "dec_s": 0.368,
+            "total_s": 2.619
+          },
+          {
+            "step": 1,
+            "frames": 2,
+            "dit_s": 0.755,
+            "dec_s": 0.127,
+            "total_s": 0.882
+          },
+          {
+            "step": 2,
+            "frames": 2,
+            "dit_s": 0.753,
+            "dec_s": 0.127,
+            "total_s": 0.88
+          },
+          {
+            "step": 3,
+            "frames": 2,
+            "dit_s": 0.759,
+            "dec_s": 0.127,
+            "total_s": 0.886
+          },
+          {
+            "step": 4,
+            "frames": 2,
+            "dit_s": 0.761,
+            "dec_s": 0.127,
+            "total_s": 0.888
+          },
+          {
+            "step": 5,
+            "frames": 2,
+            "dit_s": 0.762,
+            "dec_s": 0.127,
+            "total_s": 0.889
+          }
+        ],
+        "heap0": {
+          "size": 8271167488,
+          "budget": 7403888128,
+          "usage": 7364059136,
+          "free_budget": 39828992
+        },
+        "arena": {
+          "high_water": 496717824,
+          "size": 500170752,
+          "pct": 99.3
+        },
+        "out_bytes": 224870400,
+        "pin": [
+          "[pin] freed condition_embedder device buffer",
+          "[pin] tensors=attn1.to_q.weight,attn2.to_q.weight spans=29 total=547356672"
+        ],
+        "role": "steady"
+      },
+      {
+        "file": "final_steady3.log",
+        "vk_init_s": 0.11,
+        "load_weights_s": 6.47,
+        "conditioning_s": 0.524,
+        "total_after_load_s": 7.654,
+        "model_loop_s": 7.045,
+        "dit_s": 6.042,
+        "decoder_s": 1.003,
+        "frames": 61,
+        "fps": 8.66,
+        "steps": [
+          {
+            "step": 0,
+            "frames": 6,
+            "dit_s": 2.229,
+            "dec_s": 0.368,
+            "total_s": 2.596
+          },
+          {
+            "step": 1,
+            "frames": 2,
+            "dit_s": 0.761,
+            "dec_s": 0.127,
+            "total_s": 0.888
+          },
+          {
+            "step": 2,
+            "frames": 2,
+            "dit_s": 0.764,
+            "dec_s": 0.127,
+            "total_s": 0.892
+          },
+          {
+            "step": 3,
+            "frames": 2,
+            "dit_s": 0.765,
+            "dec_s": 0.127,
+            "total_s": 0.892
+          },
+          {
+            "step": 4,
+            "frames": 2,
+            "dit_s": 0.758,
+            "dec_s": 0.127,
+            "total_s": 0.885
+          },
+          {
+            "step": 5,
+            "frames": 2,
+            "dit_s": 0.765,
+            "dec_s": 0.127,
+            "total_s": 0.892
+          }
+        ],
+        "heap0": {
+          "size": 8271167488,
+          "budget": 7403888128,
+          "usage": 7364059136,
+          "free_budget": 39828992
+        },
+        "arena": {
+          "high_water": 496717824,
+          "size": 500170752,
+          "pct": 99.3
+        },
+        "out_bytes": 224870400,
+        "pin": [
+          "[pin] freed condition_embedder device buffer",
+          "[pin] tensors=attn1.to_q.weight,attn2.to_q.weight spans=29 total=547356672"
+        ],
+        "role": "steady"
+      }
+    ],
+    "steady_median_s": 7.044,
+    "steady_min_s": 7.021,
+    "steady_max_s": 7.045,
+    "steady_median_dit_s": 6.041,
+    "steady_median_decoder_s": 1.003,
+    "steady_fps": 8.66,
+    "improvement_vs_prior_s": 0.528,
+    "improvement_vs_prior_pct": 6.97,
+    "vs_native_cuda_7_102_s": -0.058,
+    "native_cuda_baseline_s": 7.102,
+    "per_step_steady3": [
+      {
+        "step": 0,
+        "frames": 6,
+        "dit_s": 2.229,
+        "dec_s": 0.368,
+        "total_s": 2.596
+      },
+      {
+        "step": 1,
+        "frames": 2,
+        "dit_s": 0.761,
+        "dec_s": 0.127,
+        "total_s": 0.888
+      },
+      {
+        "step": 2,
+        "frames": 2,
+        "dit_s": 0.764,
+        "dec_s": 0.127,
+        "total_s": 0.892
+      },
+      {
+        "step": 3,
+        "frames": 2,
+        "dit_s": 0.765,
+        "dec_s": 0.127,
+        "total_s": 0.892
+      },
+      {
+        "step": 4,
+        "frames": 2,
+        "dit_s": 0.758,
+        "dec_s": 0.127,
+        "total_s": 0.885
+      },
+      {
+        "step": 5,
+        "frames": 2,
+        "dit_s": 0.765,
+        "dec_s": 0.127,
+        "total_s": 0.892
+      }
+    ],
+    "pre_step_note": "step0 includes LQ4xProj + 30 DiT blocks; body steps 1-5 each LQ + 30 blocks + FlashDecoder"
+  },
+  "quality": {
+    "candidate_sha256": "21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72",
+    "candidate_bytes": 224870400,
+    "reference_sha256": "914389bc5d512bdb7899311dff70d59b019e7cc41e7ec2c8786d5ca6911b2637",
+    "summary": {
+      "psnr_y": {
+        "mean": 46.696716270754806,
+        "std": 2.2103165417871247,
+        "min": 38.11480221458729,
+        "max": 49.23831742861188,
+        "worst_frame": 14
+      },
+      "ssim_y": {
+        "mean": 0.9972481303918528,
+        "std": 0.0021912251623136727,
+        "min": 0.9873036651682019,
+        "max": 0.9982097474209595,
+        "worst_frame": 14
+      },
+      "psnr_rgb": {
+        "mean": 46.21285293800234,
+        "std": 2.114139111271533,
+        "min": 37.92910572790329,
+        "max": 48.60867477353764,
+        "worst_frame": 14
+      },
+      "mean_abs": {
+        "mean": 0.71746337890625,
+        "std": 0.17741011421887137,
+        "min": 0.5370456271701389,
+        "max": 1.5188094075520833,
+        "worst_frame": 58
+      },
+      "max_abs": {
+        "mean": 49.31147540983606,
+        "std": 26.710678765584518,
+        "min": 18.0,
+        "max": 150.0,
+        "worst_frame": 50
+      }
+    },
+    "frame_count": 61,
+    "bit_identical_to_20261217_baseline": true
+  },
+  "determinism": {
+    "outputs_checked": 5,
+    "sha256": "21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72",
+    "all_identical": true,
+    "files": [
+      "out_w1.bin",
+      "out_w2.bin",
+      "out_s1.bin",
+      "out_s2.bin",
+      "out_s3.bin"
+    ]
+  },
+  "memory": {
+    "heap0": {
+      "size": 8271167488,
+      "budget": 7403888128,
+      "usage": 7364059136,
+      "free_budget": 39828992
+    },
+    "heap2": {
+      "size": 268435456,
+      "budget": 240288464,
+      "usage": 0
+    },
+    "budget_gib": 6.895,
+    "usage_gib": 6.858,
+    "free_budget_mib": 38.0,
+    "arena": {
+      "high_water": 496717824,
+      "size": 500170752,
+      "pct": 99.3
+    },
+    "arena_default_mb": 477,
+    "pin": {
+      "tensors": [
+        "attn1.to_q.weight",
+        "attn2.to_q.weight"
+      ],
+      "spans": 29,
+      "pinned_bytes": 547356672,
+      "condition_embedder_freed_bytes": 177795072,
+      "reserve_mib": 32
+    },
+    "within_6gi895_budget": true
+  },
+  "changes": [
+    {
+      "id": 1,
+      "what": "Decoder per-frame command batching (remove per-layer submit/fence; 208 fewer submissions)",
+      "measured": "decoder 1.089->1.003 s (~-0.086 s)",
+      "bit_exact": true
+    },
+    {
+      "id": 2,
+      "what": "Conv2 packed-input channel stride padding 2048->2096 bf16 (pack_conv2_input per-pixel WG + conv3d CinPad)",
+      "measured": "microbench conv2 81.0->63.4 ms before swizzle",
+      "bit_exact": true
+    },
+    {
+      "id": 3,
+      "what": "Conv1 packed-input channel stride padding 768->832 bf16 (pack_conv1_input per-pixel WG + conv3d CinPad)",
+      "measured": "microbench conv1 prefix 156.1(no pad)->133.0 ms",
+      "bit_exact": true
+    },
+    {
+      "id": 4,
+      "what": "Conv weight B row stride padding +64 bf16 via runtime load-time repack of lq_proj conv1/conv2 weights (weights.bin untouched); shader Ldb separate from Np",
+      "measured": "microbench conv1 prefix 167.1->133.0 ms; conv2 minor",
+      "bit_exact": true
+    },
+    {
+      "id": 5,
+      "what": "Shape-specific conv swizzle: conv1 GM32xGN8, conv2 GM16xGN24",
+      "measured": "microbench conv1 143.6->133.0 ms, conv2 62.7->55.7 ms",
+      "bit_exact": true
+    },
+    {
+      "id": 6,
+      "what": "Budget-aware pinning of streamed-block tensors + skip pinned holes in xfer copy + free condition_embedder after conditioning",
+      "measured": "early 19-span pin 7.37->7.21-7.25 s; final 29 spans 547.36 MB, free_condition 177.8 MB",
+      "bit_exact": true
+    },
+    {
+      "id": 7,
+      "what": "GEMM swizzle G per shape (ffn_down body G1/prefix G2, decoder K<=1024 G1/2, prefix ffn_up G16) and host gridM fix",
+      "measured": "microbench body ffn_down 4.95->4.50 ms, decoder 0.241->0.226 ms; full ~-0.05-0.07 s",
+      "bit_exact": true
+    },
+    {
+      "id": 8,
+      "what": "Fused GELU in gemm_bf16_192x128_gelu storeTile (bf16 round -> identical tanh formula -> bf16), removes 180 strided GELU dispatches and ~33 GB traffic",
+      "measured": "steady model loop ~7.09->7.03 s",
+      "bit_exact": true
+    },
+    {
+      "id": 9,
+      "what": "Dual command-buffer async DiT block submission ring",
+      "measured": "isolated effect within noise (+-0.02 s); retained for CPU recording overlap",
+      "bit_exact": true
+    },
+    {
+      "id": 10,
+      "what": "Compute-only memory barrier between compute dispatches (copies retain ALL_COMMANDS barrier)",
+      "measured": "neutral within noise; retained",
+      "bit_exact": true
+    },
+    {
+      "id": 11,
+      "what": "Arena default 512->477 MiB to fit conv1 padding within budget",
+      "measured": "high_water 496,717,824 / 500,170,752 B (99.3%)",
+      "bit_exact": true
+    },
+    {
+      "id": 12,
+      "what": "conv_bench microbenchmark tool + gemm_bench body_ffn_down shape/GEMM_TILEN",
+      "measured": "tool only",
+      "bit_exact": null
+    }
+  ],
+  "microbenchmarks": {
+    "gemm_g4_pada48_padb0": {
+      "device": "AMD Radeon RX 9060 XT",
+      "verify_96x128x64_max_abs_err": 0,
+      "shapes": [
+        {
+          "name": "square_3840x4096x4096",
+          "M": 3840,
+          "N": 4096,
+          "K": 4096,
+          "ok": true,
+          "gpu_ms": 2.1962,
+          "wall_ms": 2.5395,
+          "effective_tflops": 58.669
+        },
+        {
+          "name": "dit_prefix_ffn_down",
+          "M": 7200,
+          "N": 3072,
+          "K": 14336,
+          "ok": true,
+          "gpu_ms": 12.4894,
+          "wall_ms": 12.8625,
+          "effective_tflops": 50.777
+        },
+        {
+          "name": "dit_prefix_ffn_up",
+          "M": 7200,
+          "N": 14336,
+          "K": 3072,
+          "ok": true,
+          "gpu_ms": 10.1333,
+          "wall_ms": 10.4653,
+          "effective_tflops": 62.584
+        },
+        {
+          "name": "dit_body_ffn_up",
+          "M": 2400,
+          "N": 14336,
+          "K": 3072,
+          "ok": true,
+          "gpu_ms": 3.7628,
+          "wall_ms": 4.1065,
+          "effective_tflops": 56.179
+        },
+        {
+          "name": "dit_body_ffn_down",
+          "M": 2400,
+          "N": 3072,
+          "K": 14336,
+          "ok": true,
+          "gpu_ms": 4.9706,
+          "wall_ms": 5.2471,
+          "effective_tflops": 42.529
+        },
+        {
+          "name": "dit_prefix_attn_qkv_plus_out",
+          "M": 7200,
+          "N": 3072,
+          "K": 3072,
+          "ok": true,
+          "gpu_ms": 2.4116,
+          "wall_ms": 2.6653,
+          "effective_tflops": 56.351
+        },
+        {
+          "name": "decoder_style_4800x2048x512",
+          "M": 4800,
+          "N": 2048,
+          "K": 512,
+          "ok": true,
+          "gpu_ms": 0.2314,
+          "wall_ms": 0.4612,
+          "effective_tflops": 43.502
+        },
+        {
+          "name": "decoder_refine_19200x512x512",
+          "M": 19200,
+          "N": 512,
+          "K": 512,
+          "ok": true,
+          "gpu_ms": 0.204,
+          "wall_ms": 0.4144,
+          "effective_tflops": 49.345
+        },
+        {
+          "name": "decoder_spatial_19200x2048x512",
+          "M": 19200,
+          "N": 2048,
+          "K": 512,
+          "ok": true,
+          "gpu_ms": 0.8652,
+          "wall_ms": 1.0729,
+          "effective_tflops": 46.541
+        }
+      ]
+    },
+    "conv1_final_config_padCin64_padLdb64_gm32_gn8": {
+      "device": "AMD Radeon RX 9060 XT",
+      "padCin": 64,
+      "padLdb": 64,
+      "GM": 32,
+      "GN": 8,
+      "shapes": [
+        {
+          "name": "conv1_prefix",
+          "nSegs": 3300,
+          "CinPad": 832,
+          "Ldb": 2112,
+          "ok": true,
+          "gpu_ms": 133.0476,
+          "wall_ms": 133.4307,
+          "effective_tflops": 44.942
+        },
+        {
+          "name": "conv2",
+          "nSegs": 180,
+          "CinPad": 2112,
+          "Ldb": 3136,
+          "ok": true,
+          "gpu_ms": 65.5646,
+          "wall_ms": 65.9658,
+          "effective_tflops": 19.898
+        }
+      ]
+    },
+    "conv2_final_config_padCin48_padLdb64_gm16_gn24": {
+      "device": "AMD Radeon RX 9060 XT",
+      "padCin": 48,
+      "padLdb": 64,
+      "GM": 16,
+      "GN": 24,
+      "shapes": [
+        {
+          "name": "conv1_prefix",
+          "nSegs": 3300,
+          "CinPad": 816,
+          "Ldb": 2112,
+          "ok": true,
+          "gpu_ms": 177.5172,
+          "wall_ms": 177.8669,
+          "effective_tflops": 33.683
+        },
+        {
+          "name": "conv2",
+          "nSegs": 180,
+          "CinPad": 2096,
+          "Ldb": 3136,
+          "ok": true,
+          "gpu_ms": 55.7334,
+          "wall_ms": 56.0731,
+          "effective_tflops": 23.408
+        }
+      ]
+    },
+    "conv_notes": "conv_bench runs both shapes under one config; read conv1_prefix from microbench_conv1.json and conv2 from microbench_conv2.json"
+  },
+  "failed_attempts": [
+    "Attention softmax skip-rescale/skip-exp2 branches (self_attn/flash/cross): bit-exact but slower 7.45->7.68-7.73 s; reverted",
+    "self_attn32 all-valid fast path: bit-exact, neutral; reverted",
+    "flash_attn 4-head KV-sharing shader: bit-exact, decoder 1.002->1.011 s; removed",
+    "flash_attn visibility mask bitmask hoist: bit-exact but decoder 0.999->1.109 s; reverted",
+    "GEMM 256x128 tile: slower 20-30%; removed",
+    "GEMM 192x128 register double-buffered K loop: much slower on large K; removed",
+    "FFN down weight B padding (PADB=128): microbench gain but streamed transfer +3.67MB/block net marginal; not adopted",
+    "cache_blocks=12: fits 7.346GB but ~-0.01 s only and reduces pin budget; not adopted"
+  ],
+  "profile": {
+    "command": "VK_PROFILE=1 recavsr_vulkan.exe",
+    "note": "per-dispatch synchronous timing adds ~0.2-0.3ms/dispatch; model_loop profile 8.835s vs steady 7.04s; async prefetch retained",
+    "log": "logs/final_profile.log",
+    "top": "profile_top.txt"
+  },
+  "hashes": {
+    "exe": {
+      "path": "benchmarks/vulkan_executor/recavsr_vulkan.exe",
+      "size": 508928,
+      "sha256": "b96d97a208252ef794206aea784125cf494d565f57fb83f1bb3c954cdf5533c9"
+    },
+    "exe_remote_sha256": "b96d97a208252ef794206aea784125cf494d565f57fb83f1bb3c954cdf5533c9",
+    "exe_remote_matches_local": true,
+    "spirv_changed": {
+      "conv3d_bf16_192.spv": "197055f46a51f734e27826eb437f10bff6a7483a14298ab244b1c4e1ce3b879f",
+      "conv3d_bf16.spv": "f1d614c13c8a474cb6881b1fac80b74ff848c632d73ee70a9b52ac1cd09a951f",
+      "pack_conv1_input.spv": "0913c7b1897ca37d47699f36bfa55ac23715656c5056076ef0462727bbe1d77b",
+      "pack_conv2_input.spv": "0bcc2ece513277a52ecef0ef249aa9d21a7acb403d74b8a8a577e31ae742c8ab",
+      "gemm_bf16_192x128_gelu.spv": "eb05cb32aedfa57ed2ff1a80df18e3a12e92f93d9caa80ce764c552fe516e40d"
+    },
+    "spirv_all_local": {
+      "bf16_add.spv": "9eebce12829e362496a207a0e218b1650e8b1ca4693742211fc2c2e71f45af7a",
+      "bf16_copy.spv": "41f527489b81930f4bef99b817c690a60f23a037a17a597ee9a1ddf66ea8a06d",
+      "bf16_gelu_tanh.spv": "6eccd60f96fe04188eb0114547f9e0aa7fa66e8500c8885d0f099a8ba944684d",
+      "bf16_gelu_tanh_strided.spv": "e23b8e61340a6270b3ed46bfedd523a9c9b2121def0505c67297e74e42f352d3",
+      "bf16_silu.spv": "f6614725fbf3163dfe5efbc54d4c50b7332dbab6ca440f58094c1a7f05a96d49",
+      "channel_rmsnorm_silu_inplace.spv": "452ec88bbeccbe780ccaf6cc1438eaa61e55d2b3c7e4e37d00b6e48f4e47abc0",
+      "conv2_post_compact.spv": "9d874478fcf2a63f055c8ce15e221ea96aab79e69746161f07382450c0b187d6",
+      "conv3d_bf16.spv": "f1d614c13c8a474cb6881b1fac80b74ff848c632d73ee70a9b52ac1cd09a951f",
+      "conv3d_bf16_192.spv": "197055f46a51f734e27826eb437f10bff6a7483a14298ab244b1c4e1ce3b879f",
+      "dit_cache_commit.spv": "9a4d016dff018aa5399f62d74ca63e27ff4ec84461f536764efdcca52bf128b9",
+      "dit_cross_attn.spv": "e47a03b4a4af894b105f746b806f56321e4375ab003aee1c7c8f836130754e40",
+      "dit_ln_affine.spv": "4a572f55930046bbab925841f59ee034ab9e48bfdd327fa7eca1c7b3fa76a6d2",
+      "dit_ln_mod.spv": "f6ecc4d35152d82e816b36a8990472ae04514e72fd9c0a00c50c9476688e7786",
+      "dit_norm_out_mod.spv": "f1e8d77dd1ed9ee9449407ef5478097ada8b29f99625a2dea8bd4f872ecfe2d0",
+      "dit_qk_norm_rope.spv": "71201a0e69c76732599435ff08277bf020c263cb37144d5574fe59a2f3a8b2b2",
+      "dit_self_attn.spv": "561d7da3b8f5addb7089239369aa6c85475800bba99776e7c8e773bee581c2b0",
+      "dit_self_attn32.spv": "e37dbc1adf39be1f6d3d5c4bf4e775f0215c6b413924126c36a2c3f4b32136de",
+      "dit_temporal_kv_prep.spv": "e6c3d3936aa3f258957458be0b1996d4a4f11f3cd680dcb94970e8fbd26152f3",
+      "flash_attn.spv": "41a76e16ff2631e83e3944caa2f316b5b2e46bd17a960f584fd7bb162b947b83",
+      "flash_group_early.spv": "8073d65a924d4c4360270c281c852c5fc8c49cb8b4ec18bbdd66daed8b0642f2",
+      "flash_kv_norm.spv": "c203bb779f3534398be1feb0730d8288c00fc84c644ed9c83cb3bc22a8af6617",
+      "flash_latent_norm.spv": "6509643e2c6769dbe63f993e33fae18f3c9f938611163baf2d6f072444e818c3",
+      "flash_pack_lr.spv": "ff9e8254dd8452c0012d466832b822dc38f4e5b416b011ebab242737456fff09",
+      "flash_pixel_shuffle_u8.spv": "6e75d6777b0e3aaff423b89deaaf40253be1d382059917beb8344b2c1fac17bb",
+      "flash_rope_kv_vis.spv": "3c11495837980163e8d2e4823b35f3de7e3c306bd5cf76c132a0b38f3e5baef1",
+      "flash_rope_q.spv": "650eed99e7c2b95cf846bd3b44ec0022a3fe45ccb5b9add4815d980841756acf",
+      "flash_temporal_perm.spv": "7d7153efb863f414afab014e9b479d1f776352b0668035ba8140f168fc703ff7",
+      "gemm_bf16_128x128.spv": "46c95501dd19e2a84f6e9769fd60d3961ac2c363cd8d3c06b254977ef44ad8cb",
+      "gemm_bf16_192x128.spv": "3f2b9981bc6c4284d497f693d914cc0b8fa4b237d48194ea0198dd96e755bb14",
+      "gemm_bf16_192x128_gelu.spv": "eb05cb32aedfa57ed2ff1a80df18e3a12e92f93d9caa80ce764c552fe516e40d",
+      "gemm_bf16_96x128.spv": "38848f2af77f52b6043627311544270b669018aa3a4109fd43f99dc45c22f256",
+      "gemm_bf16_96x128_pipe.spv": "0a8edc6e1ab39ac86a7fceced46c010f00f2d63538d640530413453b5bf1fc1c",
+      "pack_conv1_input.spv": "0913c7b1897ca37d47699f36bfa55ac23715656c5056076ef0462727bbe1d77b",
+      "pack_conv2_input.spv": "0bcc2ece513277a52ecef0ef249aa9d21a7acb403d74b8a8a577e31ae742c8ab",
+      "pack_patch_input.spv": "85d88f62ab65112a6346247706386f6d09bb134fba901bd7e05e7a1bfbf6ce74",
+      "prep_modulation.spv": "69782c151c4ff903aa8f87bf208031c7b7accb410f82e1d99c95d0d7f5eef6ab",
+      "prep_normout_mod.spv": "aa1a28bbf069bb2db676c6b773de92819639271b0382d2956f6be08368969dbc",
+      "proj_out_scatter.spv": "4d52f83c1a1958ebdd5f33ecf4c007b3b2a40b4ad970bece12ad01c43c59ac9c",
+      "residual_gate.spv": "c31f9a6f827c721dd2b94c5a3b1c04fb18e5a9034542ba953f133d8f852d6367",
+      "rmsnorm64_fp32w.spv": "51994ba62ac2dbbb53c97a6afe6478817b62ac39d18f0f1e9eaa50faa2340009",
+      "rmsnorm_fp32w.spv": "6da1121a013186b005d8c32685789127ab3398d8cfc94b5447d77ba028e52bfc",
+      "rmsnorm_general.spv": "b28971cc55e752440bbdb4b41aa01d7bf8cc13ffcd0346d734100656ef7bc142",
+      "silu_mul.spv": "05899d13f7a165689c4aab9fb68a3b529df036aa3fb12bf9caab35a66d2ea520"
+    },
+    "spirv_all_remote": {
+      "bf16_add.spv": "9eebce12829e362496a207a0e218b1650e8b1ca4693742211fc2c2e71f45af7a",
+      "bf16_copy.spv": "41f527489b81930f4bef99b817c690a60f23a037a17a597ee9a1ddf66ea8a06d",
+      "bf16_gelu_tanh.spv": "6eccd60f96fe04188eb0114547f9e0aa7fa66e8500c8885d0f099a8ba944684d",
+      "bf16_gelu_tanh_strided.spv": "e23b8e61340a6270b3ed46bfedd523a9c9b2121def0505c67297e74e42f352d3",
+      "bf16_silu.spv": "f6614725fbf3163dfe5efbc54d4c50b7332dbab6ca440f58094c1a7f05a96d49",
+      "channel_rmsnorm_silu_inplace.spv": "452ec88bbeccbe780ccaf6cc1438eaa61e55d2b3c7e4e37d00b6e48f4e47abc0",
+      "conv2_post_compact.spv": "9d874478fcf2a63f055c8ce15e221ea96aab79e69746161f07382450c0b187d6",
+      "conv3d_bf16.spv": "f1d614c13c8a474cb6881b1fac80b74ff848c632d73ee70a9b52ac1cd09a951f",
+      "conv3d_bf16_192.spv": "197055f46a51f734e27826eb437f10bff6a7483a14298ab244b1c4e1ce3b879f",
+      "dit_cache_commit.spv": "9a4d016dff018aa5399f62d74ca63e27ff4ec84461f536764efdcca52bf128b9",
+      "dit_cross_attn.spv": "e47a03b4a4af894b105f746b806f56321e4375ab003aee1c7c8f836130754e40",
+      "dit_ln_affine.spv": "4a572f55930046bbab925841f59ee034ab9e48bfdd327fa7eca1c7b3fa76a6d2",
+      "dit_ln_mod.spv": "f6ecc4d35152d82e816b36a8990472ae04514e72fd9c0a00c50c9476688e7786",
+      "dit_norm_out_mod.spv": "f1e8d77dd1ed9ee9449407ef5478097ada8b29f99625a2dea8bd4f872ecfe2d0",
+      "dit_qk_norm_rope.spv": "71201a0e69c76732599435ff08277bf020c263cb37144d5574fe59a2f3a8b2b2",
+      "dit_self_attn.spv": "561d7da3b8f5addb7089239369aa6c85475800bba99776e7c8e773bee581c2b0",
+      "dit_self_attn32.spv": "e37dbc1adf39be1f6d3d5c4bf4e775f0215c6b413924126c36a2c3f4b32136de",
+      "dit_temporal_kv_prep.spv": "e6c3d3936aa3f258957458be0b1996d4a4f11f3cd680dcb94970e8fbd26152f3",
+      "flash_attn.spv": "41a76e16ff2631e83e3944caa2f316b5b2e46bd17a960f584fd7bb162b947b83",
+      "flash_group_early.spv": "8073d65a924d4c4360270c281c852c5fc8c49cb8b4ec18bbdd66daed8b0642f2",
+      "flash_kv_norm.spv": "c203bb779f3534398be1feb0730d8288c00fc84c644ed9c83cb3bc22a8af6617",
+      "flash_latent_norm.spv": "6509643e2c6769dbe63f993e33fae18f3c9f938611163baf2d6f072444e818c3",
+      "flash_pack_lr.spv": "ff9e8254dd8452c0012d466832b822dc38f4e5b416b011ebab242737456fff09",
+      "flash_pixel_shuffle_u8.spv": "6e75d6777b0e3aaff423b89deaaf40253be1d382059917beb8344b2c1fac17bb",
+      "flash_rope_kv_vis.spv": "3c11495837980163e8d2e4823b35f3de7e3c306bd5cf76c132a0b38f3e5baef1",
+      "flash_rope_q.spv": "650eed99e7c2b95cf846bd3b44ec0022a3fe45ccb5b9add4815d980841756acf",
+      "flash_temporal_perm.spv": "7d7153efb863f414afab014e9b479d1f776352b0668035ba8140f168fc703ff7",
+      "gemm_bf16_128x128.spv": "46c95501dd19e2a84f6e9769fd60d3961ac2c363cd8d3c06b254977ef44ad8cb",
+      "gemm_bf16_192x128.spv": "3f2b9981bc6c4284d497f693d914cc0b8fa4b237d48194ea0198dd96e755bb14",
+      "gemm_bf16_192x128_gelu.spv": "eb05cb32aedfa57ed2ff1a80df18e3a12e92f93d9caa80ce764c552fe516e40d",
+      "gemm_bf16_96x128.spv": "38848f2af77f52b6043627311544270b669018aa3a4109fd43f99dc45c22f256",
+      "gemm_bf16_96x128_pipe.spv": "0a8edc6e1ab39ac86a7fceced46c010f00f2d63538d640530413453b5bf1fc1c",
+      "pack_conv1_input.spv": "0913c7b1897ca37d47699f36bfa55ac23715656c5056076ef0462727bbe1d77b",
+      "pack_conv2_input.spv": "0bcc2ece513277a52ecef0ef249aa9d21a7acb403d74b8a8a577e31ae742c8ab",
+      "pack_patch_input.spv": "85d88f62ab65112a6346247706386f6d09bb134fba901bd7e05e7a1bfbf6ce74",
+      "prep_modulation.spv": "69782c151c4ff903aa8f87bf208031c7b7accb410f82e1d99c95d0d7f5eef6ab",
+      "prep_normout_mod.spv": "aa1a28bbf069bb2db676c6b773de92819639271b0382d2956f6be08368969dbc",
+      "proj_out_scatter.spv": "4d52f83c1a1958ebdd5f33ecf4c007b3b2a40b4ad970bece12ad01c43c59ac9c",
+      "residual_gate.spv": "c31f9a6f827c721dd2b94c5a3b1c04fb18e5a9034542ba953f133d8f852d6367",
+      "rmsnorm64_fp32w.spv": "51994ba62ac2dbbb53c97a6afe6478817b62ac39d18f0f1e9eaa50faa2340009",
+      "rmsnorm_fp32w.spv": "6da1121a013186b005d8c32685789127ab3398d8cfc94b5447d77ba028e52bfc",
+      "rmsnorm_general.spv": "b28971cc55e752440bbdb4b41aa01d7bf8cc13ffcd0346d734100656ef7bc142",
+      "silu_mul.spv": "05899d13f7a165689c4aab9fb68a3b529df036aa3fb12bf9caab35a66d2ea520"
+    },
+    "spirv_remote_matches_local": true,
+    "weights_bin": {
+      "size": 10718484480,
+      "sha256": "194434b2a4008a98e4f4758d82829fa6a2d914feaeac12c40f12b4fd8f9233ae",
+      "note": "unchanged from 2026-12-17 verified manifest; not modified or re-uploaded this session"
+    },
+    "assets_bin": {
+      "size": 264704512,
+      "sha256": "f429bf716e26fe55c6a5a615711bc58e33dcf7513016700af0eca0dde41cc707",
+      "note": "unchanged from 2026-12-17 verified manifest; not modified or re-uploaded this session"
+    },
+    "reference_frames_npy": {
+      "size": 224870528,
+      "sha256": "914389bc5d512bdb7899311dff70d59b019e7cc41e7ec2c8786d5ca6911b2637"
+    },
+    "output_out61_bin": {
+      "size": 224870400,
+      "sha256": "21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72"
+    }
+  },
+  "git": {
+    "head": "aced1fd",
+    "note": "no commits made; unrelated modifications in benchmarks/native_cuda/** and benchmarks/evidence/20261218_native_cuda_8gb/ belong to other parallel tasks and were not touched",
+    "diff": "git_diff_vulkan_executor.patch",
+    "status": "git_status.txt"
+  },
+  "commands": {
+    "compile_shaders": "C:/Users/hohba/avc_vk_work/glslang/bin/glslang.exe --target-env vulkan1.3 -V shaders/<name>.comp -o shaders/<name>.spv (changed: conv3d_bf16, conv3d_bf16_192, pack_conv1_input, pack_conv2_input, gemm_bf16_192x128_gelu)",
+    "build_executor": "cmd.exe /c benchmarks\\vulkan_executor\\scripts\\build_executor.cmd",
+    "build_conv_bench": "cmd.exe /c benchmarks\\vulkan_executor\\scripts\\build_conv_bench.cmd",
+    "deploy": "scp recavsr_vulkan.exe + shaders/*.spv to win-6800xt:C:/recavsr_vk_exec/{,spv/} (data unchanged)",
+    "run": "ssh win-6800xt \"cd /d C:/recavsr_vk_exec && recavsr_vulkan.exe --out-frames out_fs3.bin > final_steady3.log 2>&1\"",
+    "validate": ".venv/Scripts/python.exe benchmarks/vulkan_executor/scripts/validate_output.py --candidate _work/out/out61_new.bin --reference benchmarks/reference/B1/frames.npy --report benchmarks/evidence/20261218_vulkan/quality_B1.json --samples-dir benchmarks/evidence/20261218_vulkan/samples"
+  },
+  "limitations": [
+    "Fixed B1 geometry/input only; B0/B2/B3 not tested",
+    "Raw RGB frames only; video decode/encode outside executor",
+    "Target must have exclusive GPU; no external sm_vk contention during final timings",
+    "First process after idle can show slower step0 due to GPU clock ramp; warmups used",
+    "Memory usage measured via VK_EXT_memory_budget; 38 MiB free budget margin is tight",
+    "No quantization; bit-identical BF16 path"
+  ]
+}

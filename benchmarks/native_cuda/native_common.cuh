@@ -237,10 +237,42 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// GPU allocation helpers / global tensor registry for diagnostics
+// GPU allocation helpers / global tensor registry + category accounting
 // ---------------------------------------------------------------------------
+enum AllocCat : int {
+    CAT_DIT_LAYER_WEIGHTS = 0,
+    CAT_DIT_STREAM_SLOTS,
+    CAT_DIT_OTHER_WEIGHTS,
+    CAT_DIT_CONDITIONING,
+    CAT_DIT_KV_CACHES,
+    CAT_DIT_WORKSPACE,
+    CAT_LQ_WORKSPACE,
+    CAT_FLASH_WEIGHTS,
+    CAT_FLASH_KV_CACHES,
+    CAT_FLASH_WORKSPACE,
+    CAT_INPUTS,
+    CAT_MISC_TEMPS,
+    CAT_COUNT
+};
+inline const char* const kAllocCatNames[CAT_COUNT] = {
+    "dit_layer_weights_resident", "dit_stream_slots", "dit_other_weights",
+    "dit_conditioning_kv_mod_rope", "dit_kv_caches", "dit_workspace",
+    "lq_workspace", "flash_weights", "flash_kv_caches", "flash_workspace",
+    "inputs", "misc_temps"
+};
 inline size_t g_gpu_bytes = 0;
 inline size_t g_gpu_peak = 0;
+inline size_t g_cat_current[CAT_COUNT] = {0};
+inline size_t g_cat_peak[CAT_COUNT] = {0};
+inline size_t g_cat_at_peak[CAT_COUNT] = {0};
+inline int g_alloc_cat = CAT_MISC_TEMPS;
+struct AllocCatScope {
+    int prev;
+    explicit AllocCatScope(int c) : prev(g_alloc_cat) { g_alloc_cat = c; }
+    ~AllocCatScope() { g_alloc_cat = prev; }
+};
+struct AllocTrack { size_t bytes; int cat; };
+inline std::unordered_map<void*, AllocTrack> g_alloc_track;
 
 template <typename T>
 T* gpu_alloc(size_t n) {
@@ -248,15 +280,41 @@ T* gpu_alloc(size_t n) {
     size_t padded = (bytes + 255) & ~size_t(255);
     void* p = nullptr;
     CUDA_CHECK(cudaMalloc(&p, padded));
+    int cat = g_alloc_cat;
+    if (cat < 0 || cat >= CAT_COUNT) cat = CAT_MISC_TEMPS;
+    g_alloc_track[p] = AllocTrack{padded, cat};
     g_gpu_bytes += padded;
-    if (g_gpu_bytes > g_gpu_peak) g_gpu_peak = g_gpu_bytes;
+    g_cat_current[cat] += padded;
+    if (g_cat_current[cat] > g_cat_peak[cat]) g_cat_peak[cat] = g_cat_current[cat];
+    if (g_gpu_bytes > g_gpu_peak) {
+        g_gpu_peak = g_gpu_bytes;
+        for (int i = 0; i < CAT_COUNT; ++i) g_cat_at_peak[i] = g_cat_current[i];
+    }
     return (T*)p;
 }
 inline void gpu_free(void* p, size_t n, size_t elem_size) {
     if (!p) return;
     size_t bytes = (n * elem_size + 255) & ~size_t(255);
-    g_gpu_bytes -= bytes;
+    auto it = g_alloc_track.find(p);
+    if (it != g_alloc_track.end()) {
+        g_gpu_bytes -= it->second.bytes;
+        g_cat_current[it->second.cat] -= it->second.bytes;
+        g_alloc_track.erase(it);
+    } else {
+        g_gpu_bytes -= bytes;
+    }
     CUDA_CHECK(cudaFree(p));
+}
+inline void print_gpu_breakdown(FILE* f, const char* title, const size_t* vals) {
+    size_t total = 0;
+    for (int i = 0; i < CAT_COUNT; ++i) total += vals[i];
+    fprintf(f, "[native] %s (total %.2f GiB / %.1f MiB):\n", title,
+            (double)total / 1073741824.0, (double)total / 1048576.0);
+    for (int i = 0; i < CAT_COUNT; ++i) {
+        if (vals[i] == 0) continue;
+        fprintf(f, "[native]   %-28s %8.1f MiB (%.3f GiB)\n", kAllocCatNames[i],
+                vals[i] / 1048576.0, vals[i] / 1073741824.0);
+    }
 }
 template <typename T>
 void gpu_free(T* p, size_t n) { gpu_free((void*)p, n, sizeof(T)); }

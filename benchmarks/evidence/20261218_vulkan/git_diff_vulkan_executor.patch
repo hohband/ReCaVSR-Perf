@@ -1,0 +1,1452 @@
+diff --git a/benchmarks/vulkan_executor/shaders/conv3d_bf16.comp b/benchmarks/vulkan_executor/shaders/conv3d_bf16.comp
+index a738911..61e61ca 100644
+--- a/benchmarks/vulkan_executor/shaders/conv3d_bf16.comp
++++ b/benchmarks/vulkan_executor/shaders/conv3d_bf16.comp
+@@ -29,6 +29,8 @@ layout(push_constant) uniform PC {
+   uint hasBias;
+   uint GM;
+   uint GN;
++  uint CinPad;
++  uint Ldb;
+ } pc;
+ 
+ uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+@@ -124,9 +126,9 @@ void main() {
+     uint xs = rem % pc.nSegX;
+     basePix0[s] = (t * pc.strideT * pc.HpadIn + (y * pc.strideS)) * pc.WpadIn + xs * 16u * pc.strideS;
+   }
+-  uint aStride = pc.strideS * pc.Cin;
++  uint aStride = pc.strideS * pc.CinPad;
+   uint bCol0 = colBase, bCol1 = colBase + 16u, bCol2 = colBase + 32u, bCol3 = colBase + 48u;
+-  uint ldb = pc.Np;
++  uint ldb = pc.Ldb;
+ 
+   for (uint tap = 0u; tap < pc.taps; ++tap) {
+     uint kt = tap / 9u;
+@@ -137,9 +139,9 @@ void main() {
+     for (uint ci0 = 0u; ci0 < pc.Cin; ci0 += 16u) {
+       coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A0, A1, A2;
+       coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> B0, B1, B2, B3;
+-      coopMatLoad(A0, a, (basePix0[0] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+-      coopMatLoad(A1, a, (basePix0[1] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+-      coopMatLoad(A2, a, (basePix0[2] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
++      coopMatLoad(A0, a, (basePix0[0] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
++      coopMatLoad(A1, a, (basePix0[1] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
++      coopMatLoad(A2, a, (basePix0[2] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+       uint boff = (kBase + ci0) * ldb;
+       coopMatLoad(B0, b, boff + bCol0, ldb, gl_CooperativeMatrixLayoutRowMajor);
+       coopMatLoad(B1, b, boff + bCol1, ldb, gl_CooperativeMatrixLayoutRowMajor);
+diff --git a/benchmarks/vulkan_executor/shaders/conv3d_bf16.spv b/benchmarks/vulkan_executor/shaders/conv3d_bf16.spv
+index 08fe17c..3c188a3 100644
+Binary files a/benchmarks/vulkan_executor/shaders/conv3d_bf16.spv and b/benchmarks/vulkan_executor/shaders/conv3d_bf16.spv differ
+diff --git a/benchmarks/vulkan_executor/shaders/conv3d_bf16_192.comp b/benchmarks/vulkan_executor/shaders/conv3d_bf16_192.comp
+index 2a776c7..88218da 100644
+--- a/benchmarks/vulkan_executor/shaders/conv3d_bf16_192.comp
++++ b/benchmarks/vulkan_executor/shaders/conv3d_bf16_192.comp
+@@ -29,6 +29,8 @@ layout(push_constant) uniform PC {
+   uint hasBias;
+   uint GM;
+   uint GN;
++  uint CinPad;
++  uint Ldb;
+ } pc;
+ 
+ uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+@@ -111,9 +113,9 @@ void main() {
+   c03 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
+   c13 = c03; c23 = c03; c33 = c03; c43 = c03; c53 = c03;
+ 
+-  uint aStride = pc.strideS * pc.Cin;
++  uint aStride = pc.strideS * pc.CinPad;
+   uint bCol0 = colBase, bCol1 = colBase + 16u, bCol2 = colBase + 32u, bCol3 = colBase + 48u;
+-  uint ldb = pc.Np;
++  uint ldb = pc.Ldb;
+ 
+   for (uint tap = 0u; tap < pc.taps; ++tap) {
+     uint kt = tap / 9u;
+@@ -124,12 +126,12 @@ void main() {
+     for (uint ci0 = 0u; ci0 < pc.Cin; ci0 += 16u) {
+       coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A0, A1, A2, A3, A4, A5;
+       coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> B0, B1, B2, B3;
+-      coopMatLoad(A0, a, (basePix0[0] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+-      coopMatLoad(A1, a, (basePix0[1] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+-      coopMatLoad(A2, a, (basePix0[2] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+-      coopMatLoad(A3, a, (basePix0[3] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+-      coopMatLoad(A4, a, (basePix0[4] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+-      coopMatLoad(A5, a, (basePix0[5] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
++      coopMatLoad(A0, a, (basePix0[0] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
++      coopMatLoad(A1, a, (basePix0[1] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
++      coopMatLoad(A2, a, (basePix0[2] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
++      coopMatLoad(A3, a, (basePix0[3] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
++      coopMatLoad(A4, a, (basePix0[4] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
++      coopMatLoad(A5, a, (basePix0[5] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+       uint boff = (kBase + ci0) * ldb;
+       coopMatLoad(B0, b, boff + bCol0, ldb, gl_CooperativeMatrixLayoutRowMajor);
+       coopMatLoad(B1, b, boff + bCol1, ldb, gl_CooperativeMatrixLayoutRowMajor);
+diff --git a/benchmarks/vulkan_executor/shaders/conv3d_bf16_192.spv b/benchmarks/vulkan_executor/shaders/conv3d_bf16_192.spv
+index 6f5fd97..24969c1 100644
+Binary files a/benchmarks/vulkan_executor/shaders/conv3d_bf16_192.spv and b/benchmarks/vulkan_executor/shaders/conv3d_bf16_192.spv differ
+diff --git a/benchmarks/vulkan_executor/shaders/pack_conv1_input.comp b/benchmarks/vulkan_executor/shaders/pack_conv1_input.comp
+index 057d32e..a1e1c99 100644
+--- a/benchmarks/vulkan_executor/shaders/pack_conv1_input.comp
++++ b/benchmarks/vulkan_executor/shaders/pack_conv1_input.comp
+@@ -2,37 +2,39 @@
+ layout(local_size_x = 256) in;
+ layout(set = 0, binding = 0) readonly buffer RawW { uint rawW[]; };
+ layout(set = 0, binding = 1) writeonly buffer OutW { uint outW[]; };
+-layout(push_constant) uniform PC { uint totalWords; uint Tpad; uint Hpad; uint Wpad; uint leftPad; } pc;
++layout(push_constant) uniform PC { uint totalPix; uint cinPadWords; uint Tpad; uint Hpad; uint Wpad; uint leftPad; } pc;
+ uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+ void main() {
+-  uint idx = gl_GlobalInvocationID.x;
+-  if (idx >= pc.totalWords) return;
+-  uint wp = idx % 384u;          // 768 channels / 2
+-  uint pix = idx / 384u;
++  uint pix = gl_WorkGroupID.x;
++  if (pix >= pc.totalPix) return;
+   uint xp = pix % pc.Wpad;
+   uint tmp = pix / pc.Wpad;
+   uint yp = tmp % pc.Hpad;
+   uint tp = tmp / pc.Hpad;
+-  uint bits0 = 0u, bits1 = 0u;
++  uint tid = gl_LocalInvocationIndex;
+   bool inside = (yp >= 1u && yp <= 60u && xp >= 1u && xp <= 80u);
+-  if (inside) {
+-    uint yg = yp - 1u;
+-    uint xg = xp - 1u;
+-    uint srcT = (tp < pc.leftPad) ? 0u : (tp - pc.leftPad);
+-    for (uint j = 0u; j < 2u; ++j) {
+-      uint c = wp * 2u + j;
+-      uint rgb = c >> 8u;
+-      uint sub = c & 255u;
+-      uint hy = sub >> 4u;
+-      uint wx = sub & 15u;
+-      uint iy = yg * 16u + hy;
+-      uint ix = xg * 16u + wx;
+-      uint byteIdx = ((srcT * 960u + iy) * 1280u + ix) * 3u + rgb;
+-      uint ub = (rawW[byteIdx >> 2u] >> ((byteIdx & 3u) * 8u)) & 255u;
+-      float v = float(ub) / 127.5 - 1.0;
+-      uint bits = f2bf(v);
+-      if (j == 0u) bits0 = bits; else bits1 = bits;
++  uint yg = yp - 1u;
++  uint xg = xp - 1u;
++  uint srcT = (tp < pc.leftPad) ? 0u : (tp - pc.leftPad);
++  uint outBase = pix * pc.cinPadWords;
++  for (uint wp = tid; wp < pc.cinPadWords; wp += 256u) {
++    uint bits0 = 0u, bits1 = 0u;
++    if (inside && wp < 384u) {
++      for (uint j = 0u; j < 2u; ++j) {
++        uint c = wp * 2u + j;
++        uint rgb = c >> 8u;
++        uint sub = c & 255u;
++        uint hy = sub >> 4u;
++        uint wx = sub & 15u;
++        uint iy = yg * 16u + hy;
++        uint ix = xg * 16u + wx;
++        uint byteIdx = ((srcT * 960u + iy) * 1280u + ix) * 3u + rgb;
++        uint ub = (rawW[byteIdx >> 2u] >> ((byteIdx & 3u) * 8u)) & 255u;
++        float v = float(ub) / 127.5 - 1.0;
++        uint bits = f2bf(v);
++        if (j == 0u) bits0 = bits; else bits1 = bits;
++      }
+     }
++    outW[outBase + wp] = (bits0 & 0xffffu) | (bits1 << 16u);
+   }
+-  outW[idx] = (bits0 & 0xffffu) | (bits1 << 16u);
+ }
+diff --git a/benchmarks/vulkan_executor/shaders/pack_conv1_input.spv b/benchmarks/vulkan_executor/shaders/pack_conv1_input.spv
+index f64bb57..3ad5c9b 100644
+Binary files a/benchmarks/vulkan_executor/shaders/pack_conv1_input.spv and b/benchmarks/vulkan_executor/shaders/pack_conv1_input.spv differ
+diff --git a/benchmarks/vulkan_executor/shaders/pack_conv2_input.comp b/benchmarks/vulkan_executor/shaders/pack_conv2_input.comp
+index 72a3d7b..5619f2b 100644
+--- a/benchmarks/vulkan_executor/shaders/pack_conv2_input.comp
++++ b/benchmarks/vulkan_executor/shaders/pack_conv2_input.comp
+@@ -3,28 +3,29 @@ layout(local_size_x = 256) in;
+ layout(set = 0, binding = 0) readonly buffer HistW { uint histW[]; };
+ layout(set = 0, binding = 1) readonly buffer CurW { uint curW[]; };
+ layout(set = 0, binding = 2) writeonly buffer OutW { uint outW[]; };
+-layout(push_constant) uniform PC { uint totalWords; int srcIdx[6]; } pc;
++layout(push_constant) uniform PC { uint totalPix; uint cinPadWords; int srcIdx[6]; } pc;
+ void main() {
+-  uint idx = gl_GlobalInvocationID.x;
+-  if (idx >= pc.totalWords) return;
+-  uint wp = idx & 1023u;         // 2048 channels / 2
+-  uint pix = idx >> 10u;
++  uint pix = gl_WorkGroupID.x;
++  if (pix >= pc.totalPix) return;
+   uint xp = pix % 98u;
+   uint tmp = pix / 98u;
+   uint yp = tmp % 62u;
+   uint tp = tmp / 62u;
+-  uint val = 0u;
+-  if (yp >= 1u && yp <= 60u && xp >= 1u && xp <= 80u) {
+-    uint yg = yp - 1u;
+-    uint xg = xp - 1u;
+-    int si = pc.srcIdx[tp];
+-    uint pixInFrame = yg * 80u + xg;
+-    if (si >= 0) {
+-      val = curW[uint(si) * (60u * 80u * 1024u) + pixInFrame * 1024u + wp];
+-    } else {
+-      uint hf = uint(-(si + 1));
+-      val = histW[hf * (60u * 80u * 1024u) + pixInFrame * 1024u + wp];
++  uint tid = gl_LocalInvocationIndex;
++  bool inside = (yp >= 1u && yp <= 60u && xp >= 1u && xp <= 80u);
++  uint outBase = pix * pc.cinPadWords;
++  int si = inside ? pc.srcIdx[tp] : -1000;
++  uint pixInFrame = (yp - 1u) * 80u + (xp - 1u);
++  for (uint wp = tid; wp < pc.cinPadWords; wp += 256u) {
++    uint val = 0u;
++    if (inside && wp < 1024u) {
++      if (si >= 0) {
++        val = curW[uint(si) * (60u * 80u * 1024u) + pixInFrame * 1024u + wp];
++      } else {
++        uint hf = uint(-(si + 1));
++        val = histW[hf * (60u * 80u * 1024u) + pixInFrame * 1024u + wp];
++      }
+     }
++    outW[outBase + wp] = val;
+   }
+-  outW[idx] = val;
+ }
+diff --git a/benchmarks/vulkan_executor/shaders/pack_conv2_input.spv b/benchmarks/vulkan_executor/shaders/pack_conv2_input.spv
+index 851f541..057b3cc 100644
+Binary files a/benchmarks/vulkan_executor/shaders/pack_conv2_input.spv and b/benchmarks/vulkan_executor/shaders/pack_conv2_input.spv differ
+diff --git a/benchmarks/vulkan_executor/src/gemm_bench.cpp b/benchmarks/vulkan_executor/src/gemm_bench.cpp
+index 6dd1b6f..a9f53f2 100644
+--- a/benchmarks/vulkan_executor/src/gemm_bench.cpp
++++ b/benchmarks/vulkan_executor/src/gemm_bench.cpp
+@@ -46,7 +46,8 @@ struct Buf { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE;
+ const bool bcol = getenv("GEMM_BCOL") != nullptr;
+ static uint32_t tileM = 96u, tileN = 128u;
+ int main(int argc, char** argv) {
+-  if (const char* e = getenv("GEMM_TILE")) { int tv = atoi(e); if (tv == 128) { tileM = 128u; tileN = 128u; } else if (tv == 192) { tileM = 192u; tileN = 128u; } else if (tv == 64) { tileM = 64u; tileN = 64u; } }
++  if (const char* e = getenv("GEMM_TILE")) { int tv = atoi(e); if (tv == 128) { tileM = 128u; tileN = 128u; } else if (tv == 192) { tileM = 192u; tileN = 128u; } else if (tv == 64) { tileM = 64u; tileN = 64u; } else if (tv == 256) { tileM = 256u; tileN = 128u; } }
++  if (const char* e = getenv("GEMM_TILEN")) { int tv = atoi(e); if (tv > 0) tileN = (uint32_t)tv; }
+   const char* spv_path = argc > 1 ? argv[1] : "gemm_bf16_96x128.spv";
+   int reps = argc > 2 ? atoi(argv[2]) : 5;
+   const int padA = getenv("GEMM_PADA") ? atoi(getenv("GEMM_PADA")) : 0;
+@@ -339,6 +340,7 @@ int main(int argc, char** argv) {
+     {"dit_prefix_ffn_down", 7200, 3072, 14336},
+     {"dit_prefix_ffn_up", 7200, 14336, 3072},
+     {"dit_body_ffn_up", 2400, 14336, 3072},
++    {"dit_body_ffn_down", 2400, 3072, 14336},
+     {"dit_prefix_attn_qkv_plus_out", 7200, 3072, 3072},
+     {"decoder_style_4800x2048x512", 4800, 2048, 512},
+     {"decoder_refine_19200x512x512", 19200, 512, 512},
+diff --git a/benchmarks/vulkan_executor/src/vk_common.hpp b/benchmarks/vulkan_executor/src/vk_common.hpp
+index 5ab9205..86f8064 100644
+--- a/benchmarks/vulkan_executor/src/vk_common.hpp
++++ b/benchmarks/vulkan_executor/src/vk_common.hpp
+@@ -139,6 +139,10 @@ struct VkRuntime {
+   VkCommandPool cmd_pool = VK_NULL_HANDLE;
+   VkCommandBuffer cmd = VK_NULL_HANDLE;
+   VkFence fence = VK_NULL_HANDLE;
++  VkCommandBuffer cmd_b[2]{};
++  VkFence fence_b[2]{};
++  bool fence_busy[2]{false, false};
++  int cur_slot = 0;
+   VkQueryPool qpool = VK_NULL_HANDLE;
+   VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
+   VkPipelineLayout pl = VK_NULL_HANDLE;
+@@ -166,10 +170,17 @@ struct VkRuntime {
+   void destroy_buffer(Buffer& b);
+   void submit_sync();
+   void xfer_submit_copy(VkBuffer src, VkBuffer dst, uint64_t size);
++  void xfer_submit_copy_hole(VkBuffer src, VkBuffer dst, uint64_t size, uint64_t holeOff, uint64_t holeLen);
++  void xfer_submit_copy_holes(VkBuffer src, VkBuffer dst, uint64_t size, const uint64_t* holeOff, const uint64_t* holeLen, uint32_t nHoles);
+   void xfer_wait();
+   void record_begin();
+   void record_end_submit();
++  void begin_slot(int s, bool reset_desc);
++  void end_submit_async();
++  void wait_slot(int s);
++  void wait_all_slots();
+   void barrier_all();
++  void barrier_compute();
+   void copy_buf(VkBuffer src, VkBuffer dst, VkDeviceSize src_off, VkDeviceSize dst_off, VkDeviceSize size);
+   void fill_zero(Buffer& b);
+   MemBudget query_budget();
+@@ -369,10 +380,12 @@ void VkRuntime::create_cmd_and_desc() {
+   cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+   VK_CHECK(vkCreateCommandPool(dev, &cpci, nullptr, &cmd_pool));
+   VkCommandBufferAllocateInfo cbai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+-  cbai.commandPool = cmd_pool; cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cbai.commandBufferCount = 1;
+-  VK_CHECK(vkAllocateCommandBuffers(dev, &cbai, &cmd));
++  cbai.commandPool = cmd_pool; cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cbai.commandBufferCount = 2;
++  VK_CHECK(vkAllocateCommandBuffers(dev, &cbai, cmd_b));
+   VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+-  VK_CHECK(vkCreateFence(dev, &fci, nullptr, &fence));
++  VK_CHECK(vkCreateFence(dev, &fci, nullptr, &fence_b[0]));
++  VK_CHECK(vkCreateFence(dev, &fci, nullptr, &fence_b[1]));
++  cmd = cmd_b[0]; fence = fence_b[0];
+   VkQueryPoolCreateInfo qpci{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+   qpci.queryType = VK_QUERY_TYPE_TIMESTAMP; qpci.queryCount = 64;
+   VK_CHECK(vkCreateQueryPool(dev, &qpci, nullptr, &qpool));
+@@ -472,24 +485,89 @@ void VkRuntime::xfer_submit_copy(VkBuffer src, VkBuffer dst, uint64_t size) {
+   xfer_in_flight = true;
+ }
+ 
++void VkRuntime::xfer_submit_copy_holes(VkBuffer src, VkBuffer dst, uint64_t size, const uint64_t* holeOff, const uint64_t* holeLen, uint32_t nHoles) {
++  if (!has_xfer_queue) { fprintf(stderr, "no dedicated transfer queue\n"); exit(1); }
++  if (xfer_in_flight) { fprintf(stderr, "xfer queue already busy\n"); exit(1); }
++  VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
++  bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
++  VK_CHECK(vkBeginCommandBuffer(xfer_cmd, &bi));
++  if (nHoles > 14) nHoles = 14;
++  VkBufferCopy cs[16];
++  uint32_t n = 0;
++  uint64_t pos = 0;
++  for (uint32_t i = 0; i < nHoles; ++i) {
++    uint64_t ho = holeOff[i], hl = holeLen[i];
++    if (hl == 0 || ho >= size) continue;
++    if (ho > pos) cs[n++] = {pos, pos, ho - pos};
++    uint64_t end = ho + hl;
++    if (end > pos) pos = end;
++    if (pos >= size) break;
++  }
++  if (pos < size) cs[n++] = {pos, pos, size - pos};
++  if (n) vkCmdCopyBuffer(xfer_cmd, src, dst, n, cs);
++  VK_CHECK(vkEndCommandBuffer(xfer_cmd));
++  vkResetFences(dev, 1, &xfer_fence);
++  VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
++  si.commandBufferCount = 1; si.pCommandBuffers = &xfer_cmd;
++  VK_CHECK(vkQueueSubmit(xfer_queue, 1, &si, xfer_fence));
++  xfer_in_flight = true;
++}
++
++void VkRuntime::xfer_submit_copy_hole(VkBuffer src, VkBuffer dst, uint64_t size, uint64_t holeOff, uint64_t holeLen) {
++  if (holeLen == 0) xfer_submit_copy(src, dst, size);
++  else xfer_submit_copy_holes(src, dst, size, &holeOff, &holeLen, 1);
++}
++
+ void VkRuntime::xfer_wait() {
+   if (!xfer_in_flight) return;
+   VK_CHECK(vkWaitForFences(dev, 1, &xfer_fence, VK_TRUE, UINT64_MAX));
+   xfer_in_flight = false;
+ }
+ 
+-void VkRuntime::record_begin() {
++void VkRuntime::wait_slot(int s) {
++  if (fence_busy[s]) {
++    VK_CHECK(vkWaitForFences(dev, 1, &fence_b[s], VK_TRUE, UINT64_MAX));
++    fence_busy[s] = false;
++  }
++}
++
++void VkRuntime::wait_all_slots() {
++  wait_slot(0);
++  wait_slot(1);
++}
++
++void VkRuntime::begin_slot(int s, bool reset_desc) {
++  wait_slot(s);
++  cur_slot = s;
++  cmd = cmd_b[s];
++  fence = fence_b[s];
+   vkResetCommandBuffer(cmd, 0);
+-  vkResetDescriptorPool(dev, dpool, 0);
+-  sets_used = 0;
++  if (reset_desc) {
++    vkResetDescriptorPool(dev, dpool, 0);
++    sets_used = 0;
++  }
+   VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+   bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+   VK_CHECK(vkBeginCommandBuffer(cmd, &bi));
+ }
+ 
+-void VkRuntime::record_end_submit() {
++void VkRuntime::end_submit_async() {
+   VK_CHECK(vkEndCommandBuffer(cmd));
+-  submit_sync();
++  VkFence f = fence_b[cur_slot];
++  VK_CHECK(vkResetFences(dev, 1, &f));
++  VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
++  si.commandBufferCount = 1; si.pCommandBuffers = &cmd;
++  VK_CHECK(vkQueueSubmit(queue, 1, &si, f));
++  fence_busy[cur_slot] = true;
++}
++
++void VkRuntime::record_begin() {
++  begin_slot(0, true);
++}
++
++void VkRuntime::record_end_submit() {
++  end_submit_async();
++  wait_slot(cur_slot);
+ }
+ 
+ void VkRuntime::barrier_all() {
+@@ -500,6 +578,14 @@ void VkRuntime::barrier_all() {
+                        0, 1, &mb, 0, nullptr, 0, nullptr);
+ }
+ 
++void VkRuntime::barrier_compute() {
++  VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
++  mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
++  mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
++  vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
++                       0, 1, &mb, 0, nullptr, 0, nullptr);
++}
++
+ void VkRuntime::copy_buf(VkBuffer src, VkBuffer dst, VkDeviceSize src_off, VkDeviceSize dst_off, VkDeviceSize size) {
+   VkBufferCopy c{src_off, dst_off, size};
+   vkCmdCopyBuffer(cmd, src, dst, 1, &c);
+@@ -570,7 +656,7 @@ void VkRuntime::dispatch(const char* pipe_name, uint32_t gx, uint32_t gy, uint32
+     writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[i].pBufferInfo = &dbi[i];
+   }
+   vkUpdateDescriptorSets(dev, NUM_BINDINGS, writes, 0, nullptr);
+-  if (add_barrier) barrier_all();
++  if (add_barrier) barrier_compute();
+   VkPipeline pipe = get_pipeline(pipe_name);
+   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &dset, 0, nullptr);
+diff --git a/benchmarks/vulkan_executor/src/vk_decoder.inc b/benchmarks/vulkan_executor/src/vk_decoder.inc
+index 01f1ad8..f0591f9 100644
+--- a/benchmarks/vulkan_executor/src/vk_decoder.inc
++++ b/benchmarks/vulkan_executor/src/vk_decoder.inc
+@@ -158,11 +158,6 @@ static void decode_one_frame(Executor& ex, VkBuffer latentBuf, uint64_t latentOf
+     ex.afree(gate);
+     bfaddA(hidden.off, down.off, hidden.off, curTokens * 512u);
+     ex.afree(down);
+-
+-    if (ex.sync_blocks) {
+-      ex.vk.record_end_submit();
+-      ex.vk.record_begin();
+-    }
+   };
+ 
+   // ---------------- latent normalization ----------------
+diff --git a/benchmarks/vulkan_executor/src/vk_executor.cpp b/benchmarks/vulkan_executor/src/vk_executor.cpp
+index 4689817..cb19905 100644
+--- a/benchmarks/vulkan_executor/src/vk_executor.cpp
++++ b/benchmarks/vulkan_executor/src/vk_executor.cpp
+@@ -104,6 +104,10 @@ struct Executor {
+   std::unordered_map<int, GroupState> groups;
+   Buffer stream_bufs[2];
+   int n_stream_bufs = 1;
++  Buffer pinned_buf;
++  struct PinSpan { uint64_t src, dst, len; };
++  std::vector<PinSpan> pin_spans[30];
++  int pin_count = 0;
+   Buffer const_dev;
+   Buffer assets_host;
+   VkBuffer kv_cache = VK_NULL_HANDLE;
+@@ -203,6 +207,57 @@ struct Executor {
+       gs.resident = !is_block || block_id < cache_blocks;
+       gs.streamed = is_block && block_id >= cache_blocks;
+       if (gs.streamed && gi.size > max_stream_size) max_stream_size = gi.size;
++      if (gi.name == "lq_proj") {
++        static int wpad = -1;
++        if (wpad < 0) { const char* e = getenv("VK_CONV_WPAD"); wpad = e ? atoi(e) : 64; }
++        if (wpad > 0) {
++          struct Ent { std::string name; TensorRef* tr; uint64_t oldoff, oldbytes, newoff, newcols; bool pad; };
++          std::vector<Ent> ents;
++          for (auto& kv : tref) {
++            if (kv.second.group != id) continue;
++            auto& tr = kv.second;
++            uint64_t ob = (tr.dtype == "bf16") ? tr.numel * 2ull : (tr.dtype == "f32" ? tr.numel * 4ull : tr.numel);
++            bool p = (kv.first == "lq_proj.conv1.weight" || kv.first == "lq_proj.conv2.weight");
++            ents.push_back({kv.first, &tr, tr.offset, ob, 0, tr.cols, p});
++          }
++          std::sort(ents.begin(), ents.end(), [](const Ent& a, const Ent& b) { return a.oldoff < b.oldoff; });
++          uint64_t cur = 0;
++          for (auto& e : ents) {
++            cur = align_up(cur, 256);
++            e.newoff = cur;
++            if (e.pad) e.newcols = e.tr->cols + (uint64_t)wpad;
++            cur += e.pad ? e.tr->rows * e.newcols * 2ull : e.oldbytes;
++          }
++          uint64_t newsize = align_up(cur, 1024);
++          Buffer hb = vk.make_buffer(newsize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, true);
++          for (auto& e : ents) {
++            std::vector<uint8_t> tmp((size_t)e.oldbytes);
++            if (_fseeki64(fw, (int64_t)(gi.file_offset + e.oldoff), SEEK_SET) != 0) { fprintf(stderr, "seek fail tensor %s\n", e.name.c_str()); exit(1); }
++            if (fread(tmp.data(), 1, (size_t)e.oldbytes, fw) != (size_t)e.oldbytes) { fprintf(stderr, "short read tensor %s\n", e.name.c_str()); exit(1); }
++            uint8_t* dst = (uint8_t*)hb.mapped + e.newoff;
++            if (e.pad) {
++              size_t oldRow = (size_t)e.tr->cols * 2, newRow = (size_t)e.newcols * 2;
++              for (uint64_t r = 0; r < e.tr->rows; ++r)
++                memcpy(dst + r * newRow, tmp.data() + r * oldRow, oldRow);
++              e.tr->cols = e.newcols;
++              e.tr->numel = e.tr->rows * e.newcols;
++            } else {
++              memcpy(dst, tmp.data(), (size_t)e.oldbytes);
++            }
++            e.tr->offset = e.newoff;
++          }
++          Buffer db = vk.make_buffer(newsize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
++          gi.dev_buf = db.buf; gi.dev_mem = db.mem; gi.size = newsize;
++          gi.host_buf = hb.buf; gi.host_mem = hb.mem; gi.host_ptr = hb.mapped; gi.host_loaded = true;
++          vk.record_begin();
++          vk.copy_buf(gi.host_buf, gi.dev_buf, 0, 0, newsize);
++          vk.barrier_all();
++          vk.record_end_submit();
++          vk.destroy_buffer(hb);
++          gi.host_buf = VK_NULL_HANDLE; gi.host_mem = VK_NULL_HANDLE; gi.host_ptr = nullptr; gi.host_loaded = false;
++          continue;
++        }
++      }
+       // host-visible weight source buffer
+       Buffer hb = vk.make_buffer(gi.size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, true);
+       if (_fseeki64(fw, (int64_t)gi.file_offset, SEEK_SET) != 0) { fprintf(stderr, "seek fail group %d\n", id); exit(1); }
+@@ -256,13 +311,99 @@ struct Executor {
+     TLoc l;
+     l.offset = t.offset; l.rows = t.rows; l.cols = t.cols; l.numel = t.numel;
+     if (gs.streamed) {
+-      if (cur_block_buf == VK_NULL_HANDLE) { fprintf(stderr, "streamed tensor %s accessed without loaded block\n", name.c_str()); exit(1); }
+-      l.buf = cur_block_buf;
++      bool pinned = false;
++      for (auto& sp : pin_spans[t.group]) {
++        if (t.offset == sp.src) { l.buf = pinned_buf.buf; l.offset = sp.dst; pinned = true; break; }
++      }
++      if (!pinned) {
++        if (cur_block_buf == VK_NULL_HANDLE) { fprintf(stderr, "streamed tensor %s accessed without loaded block\n", name.c_str()); exit(1); }
++        l.buf = cur_block_buf;
++      }
+     } else {
+       l.buf = gs.info.dev_buf;
+     }
+     return l;
+   }
++  void free_condition_embedder() {
++    bool did = false;
++    for (auto& kv : groups) {
++      GroupState& gs = kv.second;
++      if (gs.info.name == "condition_embedder" && gs.info.dev_buf) {
++        vk.vkDeviceWaitIdle(vk.dev);
++        Buffer b; b.buf = gs.info.dev_buf; b.mem = gs.info.dev_mem; b.size = gs.info.size;
++        vk.destroy_buffer(b);
++        gs.info.dev_buf = VK_NULL_HANDLE; gs.info.dev_mem = VK_NULL_HANDLE;
++        gs.resident = false;
++        did = true;
++      }
++    }
++    if (did) fprintf(stderr, "[pin] freed condition_embedder device buffer\n");
++  }
++  // Reserve spare VRAM for copies of hot tensors of streamed blocks so the
++  // per-step PCIe stream transfers fewer bytes (see docs/Vulkan优化-20261218.md).
++  void setup_pinned() {
++    if (pin_count > 0) return;
++    const char* env = getenv("VK_PIN");
++    if (env && atoi(env) == 0) return;
++    std::string list = (env && *env) ? env : "attn1.to_q.weight,attn2.to_q.weight";
++    std::vector<std::string> suffixes;
++    {
++      size_t p = 0;
++      while (p <= list.size()) {
++        size_t q = list.find(',', p);
++        if (q == std::string::npos) q = list.size();
++        if (q > p) suffixes.push_back(list.substr(p, q - p));
++        if (q == list.size()) break;
++        p = q + 1;
++      }
++    }
++    MemBudget mb = vk.query_budget();
++    uint64_t free0 = 0;
++    for (uint32_t i = 0; i < mb.heap_count; ++i)
++      if (vk.memProps.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
++        free0 = mb.heap_budget[i] > mb.heap_usage[i] ? mb.heap_budget[i] - mb.heap_usage[i] : 0;
++        break;
++      }
++    uint64_t reserve = 32ull * 1024 * 1024;
++    uint64_t avail = free0 > reserve ? free0 - reserve : 0;
++    struct Cand { int bid; uint64_t off, bytes; std::string suffix; };
++    std::vector<Cand> cand;
++    uint64_t total = 0;
++    for (auto& suffix : suffixes) {
++      for (int l = cache_blocks; l < 30; ++l) {
++        auto git = groups.find(l);
++        if (git == groups.end()) continue;
++        GroupState& gs = git->second;
++        if (!gs.streamed || !gs.info.host_buf) continue;
++        std::string nm = "blocks." + std::to_string(l) + "." + suffix;
++        auto it = tref.find(nm);
++        if (it == tref.end()) continue;
++        auto& t = it->second;
++        uint64_t b = (t.dtype == "bf16") ? t.numel * 2ull : (t.dtype == "f32" ? t.numel * 4ull : t.numel);
++        if (b == 0 || b > avail) continue;
++        avail -= b;
++        total += b;
++        cand.push_back({l, t.offset, b, suffix});
++      }
++    }
++    if (cand.empty() || total == 0) return;
++    pinned_buf = vk.make_buffer((VkDeviceSize)total,
++        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
++    vk.record_begin();
++    uint64_t dst = 0;
++    for (auto& c : cand) {
++      auto& gs = groups[c.bid];
++      vk.copy_buf(gs.info.host_buf, pinned_buf.buf, c.off, dst, c.bytes);
++      pin_spans[c.bid].push_back({c.off, dst, c.bytes});
++      dst += c.bytes;
++    }
++    vk.barrier_all();
++    vk.record_end_submit();
++    for (int l = 0; l < 30; ++l)
++      std::sort(pin_spans[l].begin(), pin_spans[l].end(), [](const PinSpan& a, const PinSpan& b) { return a.src < b.src; });
++    pin_count = (int)cand.size();
++    fprintf(stderr, "[pin] tensors=%s spans=%d total=%llu\n", list.c_str(), pin_count, (unsigned long long)total);
++  }
+   VkBuffer getGroupResidentBuf(int group_id) { return groups[group_id].info.dev_buf; }
+   void load_block(int bid) {
+     if (bid < cache_blocks) { cur_block_buf = groups[bid].info.dev_buf; cur_block_id = bid; return; }
+@@ -276,8 +417,19 @@ struct Executor {
+   void stream_async_block(int bid, int slot) {
+     auto& gs = groups[bid];
+     if (!gs.streamed || !gs.info.host_buf) { fprintf(stderr, "block %d not streamable\n", bid); exit(1); }
++    static int noxfer = -1;
++    if (noxfer < 0) { const char* e = getenv("VK_NO_XFER"); noxfer = e ? atoi(e) : 0; }
++    if (noxfer) return;
+     vk.xfer_wait();
+-    vk.xfer_submit_copy(gs.info.host_buf, stream_bufs[slot & 1].buf, gs.info.size);
++    auto& sps = pin_spans[bid];
++    if (!sps.empty()) {
++      uint64_t ho[16], hl[16];
++      uint32_t n = 0;
++      for (auto& sp : sps) { if (n < 16) { ho[n] = sp.src; hl[n] = sp.len; n++; } }
++      vk.xfer_submit_copy_holes(gs.info.host_buf, stream_bufs[slot & 1].buf, gs.info.size, ho, hl, n);
++    } else {
++      vk.xfer_submit_copy(gs.info.host_buf, stream_bufs[slot & 1].buf, gs.info.size);
++    }
+   }
+ 
+   // ------------------------- dispatch helpers ------------------------------
+@@ -325,7 +477,7 @@ struct Executor {
+   // GEMM wrapper: A [Mpad, lda] bf16, B_T tensor [K, Npad], bias optional, C [Mpad, ldc] bf16.
+   void gemm(VkBuffer aBuf, uint64_t aOff, uint32_t lda, const TLoc& B, const TLoc* bias,
+             VkBuffer cBuf, uint64_t cOff, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K,
+-            bool allow192 = true) {
++            bool allow192 = true, bool applyGelu = false) {
+     static int en192 = -1, en128 = -1, enPipe = -1;
+     if (en192 < 0) {
+       const char* e0 = getenv("VK_GEMM_192"); en192 = e0 ? atoi(e0) : 1;
+@@ -340,14 +492,15 @@ struct Executor {
+     uint32_t Npad = (N + 127u) / 128u * 128u;
+     // B descriptor offset: tensor pack rows=K, cols=Npad
+     if (B.cols != Npad) { fprintf(stderr, "gemm B cols %llu != Npad %u\n", (unsigned long long)B.cols, Npad); exit(1); }
++    uint32_t gridM = Mpad / tileM, gridN = Npad / 128u;
+     uint32_t G = 8u;
+-    if (K > 4096u) {
+-      static int gOverride = -1;
+-      if (gOverride < 0) { const char* e = getenv("VK_GEMM_G"); gOverride = e ? atoi(e) : 0; }
+-      G = gOverride > 0 ? (uint32_t)gOverride : 8u;
+-    }
++    if (K > 4096u) G = (gridM <= 16u) ? 1u : 2u;
++    else if (K <= 1024u) G = (gridN <= 1u || M <= 4800u) ? 1u : 2u;
++    else if (gridM >= 24u && gridN >= 64u) G = 16u;
++    static int gOverride = -1;
++    if (gOverride < 0) { const char* e = getenv("VK_GEMM_G"); gOverride = e ? atoi(e) : 0; }
++    if (gOverride > 0) G = (uint32_t)gOverride;
+     struct PC { uint32_t M, N, K, lda, ldb, ldc, biasBase, hasBias, G; } pc{Mpad, Npad, K, lda, Npad, ldc, 0, bias ? 1u : 0u, G};
+-    uint32_t gridM = Mpad / 96u, gridN = Npad / 128u;
+     uint32_t mGroups = (gridM + G - 1u) / G, nGroups = (gridN + G - 1u) / G;
+     uint32_t wgs = mGroups * nGroups * G * G;
+     std::vector<VkRuntime::Desc> ds;
+@@ -355,17 +508,17 @@ struct Executor {
+     ds.push_back({B.buf, B.offset, VK_WHOLE_SIZE});
+     ds.push_back({cBuf, cOff, VK_WHOLE_SIZE});
+     ds.push_back(bias ? VkRuntime::Desc{bias->buf, bias->offset, VK_WHOLE_SIZE} : VkRuntime::Desc{vk.dummy_buf, 0, VK_WHOLE_SIZE});
+-    const char* pname = use192 ? "gemm_bf16_192x128" : (use128 ? "gemm_bf16_128x128" : (usePipe ? "gemm_bf16_96x128_pipe" : "gemm_bf16_96x128"));
++    const char* pname = use192 ? (applyGelu ? "gemm_bf16_192x128_gelu" : "gemm_bf16_192x128") : (use128 ? "gemm_bf16_128x128" : (usePipe ? "gemm_bf16_96x128_pipe" : "gemm_bf16_96x128"));
+     if (profile) profLabel = "gemm " + std::to_string(M) + "x" + std::to_string(N) + "x" + std::to_string(K);
+     dispatch(pname, wgs, 1, 1, &pc, sizeof(pc), ds);
+     profLabel.clear();
+   }
+   void gemm(const Alloc& A, uint32_t lda, const std::string& Bname, const std::string* biasName,
+-            const Alloc& C, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K, bool allow192 = true) {
++            const Alloc& C, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K, bool allow192 = true, bool applyGelu = false) {
+     TLoc B = getT(Bname);
+     TLoc bias; TLoc* bp = nullptr;
+     if (biasName) { bias = getT(*biasName); bp = &bias; }
+-    gemm(arena.buf, A.off, lda, B, bp, arena.buf, C.off, ldc, M, N, K, allow192);
++    gemm(arena.buf, A.off, lda, B, bp, arena.buf, C.off, ldc, M, N, K, allow192, applyGelu);
+   }
+ 
+   // elementwise helpers
+@@ -471,7 +624,7 @@ int main(int argc, char** argv) {
+   double tinit0 = now_s();
+   ex.vk.init(ex.spv_dir.c_str());
+   // parse arena size from args separately (default 768 MiB)
+-  int arena_mb = 512;
++  int arena_mb = 477;
+   for (int i = 1; i < argc; ++i) if (std::string(argv[i]) == "--arena-mb" && i + 1 < argc) arena_mb = atoi(argv[i + 1]);
+   ex.log_budget("after-vk-init");
+   ex.parse_manifests();
+diff --git a/benchmarks/vulkan_executor/src/vk_stages.inc b/benchmarks/vulkan_executor/src/vk_stages.inc
+index 352e105..f2f81e9 100644
+--- a/benchmarks/vulkan_executor/src/vk_stages.inc
++++ b/benchmarks/vulkan_executor/src/vk_stages.inc
+@@ -187,7 +187,18 @@ static void stage_conditioning(Executor& ex) {
+   ex.arena.reset();
+ }
+ 
+-struct Conv3dPC { uint32_t nSegs, taps, Cin, Np, HpadIn, WpadIn, Hout, Wbuf, nSegX, strideS, strideT, hasBias, GM, GN; };
++struct Conv3dPC { uint32_t nSegs, taps, Cin, Np, HpadIn, WpadIn, Hout, Wbuf, nSegX, strideS, strideT, hasBias, GM, GN, CinPad, Ldb; };
++
++static int conv2_pad() {
++  static int pad = -1;
++  if (pad < 0) { const char* e = getenv("VK_CONV2_PAD"); pad = e ? atoi(e) : 48; }
++  return pad;
++}
++static int conv1_pad() {
++  static int pad = -1;
++  if (pad < 0) { const char* e = getenv("VK_CONV1_PAD"); pad = e ? atoi(e) : 64; }
++  return pad;
++}
+ 
+ static void conv3d_dispatch(Executor& ex, VkBuffer aBuf, uint64_t aOff,
+                             const std::string& wName, const std::string& bName,
+@@ -196,7 +207,8 @@ static void conv3d_dispatch(Executor& ex, VkBuffer aBuf, uint64_t aOff,
+                             uint32_t HpadIn, uint32_t WpadIn, uint32_t Hout, uint32_t Wbuf,
+                             uint32_t nSegX, uint32_t strideS, uint32_t strideT) {
+   TLoc B = ex.getT(wName), bias = ex.getT(bName);
+-  uint32_t GM = 8u, GN = 8u;
++  uint32_t GM = (Np >= 3072u) ? 16u : 32u;
++  uint32_t GN = (Np >= 3072u) ? 24u : 8u;
+   static int gmEnv = -1, gnEnv = -1;
+   if (gmEnv < 0) {
+     const char* gm = getenv("VK_CONV_GM");
+@@ -208,7 +220,10 @@ static void conv3d_dispatch(Executor& ex, VkBuffer aBuf, uint64_t aOff,
+   static int en192 = -1;
+   if (en192 < 0) { const char* e = getenv("VK_CONV_192"); en192 = e ? atoi(e) : 1; }
+   bool use192 = en192 != 0;
+-  Conv3dPC pc{nSegs, taps, Cin, Np, HpadIn, WpadIn, Hout, Wbuf, nSegX, strideS, strideT, 1, GM, GN};
++  uint32_t cinPad = Cin + (strideS == 2u ? (uint32_t)conv2_pad() : (uint32_t)conv1_pad());
++  uint32_t ldb = (uint32_t)B.cols;
++  if (ldb < Np) ldb = Np;
++  Conv3dPC pc{nSegs, taps, Cin, Np, HpadIn, WpadIn, Hout, Wbuf, nSegX, strideS, strideT, 1, GM, GN, cinPad, ldb};
+   uint32_t gridSeg = use192 ? (nSegs + 11u) / 12u : (nSegs + 5u) / 6u;
+   uint32_t gridN = Np / 128u;
+   uint32_t mg = (gridSeg + GM - 1u) / GM, ng = (gridN + GN - 1u) / GN;
+@@ -294,6 +309,9 @@ static void router_commit(Executor& ex, int l, std::map<int, int>& slotsMap, int
+ #include "vk_decoder.inc"
+ 
+ static void stage_dit(Executor& ex) {
++  ex.free_condition_embedder();
++  ex.setup_pinned();
++  ex.log_budget("after-pinned");
+   const uint32_t blockWords = 3072u;
+   auto assetOff = [&](const char* n) -> uint64_t {
+     auto it = ex.aref.find(n);
+@@ -334,12 +352,14 @@ static void stage_dit(Executor& ex) {
+       ex.vk.barrier_all();
+ 
+       uint32_t Tpad1 = (uint32_t)st.rgbFrames + (uint32_t)st.leftPad;
+-      uint64_t pack1Words = (uint64_t)Tpad1 * 62ull * 82ull * 384ull;
++      uint32_t c1PadWords = (768u + (uint32_t)conv1_pad()) / 2u;
++      uint32_t c1Pix = Tpad1 * 62u * 82u;
++      uint64_t pack1Words = (uint64_t)c1Pix * c1PadWords;
+       Executor::Alloc c1in = ex.aalloc(pack1Words * 4ull, "lq_c1in");
+       {
+-        struct PC { uint32_t totalWords, Tpad, Hpad, Wpad, leftPad; } pc{(uint32_t)pack1Words, Tpad1, 62, 82, (uint32_t)st.leftPad};
++        struct PC { uint32_t totalPix, cinPadWords, Tpad, Hpad, Wpad, leftPad; } pc{c1Pix, c1PadWords, Tpad1, 62, 82, (uint32_t)st.leftPad};
+         std::vector<VkRuntime::Desc> ds = {ex.descA(raw.off), ex.descA(c1in.off)};
+-        ex.dispatch("pack_conv1_input", ((uint32_t)pack1Words + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
++        ex.dispatch("pack_conv1_input", c1Pix, 1, 1, &pc, sizeof(pc), ds);
+       }
+       ex.afree(raw);
+ 
+@@ -359,10 +379,12 @@ static void stage_dit(Executor& ex) {
+       uint64_t lqCondBytes = (uint64_t)M * 3072ull * 2ull;
+       Executor::Alloc lqCond = ex.aalloc(lqCondBytes, "lq_cond");
+       for (int ch = 0; ch < st.nChunks; ++ch) {
+-        uint64_t c2inWords = 6ull * 62ull * 98ull * 1024ull;
++        uint32_t cinPadWords = (2048u + (uint32_t)conv2_pad()) / 2u;
++        uint32_t totalPix = 6u * 62u * 98u;
++        uint64_t c2inWords = (uint64_t)totalPix * cinPadWords;
+         Executor::Alloc c2in = ex.aalloc(c2inWords * 4ull, "lq_c2in");
+         {
+-          struct PC { uint32_t totalWords; int srcIdx[6]; } pc{(uint32_t)c2inWords, {0,0,0,0,0,0}};
++          struct PC { uint32_t totalPix, cinPadWords; int srcIdx[6]; } pc{totalPix, cinPadWords, {0,0,0,0,0,0}};
+           if (st.leftPad > 0) {
+             if (ch == 0) { int v[6] = {0,0,0,0,1,2}; memcpy(pc.srcIdx, v, sizeof(v)); }
+             else if (ch == 1) { int v[6] = {1,2,3,4,5,6}; memcpy(pc.srcIdx, v, sizeof(v)); }
+@@ -371,7 +393,7 @@ static void stage_dit(Executor& ex) {
+             int v[6] = {-1,-2,0,1,2,3}; memcpy(pc.srcIdx, v, sizeof(v));
+           }
+           std::vector<VkRuntime::Desc> ds = {ex.desc(ex.lq_hist), ex.descA(c1out.off), ex.descA(c2in.off)};
+-          ex.dispatch("pack_conv2_input", ((uint32_t)c2inWords + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
++          ex.dispatch("pack_conv2_input", totalPix, 1, 1, &pc, sizeof(pc), ds);
+         }
+         uint64_t c2rawBytes = 2ull * 30ull * 48ull * 3072ull * 2ull;
+         Executor::Alloc c2raw = ex.aalloc(c2rawBytes, "lq_c2raw");
+@@ -463,22 +485,19 @@ static void stage_dit(Executor& ex) {
+       uint64_t crossLayerBytes = 512ull * 3072ull * 2ull;
+ 
+   int nBlocksRun = std::min(30, std::max(0, ex.max_blocks));
+-  bool async_stream = ex.sync_blocks && ex.vk.has_xfer_queue;
+-  if (async_stream && nBlocksRun > 0 && ex.cache_blocks <= 0) {
+-    ex.stream_async_block(0, 0);
+-  }
++  bool async_stream = ex.sync_blocks && ex.vk.has_xfer_queue && ex.cache_blocks > 0;
+   for (int l = 0; l < nBlocksRun; ++l) {
+     if (async_stream) {
+       if (l >= ex.cache_blocks) {
+-        ex.vk.xfer_wait();
++        int cslot = (l - ex.cache_blocks + 1) & 1;
++        ex.vk.begin_slot(cslot, false);
+         ex.cur_block_buf = ex.stream_bufs[l & 1].buf;
+         ex.cur_block_id = l;
+       } else {
+         ex.cur_block_buf = ex.groups[l].info.dev_buf;
+         ex.cur_block_id = l;
++        if (l == 0 && ex.cache_blocks < nBlocksRun) ex.stream_async_block(ex.cache_blocks, ex.cache_blocks & 1);
+       }
+-      int nxt = l + 1;
+-      if (nxt < nBlocksRun && nxt >= ex.cache_blocks) ex.stream_async_block(nxt, nxt & 1);
+     } else {
+       ex.load_block(l);
+     }
+@@ -610,13 +629,8 @@ static void stage_dit(Executor& ex) {
+         uint64_t ffnUpBytes = (uint64_t)Mpad128 * kFfnLd * 2ull;
+         Executor::Alloc ffnUp = ex.aalloc(ffnUpBytes, "ffnUp");
+         ex.gemm(ex.arena.buf, norm3.off, 3072, ex.getT(pfx + "ffn.net.0.proj.weight"), &ex.getT(pfx + "ffn.net.0.proj.bias"),
+-                ex.arena.buf, ffnUp.off, kFfnLd, M, 14336, 3072);
++                ex.arena.buf, ffnUp.off, kFfnLd, M, 14336, 3072, true, true);
+         ex.afree(norm3);
+-        {
+-          struct PC { uint32_t wordsPerRow, strideWords; } pc{7168u, 7192u};
+-          std::vector<VkRuntime::Desc> ds = {ex.descA(ffnUp.off), ex.descA(ffnUp.off)};
+-          ex.dispatch("bf16_gelu_tanh_strided", 28u, M, 1u, &pc, sizeof(pc), ds);
+-        }
+         Executor::Alloc ffnDown = ex.aalloc(hiddenBytes, "ffnDown");
+         ex.gemm(ex.arena.buf, ffnUp.off, kFfnLd, ex.getT(pfx + "ffn.net.2.weight"), &ex.getT(pfx + "ffn.net.2.bias"),
+                 ex.arena.buf, ffnDown.off, 3072, M, 3072, 14336);
+@@ -627,7 +641,18 @@ static void stage_dit(Executor& ex) {
+         if (ex.want_dump && l == 0 && si == 0) ex.record_dump("dbg_after_ffn", ex.arena.buf, hcur.off, 65536);
+         if (ex.want_dump && l == 16 && si == 0) ex.record_dump("dbg16_after_ffn", ex.arena.buf, hcur.off, 1024);
+         if (ex.want_dump && si == 0) ex.record_dump("dbg_hb" + std::to_string(l), ex.arena.buf, hcur.off, 1024);
+-        if (ex.sync_blocks && l + 1 < nBlocksRun) {
++        if (async_stream) {
++          if (l >= ex.cache_blocks) {
++            ex.vk.xfer_wait();
++            if (l + 1 < nBlocksRun) {
++              ex.vk.end_submit_async();
++              if (l > ex.cache_blocks) ex.vk.wait_slot(1 - ex.vk.cur_slot);
++              ex.stream_async_block(l + 1, (l + 1) & 1);
++            }
++          } else if (l + 1 == ex.cache_blocks && l + 1 < nBlocksRun) {
++            ex.vk.end_submit_async();
++          }
++        } else if (ex.sync_blocks && l + 1 < nBlocksRun && (l + 1) >= ex.cache_blocks) {
+           ex.vk.record_end_submit();
+           ex.vk.record_begin();
+         }
+@@ -667,6 +692,7 @@ static void stage_dit(Executor& ex) {
+       (void)startLat;
+     }
+     ex.vk.record_end_submit();
++    ex.vk.wait_all_slots();
+     ex.flush_dumps();
+     double t_after_dit = now_s();
+     if (ex.decode_inline) {
+diff --git a/src/conv_bench.cpp b/src/conv_bench.cpp
+new file mode 100644
+index 0000000..8c241c7
+--- /dev/null
++++ b/src/conv_bench.cpp
+@@ -0,0 +1,351 @@
++// Standalone benchmark/verification harness for gemm_bf16_96x128.spv on target.
++#define WIN32_LEAN_AND_MEAN
++#include <windows.h>
++#define VK_NO_PROTOTYPES
++#include <vulkan/vulkan.h>
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <string>
++#include <vector>
++
++static PFN_vkGetInstanceProcAddr p_gipa = nullptr;
++static const char* vkr(VkResult r) {
++  switch (r) {
++    case VK_SUCCESS: return "SUCCESS";
++    case VK_ERROR_OUT_OF_HOST_MEMORY: return "OUT_OF_HOST_MEMORY";
++    case VK_ERROR_OUT_OF_DEVICE_MEMORY: return "OUT_OF_DEVICE_MEMORY";
++    case VK_ERROR_DEVICE_LOST: return "DEVICE_LOST";
++    case VK_ERROR_EXTENSION_NOT_PRESENT: return "EXTENSION_NOT_PRESENT";
++    case VK_ERROR_FEATURE_NOT_PRESENT: return "FEATURE_NOT_PRESENT";
++    default: return "OTHER";
++  }
++}
++static double now_s() {
++  static LARGE_INTEGER f = {};
++  if (!f.QuadPart) QueryPerformanceFrequency(&f);
++  LARGE_INTEGER c; QueryPerformanceCounter(&c);
++  return (double)c.QuadPart / (double)f.QuadPart;
++}
++static uint16_t f2bf(float v) {
++  uint32_t x; memcpy(&x, &v, 4);
++  uint32_t lsb = (x >> 16) & 1u;
++  x += 0x7fffu + lsb;
++  return (uint16_t)(x >> 16);
++}
++static float bf2f(uint16_t h) {
++  uint32_t x = (uint32_t)h << 16;
++  float f; memcpy(&f, &x, 4); return f;
++}
++
++struct Buf { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkDeviceSize size = 0; void* mapped = nullptr; };
++
++const bool bcol = getenv("GEMM_BCOL") != nullptr;
++static uint32_t tileM = 96u, tileN = 128u;
++int main(int argc, char** argv) {
++  if (const char* e = getenv("GEMM_TILE")) { int tv = atoi(e); if (tv == 128) { tileM = 128u; tileN = 128u; } else if (tv == 192) { tileM = 192u; tileN = 128u; } else if (tv == 64) { tileM = 64u; tileN = 64u; } else if (tv == 256) { tileM = 256u; tileN = 128u; } }
++  if (const char* e = getenv("GEMM_TILEN")) { int tv = atoi(e); if (tv > 0) tileN = (uint32_t)tv; }
++  const char* spv_path = argc > 1 ? argv[1] : "gemm_bf16_96x128.spv";
++  int reps = argc > 2 ? atoi(argv[2]) : 5;
++  const int padA = getenv("GEMM_PADA") ? atoi(getenv("GEMM_PADA")) : 0;
++  const int padB = getenv("GEMM_PADB") ? atoi(getenv("GEMM_PADB")) : 0;
++  if (reps < 2) reps = 2;
++  HMODULE hmod = LoadLibraryA("vulkan-1.dll");
++  if (!hmod) { fprintf(stderr, "no vulkan-1.dll\n"); return 1; }
++  p_gipa = (PFN_vkGetInstanceProcAddr)GetProcAddress(hmod, "vkGetInstanceProcAddr");
++  auto ci = (PFN_vkCreateInstance)p_gipa(VK_NULL_HANDLE, "vkCreateInstance");
++  VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
++  app.apiVersion = VK_API_VERSION_1_3;
++  VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
++  ici.pApplicationInfo = &app;
++  VkInstance inst = VK_NULL_HANDLE;
++  if (ci(&ici, nullptr, &inst) != VK_SUCCESS) { fprintf(stderr, "instance failed\n"); return 1; }
++  auto gip = [&](const char* n) { return p_gipa(inst, n); };
++  auto epd = (PFN_vkEnumeratePhysicalDevices)gip("vkEnumeratePhysicalDevices");
++  auto gpp = (PFN_vkGetPhysicalDeviceProperties)gip("vkGetPhysicalDeviceProperties");
++  auto gpf2 = (PFN_vkGetPhysicalDeviceFeatures2)gip("vkGetPhysicalDeviceFeatures2");
++  auto gqf = (PFN_vkGetPhysicalDeviceQueueFamilyProperties)gip("vkGetPhysicalDeviceQueueFamilyProperties");
++  auto eep = (PFN_vkEnumerateDeviceExtensionProperties)gip("vkEnumerateDeviceExtensionProperties");
++  auto cd = (PFN_vkCreateDevice)gip("vkCreateDevice");
++  auto gpmp = (PFN_vkGetPhysicalDeviceMemoryProperties)gip("vkGetPhysicalDeviceMemoryProperties");
++  uint32_t npd = 0; epd(inst, &npd, nullptr);
++  std::vector<VkPhysicalDevice> pds(npd); epd(inst, &npd, pds.data());
++  VkPhysicalDevice pd = pds[0];
++  for (auto c : pds) { VkPhysicalDeviceProperties p{}; gpp(c, &p); if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) { pd = c; break; } }
++  VkPhysicalDeviceProperties props{}; gpp(pd, &props);
++  uint32_t ne = 0; eep(pd, nullptr, &ne, nullptr);
++  std::vector<VkExtensionProperties> exts(ne); eep(pd, nullptr, &ne, exts.data());
++  bool have_coop = false, have_bf16 = false;
++  for (auto& e : exts) {
++    if (!strcmp(e.extensionName, VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME)) have_coop = true;
++    if (!strcmp(e.extensionName, VK_KHR_SHADER_BFLOAT16_EXTENSION_NAME)) have_bf16 = true;
++  }
++  VkPhysicalDeviceVulkan11Features q11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
++  VkPhysicalDeviceVulkan12Features q12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
++  VkPhysicalDeviceCooperativeMatrixFeaturesKHR qc{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR};
++  VkPhysicalDeviceShaderBfloat16FeaturesKHR qb{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_BFLOAT16_FEATURES_KHR};
++  q11.pNext = &q12; q12.pNext = have_coop ? (void*)&qc : nullptr;
++  if (have_coop) qc.pNext = have_bf16 ? (void*)&qb : nullptr;
++  VkPhysicalDeviceFeatures2 qfv{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2}; qfv.pNext = &q11;
++  gpf2(pd, &qfv);
++  uint32_t nqf = 0; gqf(pd, &nqf, nullptr);
++  std::vector<VkQueueFamilyProperties> qfs(nqf); gqf(pd, &nqf, qfs.data());
++  int qfi = 0;
++  for (uint32_t i = 0; i < nqf; ++i) if ((qfs[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && (qfs[i].queueFlags & VK_QUEUE_TRANSFER_BIT)) { qfi = (int)i; break; }
++  VkPhysicalDeviceVulkan11Features e11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
++  VkPhysicalDeviceVulkan12Features e12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
++  VkPhysicalDeviceCooperativeMatrixFeaturesKHR ec{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR};
++  VkPhysicalDeviceShaderBfloat16FeaturesKHR eb{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_BFLOAT16_FEATURES_KHR};
++  e11.storageBuffer16BitAccess = q11.storageBuffer16BitAccess;
++  e11.uniformAndStorageBuffer16BitAccess = q11.uniformAndStorageBuffer16BitAccess;
++  e12.shaderFloat16 = q12.shaderFloat16; e12.shaderInt8 = q12.shaderInt8;
++  e12.storageBuffer8BitAccess = q12.storageBuffer8BitAccess;
++  e12.uniformAndStorageBuffer8BitAccess = q12.uniformAndStorageBuffer8BitAccess;
++  ec.cooperativeMatrix = qc.cooperativeMatrix;
++  eb.shaderBFloat16Type = qb.shaderBFloat16Type;
++  eb.shaderBFloat16DotProduct = qb.shaderBFloat16DotProduct;
++  eb.shaderBFloat16CooperativeMatrix = qb.shaderBFloat16CooperativeMatrix;
++  e11.pNext = &e12; e12.pNext = have_coop ? (void*)&ec : nullptr;
++  if (have_coop) ec.pNext = have_bf16 ? (void*)&eb : nullptr;
++  VkPhysicalDeviceFeatures2 ef{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2}; ef.pNext = &e11;
++  float prio = 1.f;
++  VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
++  qci.queueFamilyIndex = (uint32_t)qfi; qci.queueCount = 1; qci.pQueuePriorities = &prio;
++  const char* exts_en[2] = {VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME, VK_KHR_SHADER_BFLOAT16_EXTENSION_NAME};
++  uint32_t nexts = (have_coop ? 1u : 0u) + (have_bf16 ? 1u : 0u);
++  VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
++  dci.pNext = &ef; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
++  dci.enabledExtensionCount = nexts; dci.ppEnabledExtensionNames = exts_en;
++  VkDevice dev = VK_NULL_HANDLE;
++  VkResult r = cd(pd, &dci, nullptr, &dev);
++  if (r != VK_SUCCESS) { fprintf(stderr, "device failed %s\n", vkr(r)); return 1; }
++  auto gdpa = (PFN_vkGetDeviceProcAddr)gip("vkGetDeviceProcAddr");
++  auto gdp = [&](const char* n) { return gdpa(dev, n); };
++  auto getq = (PFN_vkGetDeviceQueue)gdp("vkGetDeviceQueue");
++  auto crbuf = (PFN_vkCreateBuffer)gdp("vkCreateBuffer");
++  auto dsbuf = (PFN_vkDestroyBuffer)gdp("vkDestroyBuffer");
++  auto breq = (PFN_vkGetBufferMemoryRequirements)gdp("vkGetBufferMemoryRequirements");
++  auto amem = (PFN_vkAllocateMemory)gdp("vkAllocateMemory");
++  auto fmem = (PFN_vkFreeMemory)gdp("vkFreeMemory");
++  auto bind = (PFN_vkBindBufferMemory)gdp("vkBindBufferMemory");
++  auto mmap = (PFN_vkMapMemory)gdp("vkMapMemory");
++  auto unmap = (PFN_vkUnmapMemory)gdp("vkUnmapMemory");
++  auto ccp = (PFN_vkCreateCommandPool)gdp("vkCreateCommandPool");
++  auto acb = (PFN_vkAllocateCommandBuffers)gdp("vkAllocateCommandBuffers");
++  auto bcb = (PFN_vkBeginCommandBuffer)gdp("vkBeginCommandBuffer");
++  auto ecb = (PFN_vkEndCommandBuffer)gdp("vkEndCommandBuffer");
++  auto rcb = (PFN_vkResetCommandBuffer)gdp("vkResetCommandBuffer");
++  auto cpy = (PFN_vkCmdCopyBuffer)gdp("vkCmdCopyBuffer");
++  auto bar = (PFN_vkCmdPipelineBarrier)gdp("vkCmdPipelineBarrier");
++  auto wts = (PFN_vkCmdWriteTimestamp)gdp("vkCmdWriteTimestamp");
++  auto rqp = (PFN_vkCmdResetQueryPool)gdp("vkCmdResetQueryPool");
++  auto cqp = (PFN_vkCreateQueryPool)gdp("vkCreateQueryPool");
++  auto gqpr = (PFN_vkGetQueryPoolResults)gdp("vkGetQueryPoolResults");
++  auto sub = (PFN_vkQueueSubmit)gdp("vkQueueSubmit");
++  auto cf = (PFN_vkCreateFence)gdp("vkCreateFence");
++  auto wf = (PFN_vkWaitForFences)gdp("vkWaitForFences");
++  auto rf = (PFN_vkResetFences)gdp("vkResetFences");
++  auto csm = (PFN_vkCreateShaderModule)gdp("vkCreateShaderModule");
++  auto dsm = (PFN_vkDestroyShaderModule)gdp("vkDestroyShaderModule");
++  auto cdsl = (PFN_vkCreateDescriptorSetLayout)gdp("vkCreateDescriptorSetLayout");
++  auto cpl = (PFN_vkCreatePipelineLayout)gdp("vkCreatePipelineLayout");
++  auto cpipe = (PFN_vkCreateComputePipelines)gdp("vkCreateComputePipelines");
++  auto cdp = (PFN_vkCreateDescriptorPool)gdp("vkCreateDescriptorPool");
++  auto ads = (PFN_vkAllocateDescriptorSets)gdp("vkAllocateDescriptorSets");
++  auto uds = (PFN_vkUpdateDescriptorSets)gdp("vkUpdateDescriptorSets");
++  auto bp = (PFN_vkCmdBindPipeline)gdp("vkCmdBindPipeline");
++  auto bds = (PFN_vkCmdBindDescriptorSets)gdp("vkCmdBindDescriptorSets");
++  auto bpc = (PFN_vkCmdPushConstants)gdp("vkCmdPushConstants");
++  auto disp = (PFN_vkCmdDispatch)gdp("vkCmdDispatch");
++  auto didle = (PFN_vkDeviceWaitIdle)gdp("vkDeviceWaitIdle");
++  VkPhysicalDeviceMemoryProperties mp{}; gpmp(pd, &mp);
++  auto find_mem = [&](uint32_t bits, VkMemoryPropertyFlags req, VkMemoryPropertyFlags pref) -> int {
++    int best = -1, bs = -1;
++    for (uint32_t i = 0; i < mp.memoryTypeCount; ++i) {
++      if (!(bits & (1u << i))) continue;
++      VkMemoryPropertyFlags f = mp.memoryTypes[i].propertyFlags;
++      if ((f & req) != req) continue;
++      int sc = 0; VkMemoryPropertyFlags t = f & pref;
++      while (t) { sc += (t & 1u) ? 1 : 0; t >>= 1; }
++      if (sc > bs) { bs = sc; best = (int)i; }
++    }
++    return best;
++  };
++  auto mk = [&](VkDeviceSize sz, VkBufferUsageFlags usage, bool devlocal, Buf* o) -> bool {
++    VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
++    bci.size = sz; bci.usage = usage; bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
++    if (crbuf(dev, &bci, nullptr, &o->buf) != VK_SUCCESS) return false;
++    VkMemoryRequirements req{}; breq(dev, o->buf, &req);
++    int mt = devlocal ? find_mem(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0)
++                      : find_mem(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
++    if (mt < 0) return false;
++    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
++    mai.allocationSize = req.size; mai.memoryTypeIndex = (uint32_t)mt;
++    if (amem(dev, &mai, nullptr, &o->mem) != VK_SUCCESS) return false;
++    if (bind(dev, o->buf, o->mem, 0) != VK_SUCCESS) return false;
++    o->size = sz;
++    if (!devlocal) { if (mmap(dev, o->mem, 0, VK_WHOLE_SIZE, 0, &o->mapped) != VK_SUCCESS) return false; memset(o->mapped, 0, (size_t)sz); }
++    return true;
++  };
++  auto rmbuf = [&](Buf& b) { if (b.mapped) { unmap(dev, b.mem); b.mapped = nullptr; } if (b.buf) { dsbuf(dev, b.buf, nullptr); b.buf = VK_NULL_HANDLE; } if (b.mem) { fmem(dev, b.mem, nullptr); b.mem = VK_NULL_HANDLE; } };
++  VkQueue q = VK_NULL_HANDLE; getq(dev, (uint32_t)qfi, 0, &q);
++  VkCommandPoolCreateInfo cpci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
++  cpci.queueFamilyIndex = (uint32_t)qfi; cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
++  VkCommandPool cp = VK_NULL_HANDLE; ccp(dev, &cpci, nullptr, &cp);
++  VkCommandBufferAllocateInfo cbai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
++  cbai.commandPool = cp; cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cbai.commandBufferCount = 1;
++  VkCommandBuffer cb = VK_NULL_HANDLE; acb(dev, &cbai, &cb);
++  VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; VkFence fence = VK_NULL_HANDLE; cf(dev, &fci, nullptr, &fence);
++  VkQueryPoolCreateInfo qpci{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
++  qpci.queryType = VK_QUERY_TYPE_TIMESTAMP; qpci.queryCount = 2;
++  VkQueryPool qp = VK_NULL_HANDLE; cqp(dev, &qpci, nullptr, &qp);
++  VkDescriptorSetLayoutBinding bnd[4]{};
++  for (int i = 0; i < 4; ++i) { bnd[i].binding = i; bnd[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; bnd[i].descriptorCount = 1; bnd[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; }
++  VkDescriptorSetLayoutCreateInfo dslci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
++  dslci.bindingCount = 4; dslci.pBindings = bnd;
++  VkDescriptorSetLayout dsl = VK_NULL_HANDLE; cdsl(dev, &dslci, nullptr, &dsl);
++  VkPushConstantRange pcr{VK_SHADER_STAGE_COMPUTE_BIT, 0, 64};
++  VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
++  plci.setLayoutCount = 1; plci.pSetLayouts = &dsl; plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
++  VkPipelineLayout pl = VK_NULL_HANDLE; cpl(dev, &plci, nullptr, &pl);
++  VkDescriptorPoolSize dps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4};
++  VkDescriptorPoolCreateInfo dpci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
++  dpci.maxSets = 1; dpci.poolSizeCount = 1; dpci.pPoolSizes = &dps;
++  VkDescriptorPool dpool = VK_NULL_HANDLE; cdp(dev, &dpci, nullptr, &dpool);
++  VkDescriptorSetAllocateInfo dsai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
++  dsai.descriptorPool = dpool; dsai.descriptorSetCount = 1; dsai.pSetLayouts = &dsl;
++  VkDescriptorSet dset = VK_NULL_HANDLE; ads(dev, &dsai, &dset);
++  std::vector<uint8_t> spv;
++  { FILE* f = fopen(spv_path, "rb"); if (!f) { fprintf(stderr, "open spv failed\n"); return 1; } fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET); spv.resize(sz); fread(spv.data(), 1, sz, f); fclose(f); }
++  VkShaderModule sm = VK_NULL_HANDLE;
++  VkShaderModuleCreateInfo smci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
++  smci.codeSize = spv.size(); smci.pCode = (const uint32_t*)spv.data();
++  if (csm(dev, &smci, nullptr, &sm) != VK_SUCCESS) { fprintf(stderr, "sm failed\n"); return 1; }
++  VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
++  cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
++  cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; cpi.stage.module = sm; cpi.stage.pName = "main"; cpi.layout = pl;
++  VkPipeline pipe = VK_NULL_HANDLE;
++  r = cpipe(dev, VK_NULL_HANDLE, 1, &cpi, nullptr, &pipe);
++  if (r != VK_SUCCESS) { fprintf(stderr, "pipeline failed %s\n", vkr(r)); return 1; }
++  auto submit_wait = [&]() {
++    rf(dev, 1, &fence);
++    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO}; si.commandBufferCount = 1; si.pCommandBuffers = &cb;
++    sub(q, 1, &si, fence); wf(dev, 1, &fence, VK_TRUE, UINT64_MAX);
++  };
++  auto upload = [&](Buf& dst, const void* src, VkDeviceSize bytes) {
++    Buf st; mk(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &st); memcpy(st.mapped, src, (size_t)bytes);
++    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
++    rcb(cb, 0); bcb(cb, &bi);
++    VkBufferCopy bc{0, 0, bytes}; cpy(cb, st.buf, dst.buf, 1, &bc);
++    VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER}; mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
++    bar(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
++    ecb(cb); submit_wait(); rmbuf(st);
++  };
++  auto readback = [&](Buf& src, void* dst, VkDeviceSize bytes) {
++    Buf st; mk(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, &st);
++    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
++    rcb(cb, 0); bcb(cb, &bi);
++    VkBufferCopy bc{0, 0, bytes}; cpy(cb, src.buf, st.buf, 1, &bc); ecb(cb); submit_wait(); didle(dev);
++    memcpy(dst, st.mapped, (size_t)bytes); rmbuf(st);
++  };
++  struct ConvPC {
++    uint32_t nSegs, taps, Cin, Np, HpadIn, WpadIn, Hout, Wbuf, nSegX, strideS, strideT, hasBias, GM, GN, CinPad, Ldb;
++  } pc;
++  auto bind_desc = [&](VkBuffer a, VkBuffer b, VkBuffer c, VkBuffer bias) {
++    VkDescriptorBufferInfo d[4] = {{a, 0, VK_WHOLE_SIZE}, {b, 0, VK_WHOLE_SIZE}, {c, 0, VK_WHOLE_SIZE}, {bias, 0, VK_WHOLE_SIZE}};
++    VkWriteDescriptorSet w[4]{};
++    for (int i = 0; i < 4; ++i) { w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = dset; w[i].dstBinding = i; w[i].descriptorCount = 1; w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[i].pBufferInfo = &d[i]; }
++    uds(dev, 4, w, 0, nullptr);
++  };
++  auto run_conv = [&](uint32_t wgs, double* gpu_ms, double* wall_ms, bool* ok) {
++    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
++    rcb(cb, 0); bcb(cb, &bi);
++    rqp(cb, qp, 0, 2);
++    wts(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, qp, 0);
++    bp(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
++    bds(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &dset, 0, nullptr);
++    bpc(cb, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
++    disp(cb, wgs, 1, 1);
++    wts(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qp, 1);
++    ecb(cb);
++    rf(dev, 1, &fence);
++    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO}; si.commandBufferCount = 1; si.pCommandBuffers = &cb;
++    double t0 = now_s(); VkResult rr = sub(q, 1, &si, fence);
++    if (rr != VK_SUCCESS) { *ok = false; return; }
++    wf(dev, 1, &fence, VK_TRUE, UINT64_MAX); double t1 = now_s();
++    uint64_t ts[2] = {0, 0}; gqpr(dev, qp, 0, 2, sizeof(ts), ts, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
++    *gpu_ms = (double)(ts[1] - ts[0]) * (double)props.limits.timestampPeriod / 1e6;
++    *wall_ms = (t1 - t0) * 1e3; *ok = true;
++  };
++  const int cPad = getenv("CONV_CINPAD") ? atoi(getenv("CONV_CINPAD")) : 48;
++  const int ldbPad = getenv("CONV_LDBPAD") ? atoi(getenv("CONV_LDBPAD")) : 0;
++  const int gmEnv = getenv("CONV_GM") ? atoi(getenv("CONV_GM")) : 8;
++  const int gnEnv = getenv("CONV_GN") ? atoi(getenv("CONV_GN")) : 8;
++  struct Shape { const char* name; uint32_t nSegs, taps, Cin, Np, HpadIn, WpadIn, Hout, Wbuf, nSegX, strideS, strideT, inPlanes; };
++  std::vector<Shape> shapes = {
++    {"conv1_prefix", 11u*60u*5u, 36u, 768u, 2048u, 62u, 82u, 60u, 80u, 5u, 1u, 2u, 24u},
++    {"conv2", 2u*30u*3u, 36u, 2048u, 3072u, 62u, 98u, 30u, 48u, 3u, 2u, 2u, 6u},
++  };
++  printf("{\n  \"device\": \"%s\",\n  \"padCin\": %d, \"padLdb\": %d, \"GM\": %d, \"GN\": %d,\n  \"shapes\": [\n",
++         props.deviceName, cPad, ldbPad, gmEnv, gnEnv);
++  for (size_t si = 0; si < shapes.size(); ++si) {
++    auto& s = shapes[si];
++    uint32_t CinPad = s.Cin + (uint32_t)cPad;
++    uint32_t Ldb = s.Np + (uint32_t)ldbPad;
++    uint64_t aElems = (uint64_t)s.inPlanes * s.HpadIn * s.WpadIn * CinPad;
++    uint64_t bElems = (uint64_t)s.taps * s.Cin * Ldb;
++    uint64_t outPix = (uint64_t)s.nSegs * 16ull;
++    uint64_t cElems = outPix * s.Np;
++    // Fill small pattern on host? Use zero buffers to keep init fast.
++    Buf dA, dB, dC, dBias;
++    bool ok = mk(aElems * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, &dA) &&
++              mk(bElems * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, &dB) &&
++              mk(cElems * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, &dC) &&
++              mk((uint64_t)Ldb * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, &dBias);
++    double gm = 0, wm = 0;
++    if (ok) {
++      {
++        // upload a constant 0x3f80 (1.0 bf16) pattern for A/B/bias via staging copy
++        Buf st; mk(aElems * 2, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &st);
++        for (uint64_t i = 0; i < aElems; ++i) ((uint16_t*)st.mapped)[i] = 0x3f80u;
++        upload(dA, st.mapped, aElems * 2); rmbuf(st);
++      }
++      {
++        Buf st; mk(bElems * 2, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &st);
++        for (uint64_t i = 0; i < bElems; ++i) ((uint16_t*)st.mapped)[i] = 0x3f80u;
++        upload(dB, st.mapped, bElems * 2); rmbuf(st);
++      }
++      {
++        Buf st; mk((uint64_t)Ldb * 2, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &st);
++        for (uint64_t i = 0; i < Ldb; ++i) ((uint16_t*)st.mapped)[i] = 0u;
++        upload(dBias, st.mapped, (uint64_t)Ldb * 2); rmbuf(st);
++      }
++      bind_desc(dA.buf, dB.buf, dC.buf, dBias.buf);
++      pc = {s.nSegs, s.taps, s.Cin, s.Np, s.HpadIn, s.WpadIn, s.Hout, s.Wbuf, s.nSegX, s.strideS, s.strideT, 1u,
++            (uint32_t)gmEnv, (uint32_t)gnEnv, CinPad, Ldb};
++      uint32_t gridSeg = (s.nSegs + 11u) / 12u, gridN = s.Np / 128u;
++      uint32_t mg = (gridSeg + pc.GM - 1u) / pc.GM, ng = (gridN + pc.GN - 1u) / pc.GN;
++      uint32_t wgs = mg * ng * pc.GM * pc.GN;
++      int reps = argc > 2 ? atoi(argv[2]) : 5;
++      std::vector<double> gts, wtsv;
++      for (int rep = 0; rep < reps; ++rep) {
++        bool dok = false; double gm1 = 0, wm1 = 0;
++        run_conv(wgs, &gm1, &wm1, &dok);
++        if (!dok) { ok = false; break; }
++        if (rep > 0) { gts.push_back(gm1); wtsv.push_back(wm1); }
++      }
++      if (!gts.empty()) { std::sort(gts.begin(), gts.end()); std::sort(wtsv.begin(), wtsv.end()); gm = gts[gts.size()/2]; wm = wtsv[wtsv.size()/2]; }
++    }
++    double flops = 2.0 * (double)s.nSegs * 16.0 * s.Np * s.taps * s.Cin;
++    double tf = gm > 0 ? flops / (gm / 1e3) / 1e12 : 0;
++    printf("    {\"name\": \"%s\", \"nSegs\": %u, \"CinPad\": %u, \"Ldb\": %u, \"ok\": %s, \"gpu_ms\": %.4f, \"wall_ms\": %.4f, \"effective_tflops\": %.3f}%s\n",
++           s.name, s.nSegs, CinPad, Ldb, ok ? "true" : "false", gm, wm, tf, si + 1 < shapes.size() ? "," : "");
++    rmbuf(dA); rmbuf(dB); rmbuf(dC); rmbuf(dBias);
++  }
++  printf("  ]\n}\n");
++  didle(dev);
++  return 0;
++}
+diff --git a/scripts/build_conv_bench.cmd b/scripts/build_conv_bench.cmd
+new file mode 100644
+index 0000000..0b702a2
+--- /dev/null
++++ b/scripts/build_conv_bench.cmd
+@@ -0,0 +1,6 @@
++@echo off
++setlocal
++call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul
++set INC=C:\Users\hohba\avc_vk_work\Vulkan-Headers\include
++set ROOT=%~dp0..
++cl /nologo /O2 /EHsc /std:c++17 /W3 /I"%INC%" "%ROOT%\src\conv_bench.cpp" /Fe:"%ROOT%\conv_bench.exe" /Fo:"%ROOT%\conv_bench.obj"
+diff --git a/shaders/gemm_bf16_192x128_gelu.comp b/shaders/gemm_bf16_192x128_gelu.comp
+new file mode 100644
+index 0000000..81bb2af
+--- /dev/null
++++ b/shaders/gemm_bf16_192x128_gelu.comp
+@@ -0,0 +1,233 @@
++#version 450
++#extension GL_KHR_cooperative_matrix : require
++#extension GL_KHR_memory_scope_semantics : require
++#extension GL_KHR_shader_subgroup_basic : require
++#extension GL_KHR_shader_subgroup_shuffle : require
++#extension GL_EXT_bfloat16 : require
++#extension GL_EXT_shader_explicit_arithmetic_types_float32 : require
++
++// BF16 GEMM: C[M,N] = A[M,K] @ B_T[K,N] (+ bias), f32 accumulator, BF16 output.
++// Tile 96x128 per 256-thread WG (4 wave64 subgroups; each computes 48x64 = 12 16x16 tiles).
++// Direct-global coopMatLoad, 8x8 workgroup swizzle for L2 reuse.
++// A: [Mpad, lda] bf16 row-major; B_T: [K, ldb] bf16 row-major; C: [Mpad, ldc] bf16.
++// Mpad = gridM*96, Npad = gridN*128, K must be multiple of 16.
++layout(local_size_x = 256) in;
++layout(set = 0, binding = 0) readonly buffer Ab { bfloat16_t a[]; };
++layout(set = 0, binding = 1) readonly buffer Bb { bfloat16_t b[]; };
++layout(set = 0, binding = 2) writeonly buffer Cb { uint c32[]; };
++layout(set = 0, binding = 3) readonly buffer BiasB { bfloat16_t bias[]; };
++layout(push_constant) uniform PC {
++  uint M;        // padded M (gridM * 96)
++  uint N;        // padded N (gridN * 128)
++  uint K;
++  uint lda;
++  uint ldb;
++  uint ldc;
++  uint biasBase;
++  uint hasBias;
++  uint G;
++} pc;
++
++uint f2bf(float f) {
++  uint b = floatBitsToUint(f);
++  uint lsb = (b >> 16u) & 1u;
++  b += 0x7fffu + lsb;
++  return b >> 16u;
++}
++uint pack2(float a, float b) {
++  return (f2bf(a) & 0xffffu) | (f2bf(b) << 16u);
++}
++float gelu(float x) {
++  return 0.5 * x * (1.0 + tanh(0.7978845608028654 * (x + 0.044715 * x * x * x)));
++}
++uint geluPack(float a, float b) {
++  float xa = uintBitsToFloat(f2bf(a) << 16u);
++  float xb = uintBitsToFloat(f2bf(b) << 16u);
++  return (f2bf(gelu(xa)) & 0xffffu) | (f2bf(gelu(xb)) << 16u);
++}
++// RDNA4 wave64 16x16 accumulator layout: lane l component c =
++// element (m = ((l>>4)&1)*8 + (l>>5)*4 + c, n = l%16).
++// Gather 4 consecutive columns for one row per lane and store packed BF16 pairs.
++void storeTile(coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C,
++               uint lane, uint row0, uint col0, uint ldc) {
++  const uint q = lane & 3u;
++  const uint mrow = ((lane >> 4u) & 1u) * 8u + (lane >> 5u) * 4u + q;
++  const uint co = lane & 12u;
++  float q0 = subgroupShuffleXor((q & 1u) == 0u ? C[1] : C[0], 1u);
++  float q1 = subgroupShuffleXor((q & 1u) == 0u ? C[3] : C[2], 1u);
++  vec2 pairA = (q & 1u) == 0u ? vec2(C[0], q0) : vec2(q0, C[1]);
++  vec2 pairB = (q & 1u) == 0u ? vec2(C[2], q1) : vec2(q1, C[3]);
++  vec2 other = subgroupShuffleXor((q & 2u) == 0u ? pairB : pairA, 2u);
++  vec2 lo = (q & 2u) == 0u ? pairA : other;
++  vec2 hi = (q & 2u) == 0u ? other : pairB;
++  uint elem = (row0 + mrow) * ldc + col0 + co;
++  uint w = elem >> 1u;
++  c32[w] = geluPack(lo.x, lo.y);
++  c32[w + 1u] = geluPack(hi.x, hi.y);
++}
++
++void main() {
++  const uint G = pc.G;
++  uint gridM = pc.M / 192u;
++  uint gridN = pc.N / 128u;
++  uint nGroups = (gridN + G - 1u) / G;
++  uint id = gl_WorkGroupID.x;
++  uint groupIdx = id / (G * G);
++  uint within = id % (G * G);
++  uint mg = groupIdx / nGroups;
++  uint ng = groupIdx % nGroups;
++  uint mTile = mg * G + (within / G);
++  uint nTile = ng * G + (within % G);
++  if (mTile >= gridM || nTile >= gridN) return;
++
++  uint m0 = mTile * 192u;
++  uint n0 = nTile * 128u;
++  uint lane = gl_SubgroupInvocationID;
++  uint sg = gl_LocalInvocationIndex >> 6u;
++  uint mBase = m0 + (sg >> 1u) * 96u;
++  uint nBase = n0 + (sg & 1u) * 64u;
++
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c00;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c01;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c02;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c03;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c10;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c11;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c12;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c13;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c20;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c21;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c22;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c23;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c30;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c31;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c32;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c33;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c40;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c41;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c42;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c43;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c50;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c51;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c52;
++  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c53;
++
++  // Initialise accumulators with bias (coopmat component layout on RDNA4:
++  // lane l component c = element (m = ((l>>4)&1)*8 + (l>>5)*4 + c, n = l%16)).
++  float b0 = 0.0, b1 = 0.0, b2 = 0.0, b3 = 0.0;
++  if (pc.hasBias != 0u) {
++    uint col = lane & 15u;
++    b0 = float(bias[pc.biasBase + nBase + col]);
++    b1 = float(bias[pc.biasBase + nBase + 16u + col]);
++    b2 = float(bias[pc.biasBase + nBase + 32u + col]);
++    b3 = float(bias[pc.biasBase + nBase + 48u + col]);
++  }
++  c00 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b0);
++  c10 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b0);
++  c20 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b0);
++  c01 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b1);
++  c11 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b1);
++  c21 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b1);
++  c02 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b2);
++  c12 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b2);
++  c22 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b2);
++  c03 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
++  c13 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
++  c23 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
++  c30 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b0);
++  c31 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b1);
++  c32 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b2);
++  c33 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
++  c40 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b0);
++  c41 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b1);
++  c42 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b2);
++  c43 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
++  c50 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b0);
++  c51 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b1);
++  c52 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b2);
++  c53 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
++
++  uint aRow0 = mBase * pc.lda;
++  uint aRow1 = (mBase + 16u) * pc.lda;
++  uint aRow2 = (mBase + 32u) * pc.lda;
++  uint aRow3 = (mBase + 48u) * pc.lda;
++  uint aRow4 = (mBase + 64u) * pc.lda;
++  uint aRow5 = (mBase + 80u) * pc.lda;
++  uint bCol0 = nBase;
++  uint bCol1 = nBase + 16u;
++  uint bCol2 = nBase + 32u;
++  uint bCol3 = nBase + 48u;
++
++  for (uint kk = 0u; kk < pc.K; kk += 16u) {
++    coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A0;
++    coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A1;
++    coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A2;
++    coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A3;
++    coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A4;
++    coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A5;
++    coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> B0;
++    coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> B1;
++    coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> B2;
++    coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> B3;
++    coopMatLoad(A0, a, aRow0 + kk, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
++    coopMatLoad(A1, a, aRow1 + kk, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
++    coopMatLoad(A2, a, aRow2 + kk, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
++    coopMatLoad(A3, a, aRow3 + kk, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
++    coopMatLoad(A4, a, aRow4 + kk, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
++    coopMatLoad(A5, a, aRow5 + kk, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
++    uint boff = kk * pc.ldb;
++    coopMatLoad(B0, b, boff + bCol0, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
++    coopMatLoad(B1, b, boff + bCol1, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
++    coopMatLoad(B2, b, boff + bCol2, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
++    coopMatLoad(B3, b, boff + bCol3, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
++    c00 = coopMatMulAdd(A0, B0, c00);
++    c01 = coopMatMulAdd(A0, B1, c01);
++    c02 = coopMatMulAdd(A0, B2, c02);
++    c03 = coopMatMulAdd(A0, B3, c03);
++    c10 = coopMatMulAdd(A1, B0, c10);
++    c11 = coopMatMulAdd(A1, B1, c11);
++    c12 = coopMatMulAdd(A1, B2, c12);
++    c13 = coopMatMulAdd(A1, B3, c13);
++    c20 = coopMatMulAdd(A2, B0, c20);
++    c21 = coopMatMulAdd(A2, B1, c21);
++    c22 = coopMatMulAdd(A2, B2, c22);
++    c23 = coopMatMulAdd(A2, B3, c23);
++    c30 = coopMatMulAdd(A3, B0, c30);
++    c31 = coopMatMulAdd(A3, B1, c31);
++    c32 = coopMatMulAdd(A3, B2, c32);
++    c33 = coopMatMulAdd(A3, B3, c33);
++    c40 = coopMatMulAdd(A4, B0, c40);
++    c41 = coopMatMulAdd(A4, B1, c41);
++    c42 = coopMatMulAdd(A4, B2, c42);
++    c43 = coopMatMulAdd(A4, B3, c43);
++    c50 = coopMatMulAdd(A5, B0, c50);
++    c51 = coopMatMulAdd(A5, B1, c51);
++    c52 = coopMatMulAdd(A5, B2, c52);
++    c53 = coopMatMulAdd(A5, B3, c53);
++  }
++
++  storeTile(c00, lane, mBase, nBase, pc.ldc);
++  storeTile(c01, lane, mBase, nBase + 16u, pc.ldc);
++  storeTile(c02, lane, mBase, nBase + 32u, pc.ldc);
++  storeTile(c03, lane, mBase, nBase + 48u, pc.ldc);
++  storeTile(c10, lane, mBase + 16u, nBase, pc.ldc);
++  storeTile(c11, lane, mBase + 16u, nBase + 16u, pc.ldc);
++  storeTile(c12, lane, mBase + 16u, nBase + 32u, pc.ldc);
++  storeTile(c13, lane, mBase + 16u, nBase + 48u, pc.ldc);
++  storeTile(c20, lane, mBase + 32u, nBase, pc.ldc);
++  storeTile(c21, lane, mBase + 32u, nBase + 16u, pc.ldc);
++  storeTile(c22, lane, mBase + 32u, nBase + 32u, pc.ldc);
++  storeTile(c23, lane, mBase + 32u, nBase + 48u, pc.ldc);
++  storeTile(c30, lane, mBase + 48u, nBase, pc.ldc);
++  storeTile(c31, lane, mBase + 48u, nBase + 16u, pc.ldc);
++  storeTile(c32, lane, mBase + 48u, nBase + 32u, pc.ldc);
++  storeTile(c33, lane, mBase + 48u, nBase + 48u, pc.ldc);
++  storeTile(c40, lane, mBase + 64u, nBase, pc.ldc);
++  storeTile(c41, lane, mBase + 64u, nBase + 16u, pc.ldc);
++  storeTile(c42, lane, mBase + 64u, nBase + 32u, pc.ldc);
++  storeTile(c43, lane, mBase + 64u, nBase + 48u, pc.ldc);
++  storeTile(c50, lane, mBase + 80u, nBase, pc.ldc);
++  storeTile(c51, lane, mBase + 80u, nBase + 16u, pc.ldc);
++  storeTile(c52, lane, mBase + 80u, nBase + 32u, pc.ldc);
++  storeTile(c53, lane, mBase + 80u, nBase + 48u, pc.ldc);
++}

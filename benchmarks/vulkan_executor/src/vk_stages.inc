@@ -187,7 +187,18 @@ static void stage_conditioning(Executor& ex) {
   ex.arena.reset();
 }
 
-struct Conv3dPC { uint32_t nSegs, taps, Cin, Np, HpadIn, WpadIn, Hout, Wbuf, nSegX, strideS, strideT, hasBias, GM, GN; };
+struct Conv3dPC { uint32_t nSegs, taps, Cin, Np, HpadIn, WpadIn, Hout, Wbuf, nSegX, strideS, strideT, hasBias, GM, GN, CinPad, Ldb; };
+
+static int conv2_pad() {
+  static int pad = -1;
+  if (pad < 0) { const char* e = getenv("VK_CONV2_PAD"); pad = e ? atoi(e) : 48; }
+  return pad;
+}
+static int conv1_pad() {
+  static int pad = -1;
+  if (pad < 0) { const char* e = getenv("VK_CONV1_PAD"); pad = e ? atoi(e) : 64; }
+  return pad;
+}
 
 static void conv3d_dispatch(Executor& ex, VkBuffer aBuf, uint64_t aOff,
                             const std::string& wName, const std::string& bName,
@@ -196,7 +207,8 @@ static void conv3d_dispatch(Executor& ex, VkBuffer aBuf, uint64_t aOff,
                             uint32_t HpadIn, uint32_t WpadIn, uint32_t Hout, uint32_t Wbuf,
                             uint32_t nSegX, uint32_t strideS, uint32_t strideT) {
   TLoc B = ex.getT(wName), bias = ex.getT(bName);
-  uint32_t GM = 8u, GN = 8u;
+  uint32_t GM = (Np >= 3072u) ? 16u : 32u;
+  uint32_t GN = (Np >= 3072u) ? 24u : 8u;
   static int gmEnv = -1, gnEnv = -1;
   if (gmEnv < 0) {
     const char* gm = getenv("VK_CONV_GM");
@@ -208,7 +220,10 @@ static void conv3d_dispatch(Executor& ex, VkBuffer aBuf, uint64_t aOff,
   static int en192 = -1;
   if (en192 < 0) { const char* e = getenv("VK_CONV_192"); en192 = e ? atoi(e) : 1; }
   bool use192 = en192 != 0;
-  Conv3dPC pc{nSegs, taps, Cin, Np, HpadIn, WpadIn, Hout, Wbuf, nSegX, strideS, strideT, 1, GM, GN};
+  uint32_t cinPad = Cin + (strideS == 2u ? (uint32_t)conv2_pad() : (uint32_t)conv1_pad());
+  uint32_t ldb = (uint32_t)B.cols;
+  if (ldb < Np) ldb = Np;
+  Conv3dPC pc{nSegs, taps, Cin, Np, HpadIn, WpadIn, Hout, Wbuf, nSegX, strideS, strideT, 1, GM, GN, cinPad, ldb};
   uint32_t gridSeg = use192 ? (nSegs + 11u) / 12u : (nSegs + 5u) / 6u;
   uint32_t gridN = Np / 128u;
   uint32_t mg = (gridSeg + GM - 1u) / GM, ng = (gridN + GN - 1u) / GN;
@@ -294,6 +309,9 @@ static void router_commit(Executor& ex, int l, std::map<int, int>& slotsMap, int
 #include "vk_decoder.inc"
 
 static void stage_dit(Executor& ex) {
+  ex.free_condition_embedder();
+  ex.setup_pinned();
+  ex.log_budget("after-pinned");
   const uint32_t blockWords = 3072u;
   auto assetOff = [&](const char* n) -> uint64_t {
     auto it = ex.aref.find(n);
@@ -334,12 +352,14 @@ static void stage_dit(Executor& ex) {
       ex.vk.barrier_all();
 
       uint32_t Tpad1 = (uint32_t)st.rgbFrames + (uint32_t)st.leftPad;
-      uint64_t pack1Words = (uint64_t)Tpad1 * 62ull * 82ull * 384ull;
+      uint32_t c1PadWords = (768u + (uint32_t)conv1_pad()) / 2u;
+      uint32_t c1Pix = Tpad1 * 62u * 82u;
+      uint64_t pack1Words = (uint64_t)c1Pix * c1PadWords;
       Executor::Alloc c1in = ex.aalloc(pack1Words * 4ull, "lq_c1in");
       {
-        struct PC { uint32_t totalWords, Tpad, Hpad, Wpad, leftPad; } pc{(uint32_t)pack1Words, Tpad1, 62, 82, (uint32_t)st.leftPad};
+        struct PC { uint32_t totalPix, cinPadWords, Tpad, Hpad, Wpad, leftPad; } pc{c1Pix, c1PadWords, Tpad1, 62, 82, (uint32_t)st.leftPad};
         std::vector<VkRuntime::Desc> ds = {ex.descA(raw.off), ex.descA(c1in.off)};
-        ex.dispatch("pack_conv1_input", ((uint32_t)pack1Words + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
+        ex.dispatch("pack_conv1_input", c1Pix, 1, 1, &pc, sizeof(pc), ds);
       }
       ex.afree(raw);
 
@@ -359,10 +379,12 @@ static void stage_dit(Executor& ex) {
       uint64_t lqCondBytes = (uint64_t)M * 3072ull * 2ull;
       Executor::Alloc lqCond = ex.aalloc(lqCondBytes, "lq_cond");
       for (int ch = 0; ch < st.nChunks; ++ch) {
-        uint64_t c2inWords = 6ull * 62ull * 98ull * 1024ull;
+        uint32_t cinPadWords = (2048u + (uint32_t)conv2_pad()) / 2u;
+        uint32_t totalPix = 6u * 62u * 98u;
+        uint64_t c2inWords = (uint64_t)totalPix * cinPadWords;
         Executor::Alloc c2in = ex.aalloc(c2inWords * 4ull, "lq_c2in");
         {
-          struct PC { uint32_t totalWords; int srcIdx[6]; } pc{(uint32_t)c2inWords, {0,0,0,0,0,0}};
+          struct PC { uint32_t totalPix, cinPadWords; int srcIdx[6]; } pc{totalPix, cinPadWords, {0,0,0,0,0,0}};
           if (st.leftPad > 0) {
             if (ch == 0) { int v[6] = {0,0,0,0,1,2}; memcpy(pc.srcIdx, v, sizeof(v)); }
             else if (ch == 1) { int v[6] = {1,2,3,4,5,6}; memcpy(pc.srcIdx, v, sizeof(v)); }
@@ -371,7 +393,7 @@ static void stage_dit(Executor& ex) {
             int v[6] = {-1,-2,0,1,2,3}; memcpy(pc.srcIdx, v, sizeof(v));
           }
           std::vector<VkRuntime::Desc> ds = {ex.desc(ex.lq_hist), ex.descA(c1out.off), ex.descA(c2in.off)};
-          ex.dispatch("pack_conv2_input", ((uint32_t)c2inWords + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
+          ex.dispatch("pack_conv2_input", totalPix, 1, 1, &pc, sizeof(pc), ds);
         }
         uint64_t c2rawBytes = 2ull * 30ull * 48ull * 3072ull * 2ull;
         Executor::Alloc c2raw = ex.aalloc(c2rawBytes, "lq_c2raw");
@@ -463,22 +485,19 @@ static void stage_dit(Executor& ex) {
       uint64_t crossLayerBytes = 512ull * 3072ull * 2ull;
 
   int nBlocksRun = std::min(30, std::max(0, ex.max_blocks));
-  bool async_stream = ex.sync_blocks && ex.vk.has_xfer_queue;
-  if (async_stream && nBlocksRun > 0 && ex.cache_blocks <= 0) {
-    ex.stream_async_block(0, 0);
-  }
+  bool async_stream = ex.sync_blocks && ex.vk.has_xfer_queue && ex.cache_blocks > 0;
   for (int l = 0; l < nBlocksRun; ++l) {
     if (async_stream) {
       if (l >= ex.cache_blocks) {
-        ex.vk.xfer_wait();
+        int cslot = (l - ex.cache_blocks + 1) & 1;
+        ex.vk.begin_slot(cslot, false);
         ex.cur_block_buf = ex.stream_bufs[l & 1].buf;
         ex.cur_block_id = l;
       } else {
         ex.cur_block_buf = ex.groups[l].info.dev_buf;
         ex.cur_block_id = l;
+        if (l == 0 && ex.cache_blocks < nBlocksRun) ex.stream_async_block(ex.cache_blocks, ex.cache_blocks & 1);
       }
-      int nxt = l + 1;
-      if (nxt < nBlocksRun && nxt >= ex.cache_blocks) ex.stream_async_block(nxt, nxt & 1);
     } else {
       ex.load_block(l);
     }
@@ -610,13 +629,8 @@ static void stage_dit(Executor& ex) {
         uint64_t ffnUpBytes = (uint64_t)Mpad128 * kFfnLd * 2ull;
         Executor::Alloc ffnUp = ex.aalloc(ffnUpBytes, "ffnUp");
         ex.gemm(ex.arena.buf, norm3.off, 3072, ex.getT(pfx + "ffn.net.0.proj.weight"), &ex.getT(pfx + "ffn.net.0.proj.bias"),
-                ex.arena.buf, ffnUp.off, kFfnLd, M, 14336, 3072);
+                ex.arena.buf, ffnUp.off, kFfnLd, M, 14336, 3072, true, true);
         ex.afree(norm3);
-        {
-          struct PC { uint32_t wordsPerRow, strideWords; } pc{7168u, 7192u};
-          std::vector<VkRuntime::Desc> ds = {ex.descA(ffnUp.off), ex.descA(ffnUp.off)};
-          ex.dispatch("bf16_gelu_tanh_strided", 28u, M, 1u, &pc, sizeof(pc), ds);
-        }
         Executor::Alloc ffnDown = ex.aalloc(hiddenBytes, "ffnDown");
         ex.gemm(ex.arena.buf, ffnUp.off, kFfnLd, ex.getT(pfx + "ffn.net.2.weight"), &ex.getT(pfx + "ffn.net.2.bias"),
                 ex.arena.buf, ffnDown.off, 3072, M, 3072, 14336);
@@ -627,7 +641,18 @@ static void stage_dit(Executor& ex) {
         if (ex.want_dump && l == 0 && si == 0) ex.record_dump("dbg_after_ffn", ex.arena.buf, hcur.off, 65536);
         if (ex.want_dump && l == 16 && si == 0) ex.record_dump("dbg16_after_ffn", ex.arena.buf, hcur.off, 1024);
         if (ex.want_dump && si == 0) ex.record_dump("dbg_hb" + std::to_string(l), ex.arena.buf, hcur.off, 1024);
-        if (ex.sync_blocks && l + 1 < nBlocksRun) {
+        if (async_stream) {
+          if (l >= ex.cache_blocks) {
+            ex.vk.xfer_wait();
+            if (l + 1 < nBlocksRun) {
+              ex.vk.end_submit_async();
+              if (l > ex.cache_blocks) ex.vk.wait_slot(1 - ex.vk.cur_slot);
+              ex.stream_async_block(l + 1, (l + 1) & 1);
+            }
+          } else if (l + 1 == ex.cache_blocks && l + 1 < nBlocksRun) {
+            ex.vk.end_submit_async();
+          }
+        } else if (ex.sync_blocks && l + 1 < nBlocksRun && (l + 1) >= ex.cache_blocks) {
           ex.vk.record_end_submit();
           ex.vk.record_begin();
         }
@@ -667,6 +692,7 @@ static void stage_dit(Executor& ex) {
       (void)startLat;
     }
     ex.vk.record_end_submit();
+    ex.vk.wait_all_slots();
     ex.flush_dumps();
     double t_after_dit = now_s();
     if (ex.decode_inline) {

@@ -46,7 +46,8 @@ struct Buf { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE;
 const bool bcol = getenv("GEMM_BCOL") != nullptr;
 static uint32_t tileM = 96u, tileN = 128u;
 int main(int argc, char** argv) {
-  if (const char* e = getenv("GEMM_TILE")) { int tv = atoi(e); if (tv == 128) { tileM = 128u; tileN = 128u; } else if (tv == 192) { tileM = 192u; tileN = 128u; } else if (tv == 64) { tileM = 64u; tileN = 64u; } }
+  if (const char* e = getenv("GEMM_TILE")) { int tv = atoi(e); if (tv == 128) { tileM = 128u; tileN = 128u; } else if (tv == 192) { tileM = 192u; tileN = 128u; } else if (tv == 64) { tileM = 64u; tileN = 64u; } else if (tv == 256) { tileM = 256u; tileN = 128u; } }
+  if (const char* e = getenv("GEMM_TILEN")) { int tv = atoi(e); if (tv > 0) tileN = (uint32_t)tv; }
   const char* spv_path = argc > 1 ? argv[1] : "gemm_bf16_96x128.spv";
   int reps = argc > 2 ? atoi(argv[2]) : 5;
   const int padA = getenv("GEMM_PADA") ? atoi(getenv("GEMM_PADA")) : 0;
@@ -339,6 +340,7 @@ int main(int argc, char** argv) {
     {"dit_prefix_ffn_down", 7200, 3072, 14336},
     {"dit_prefix_ffn_up", 7200, 14336, 3072},
     {"dit_body_ffn_up", 2400, 14336, 3072},
+    {"dit_body_ffn_down", 2400, 3072, 14336},
     {"dit_prefix_attn_qkv_plus_out", 7200, 3072, 3072},
     {"decoder_style_4800x2048x512", 4800, 2048, 512},
     {"decoder_refine_19200x512x512", 19200, 512, 512},

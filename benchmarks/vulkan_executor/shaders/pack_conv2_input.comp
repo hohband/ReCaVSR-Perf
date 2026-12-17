@@ -3,28 +3,29 @@ layout(local_size_x = 256) in;
 layout(set = 0, binding = 0) readonly buffer HistW { uint histW[]; };
 layout(set = 0, binding = 1) readonly buffer CurW { uint curW[]; };
 layout(set = 0, binding = 2) writeonly buffer OutW { uint outW[]; };
-layout(push_constant) uniform PC { uint totalWords; int srcIdx[6]; } pc;
+layout(push_constant) uniform PC { uint totalPix; uint cinPadWords; int srcIdx[6]; } pc;
 void main() {
-  uint idx = gl_GlobalInvocationID.x;
-  if (idx >= pc.totalWords) return;
-  uint wp = idx & 1023u;         // 2048 channels / 2
-  uint pix = idx >> 10u;
+  uint pix = gl_WorkGroupID.x;
+  if (pix >= pc.totalPix) return;
   uint xp = pix % 98u;
   uint tmp = pix / 98u;
   uint yp = tmp % 62u;
   uint tp = tmp / 62u;
-  uint val = 0u;
-  if (yp >= 1u && yp <= 60u && xp >= 1u && xp <= 80u) {
-    uint yg = yp - 1u;
-    uint xg = xp - 1u;
-    int si = pc.srcIdx[tp];
-    uint pixInFrame = yg * 80u + xg;
-    if (si >= 0) {
-      val = curW[uint(si) * (60u * 80u * 1024u) + pixInFrame * 1024u + wp];
-    } else {
-      uint hf = uint(-(si + 1));
-      val = histW[hf * (60u * 80u * 1024u) + pixInFrame * 1024u + wp];
+  uint tid = gl_LocalInvocationIndex;
+  bool inside = (yp >= 1u && yp <= 60u && xp >= 1u && xp <= 80u);
+  uint outBase = pix * pc.cinPadWords;
+  int si = inside ? pc.srcIdx[tp] : -1000;
+  uint pixInFrame = (yp - 1u) * 80u + (xp - 1u);
+  for (uint wp = tid; wp < pc.cinPadWords; wp += 256u) {
+    uint val = 0u;
+    if (inside && wp < 1024u) {
+      if (si >= 0) {
+        val = curW[uint(si) * (60u * 80u * 1024u) + pixInFrame * 1024u + wp];
+      } else {
+        uint hf = uint(-(si + 1));
+        val = histW[hf * (60u * 80u * 1024u) + pixInFrame * 1024u + wp];
+      }
     }
+    outW[outBase + wp] = val;
   }
-  outW[idx] = val;
 }

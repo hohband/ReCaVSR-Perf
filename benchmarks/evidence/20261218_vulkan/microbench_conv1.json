@@ -1,0 +1,8 @@
+{
+  "device": "AMD Radeon RX 9060 XT",
+  "padCin": 64, "padLdb": 64, "GM": 32, "GN": 8,
+  "shapes": [
+    {"name": "conv1_prefix", "nSegs": 3300, "CinPad": 832, "Ldb": 2112, "ok": true, "gpu_ms": 133.0476, "wall_ms": 133.4307, "effective_tflops": 44.942},
+    {"name": "conv2", "nSegs": 180, "CinPad": 2112, "Ldb": 3136, "ok": true, "gpu_ms": 65.5646, "wall_ms": 65.9658, "effective_tflops": 19.898}
+  ]
+}

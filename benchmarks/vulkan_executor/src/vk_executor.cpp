@@ -104,6 +104,10 @@ struct Executor {
   std::unordered_map<int, GroupState> groups;
   Buffer stream_bufs[2];
   int n_stream_bufs = 1;
+  Buffer pinned_buf;
+  struct PinSpan { uint64_t src, dst, len; };
+  std::vector<PinSpan> pin_spans[30];
+  int pin_count = 0;
   Buffer const_dev;
   Buffer assets_host;
   VkBuffer kv_cache = VK_NULL_HANDLE;
@@ -203,6 +207,57 @@ struct Executor {
       gs.resident = !is_block || block_id < cache_blocks;
       gs.streamed = is_block && block_id >= cache_blocks;
       if (gs.streamed && gi.size > max_stream_size) max_stream_size = gi.size;
+      if (gi.name == "lq_proj") {
+        static int wpad = -1;
+        if (wpad < 0) { const char* e = getenv("VK_CONV_WPAD"); wpad = e ? atoi(e) : 64; }
+        if (wpad > 0) {
+          struct Ent { std::string name; TensorRef* tr; uint64_t oldoff, oldbytes, newoff, newcols; bool pad; };
+          std::vector<Ent> ents;
+          for (auto& kv : tref) {
+            if (kv.second.group != id) continue;
+            auto& tr = kv.second;
+            uint64_t ob = (tr.dtype == "bf16") ? tr.numel * 2ull : (tr.dtype == "f32" ? tr.numel * 4ull : tr.numel);
+            bool p = (kv.first == "lq_proj.conv1.weight" || kv.first == "lq_proj.conv2.weight");
+            ents.push_back({kv.first, &tr, tr.offset, ob, 0, tr.cols, p});
+          }
+          std::sort(ents.begin(), ents.end(), [](const Ent& a, const Ent& b) { return a.oldoff < b.oldoff; });
+          uint64_t cur = 0;
+          for (auto& e : ents) {
+            cur = align_up(cur, 256);
+            e.newoff = cur;
+            if (e.pad) e.newcols = e.tr->cols + (uint64_t)wpad;
+            cur += e.pad ? e.tr->rows * e.newcols * 2ull : e.oldbytes;
+          }
+          uint64_t newsize = align_up(cur, 1024);
+          Buffer hb = vk.make_buffer(newsize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, true);
+          for (auto& e : ents) {
+            std::vector<uint8_t> tmp((size_t)e.oldbytes);
+            if (_fseeki64(fw, (int64_t)(gi.file_offset + e.oldoff), SEEK_SET) != 0) { fprintf(stderr, "seek fail tensor %s\n", e.name.c_str()); exit(1); }
+            if (fread(tmp.data(), 1, (size_t)e.oldbytes, fw) != (size_t)e.oldbytes) { fprintf(stderr, "short read tensor %s\n", e.name.c_str()); exit(1); }
+            uint8_t* dst = (uint8_t*)hb.mapped + e.newoff;
+            if (e.pad) {
+              size_t oldRow = (size_t)e.tr->cols * 2, newRow = (size_t)e.newcols * 2;
+              for (uint64_t r = 0; r < e.tr->rows; ++r)
+                memcpy(dst + r * newRow, tmp.data() + r * oldRow, oldRow);
+              e.tr->cols = e.newcols;
+              e.tr->numel = e.tr->rows * e.newcols;
+            } else {
+              memcpy(dst, tmp.data(), (size_t)e.oldbytes);
+            }
+            e.tr->offset = e.newoff;
+          }
+          Buffer db = vk.make_buffer(newsize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+          gi.dev_buf = db.buf; gi.dev_mem = db.mem; gi.size = newsize;
+          gi.host_buf = hb.buf; gi.host_mem = hb.mem; gi.host_ptr = hb.mapped; gi.host_loaded = true;
+          vk.record_begin();
+          vk.copy_buf(gi.host_buf, gi.dev_buf, 0, 0, newsize);
+          vk.barrier_all();
+          vk.record_end_submit();
+          vk.destroy_buffer(hb);
+          gi.host_buf = VK_NULL_HANDLE; gi.host_mem = VK_NULL_HANDLE; gi.host_ptr = nullptr; gi.host_loaded = false;
+          continue;
+        }
+      }
       // host-visible weight source buffer
       Buffer hb = vk.make_buffer(gi.size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, true);
       if (_fseeki64(fw, (int64_t)gi.file_offset, SEEK_SET) != 0) { fprintf(stderr, "seek fail group %d\n", id); exit(1); }
@@ -256,12 +311,98 @@ struct Executor {
     TLoc l;
     l.offset = t.offset; l.rows = t.rows; l.cols = t.cols; l.numel = t.numel;
     if (gs.streamed) {
-      if (cur_block_buf == VK_NULL_HANDLE) { fprintf(stderr, "streamed tensor %s accessed without loaded block\n", name.c_str()); exit(1); }
-      l.buf = cur_block_buf;
+      bool pinned = false;
+      for (auto& sp : pin_spans[t.group]) {
+        if (t.offset == sp.src) { l.buf = pinned_buf.buf; l.offset = sp.dst; pinned = true; break; }
+      }
+      if (!pinned) {
+        if (cur_block_buf == VK_NULL_HANDLE) { fprintf(stderr, "streamed tensor %s accessed without loaded block\n", name.c_str()); exit(1); }
+        l.buf = cur_block_buf;
+      }
     } else {
       l.buf = gs.info.dev_buf;
     }
     return l;
+  }
+  void free_condition_embedder() {
+    bool did = false;
+    for (auto& kv : groups) {
+      GroupState& gs = kv.second;
+      if (gs.info.name == "condition_embedder" && gs.info.dev_buf) {
+        vk.vkDeviceWaitIdle(vk.dev);
+        Buffer b; b.buf = gs.info.dev_buf; b.mem = gs.info.dev_mem; b.size = gs.info.size;
+        vk.destroy_buffer(b);
+        gs.info.dev_buf = VK_NULL_HANDLE; gs.info.dev_mem = VK_NULL_HANDLE;
+        gs.resident = false;
+        did = true;
+      }
+    }
+    if (did) fprintf(stderr, "[pin] freed condition_embedder device buffer\n");
+  }
+  // Reserve spare VRAM for copies of hot tensors of streamed blocks so the
+  // per-step PCIe stream transfers fewer bytes (see docs/Vulkan优化-20261218.md).
+  void setup_pinned() {
+    if (pin_count > 0) return;
+    const char* env = getenv("VK_PIN");
+    if (env && atoi(env) == 0) return;
+    std::string list = (env && *env) ? env : "attn1.to_q.weight,attn2.to_q.weight";
+    std::vector<std::string> suffixes;
+    {
+      size_t p = 0;
+      while (p <= list.size()) {
+        size_t q = list.find(',', p);
+        if (q == std::string::npos) q = list.size();
+        if (q > p) suffixes.push_back(list.substr(p, q - p));
+        if (q == list.size()) break;
+        p = q + 1;
+      }
+    }
+    MemBudget mb = vk.query_budget();
+    uint64_t free0 = 0;
+    for (uint32_t i = 0; i < mb.heap_count; ++i)
+      if (vk.memProps.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+        free0 = mb.heap_budget[i] > mb.heap_usage[i] ? mb.heap_budget[i] - mb.heap_usage[i] : 0;
+        break;
+      }
+    uint64_t reserve = 32ull * 1024 * 1024;
+    uint64_t avail = free0 > reserve ? free0 - reserve : 0;
+    struct Cand { int bid; uint64_t off, bytes; std::string suffix; };
+    std::vector<Cand> cand;
+    uint64_t total = 0;
+    for (auto& suffix : suffixes) {
+      for (int l = cache_blocks; l < 30; ++l) {
+        auto git = groups.find(l);
+        if (git == groups.end()) continue;
+        GroupState& gs = git->second;
+        if (!gs.streamed || !gs.info.host_buf) continue;
+        std::string nm = "blocks." + std::to_string(l) + "." + suffix;
+        auto it = tref.find(nm);
+        if (it == tref.end()) continue;
+        auto& t = it->second;
+        uint64_t b = (t.dtype == "bf16") ? t.numel * 2ull : (t.dtype == "f32" ? t.numel * 4ull : t.numel);
+        if (b == 0 || b > avail) continue;
+        avail -= b;
+        total += b;
+        cand.push_back({l, t.offset, b, suffix});
+      }
+    }
+    if (cand.empty() || total == 0) return;
+    pinned_buf = vk.make_buffer((VkDeviceSize)total,
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+    vk.record_begin();
+    uint64_t dst = 0;
+    for (auto& c : cand) {
+      auto& gs = groups[c.bid];
+      vk.copy_buf(gs.info.host_buf, pinned_buf.buf, c.off, dst, c.bytes);
+      pin_spans[c.bid].push_back({c.off, dst, c.bytes});
+      dst += c.bytes;
+    }
+    vk.barrier_all();
+    vk.record_end_submit();
+    for (int l = 0; l < 30; ++l)
+      std::sort(pin_spans[l].begin(), pin_spans[l].end(), [](const PinSpan& a, const PinSpan& b) { return a.src < b.src; });
+    pin_count = (int)cand.size();
+    fprintf(stderr, "[pin] tensors=%s spans=%d total=%llu\n", list.c_str(), pin_count, (unsigned long long)total);
   }
   VkBuffer getGroupResidentBuf(int group_id) { return groups[group_id].info.dev_buf; }
   void load_block(int bid) {
@@ -276,8 +417,19 @@ struct Executor {
   void stream_async_block(int bid, int slot) {
     auto& gs = groups[bid];
     if (!gs.streamed || !gs.info.host_buf) { fprintf(stderr, "block %d not streamable\n", bid); exit(1); }
+    static int noxfer = -1;
+    if (noxfer < 0) { const char* e = getenv("VK_NO_XFER"); noxfer = e ? atoi(e) : 0; }
+    if (noxfer) return;
     vk.xfer_wait();
-    vk.xfer_submit_copy(gs.info.host_buf, stream_bufs[slot & 1].buf, gs.info.size);
+    auto& sps = pin_spans[bid];
+    if (!sps.empty()) {
+      uint64_t ho[16], hl[16];
+      uint32_t n = 0;
+      for (auto& sp : sps) { if (n < 16) { ho[n] = sp.src; hl[n] = sp.len; n++; } }
+      vk.xfer_submit_copy_holes(gs.info.host_buf, stream_bufs[slot & 1].buf, gs.info.size, ho, hl, n);
+    } else {
+      vk.xfer_submit_copy(gs.info.host_buf, stream_bufs[slot & 1].buf, gs.info.size);
+    }
   }
 
   // ------------------------- dispatch helpers ------------------------------
@@ -325,7 +477,7 @@ struct Executor {
   // GEMM wrapper: A [Mpad, lda] bf16, B_T tensor [K, Npad], bias optional, C [Mpad, ldc] bf16.
   void gemm(VkBuffer aBuf, uint64_t aOff, uint32_t lda, const TLoc& B, const TLoc* bias,
             VkBuffer cBuf, uint64_t cOff, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K,
-            bool allow192 = true) {
+            bool allow192 = true, bool applyGelu = false) {
     static int en192 = -1, en128 = -1, enPipe = -1;
     if (en192 < 0) {
       const char* e0 = getenv("VK_GEMM_192"); en192 = e0 ? atoi(e0) : 1;
@@ -340,14 +492,15 @@ struct Executor {
     uint32_t Npad = (N + 127u) / 128u * 128u;
     // B descriptor offset: tensor pack rows=K, cols=Npad
     if (B.cols != Npad) { fprintf(stderr, "gemm B cols %llu != Npad %u\n", (unsigned long long)B.cols, Npad); exit(1); }
+    uint32_t gridM = Mpad / tileM, gridN = Npad / 128u;
     uint32_t G = 8u;
-    if (K > 4096u) {
-      static int gOverride = -1;
-      if (gOverride < 0) { const char* e = getenv("VK_GEMM_G"); gOverride = e ? atoi(e) : 0; }
-      G = gOverride > 0 ? (uint32_t)gOverride : 8u;
-    }
+    if (K > 4096u) G = (gridM <= 16u) ? 1u : 2u;
+    else if (K <= 1024u) G = (gridN <= 1u || M <= 4800u) ? 1u : 2u;
+    else if (gridM >= 24u && gridN >= 64u) G = 16u;
+    static int gOverride = -1;
+    if (gOverride < 0) { const char* e = getenv("VK_GEMM_G"); gOverride = e ? atoi(e) : 0; }
+    if (gOverride > 0) G = (uint32_t)gOverride;
     struct PC { uint32_t M, N, K, lda, ldb, ldc, biasBase, hasBias, G; } pc{Mpad, Npad, K, lda, Npad, ldc, 0, bias ? 1u : 0u, G};
-    uint32_t gridM = Mpad / 96u, gridN = Npad / 128u;
     uint32_t mGroups = (gridM + G - 1u) / G, nGroups = (gridN + G - 1u) / G;
     uint32_t wgs = mGroups * nGroups * G * G;
     std::vector<VkRuntime::Desc> ds;
@@ -355,17 +508,17 @@ struct Executor {
     ds.push_back({B.buf, B.offset, VK_WHOLE_SIZE});
     ds.push_back({cBuf, cOff, VK_WHOLE_SIZE});
     ds.push_back(bias ? VkRuntime::Desc{bias->buf, bias->offset, VK_WHOLE_SIZE} : VkRuntime::Desc{vk.dummy_buf, 0, VK_WHOLE_SIZE});
-    const char* pname = use192 ? "gemm_bf16_192x128" : (use128 ? "gemm_bf16_128x128" : (usePipe ? "gemm_bf16_96x128_pipe" : "gemm_bf16_96x128"));
+    const char* pname = use192 ? (applyGelu ? "gemm_bf16_192x128_gelu" : "gemm_bf16_192x128") : (use128 ? "gemm_bf16_128x128" : (usePipe ? "gemm_bf16_96x128_pipe" : "gemm_bf16_96x128"));
     if (profile) profLabel = "gemm " + std::to_string(M) + "x" + std::to_string(N) + "x" + std::to_string(K);
     dispatch(pname, wgs, 1, 1, &pc, sizeof(pc), ds);
     profLabel.clear();
   }
   void gemm(const Alloc& A, uint32_t lda, const std::string& Bname, const std::string* biasName,
-            const Alloc& C, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K, bool allow192 = true) {
+            const Alloc& C, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K, bool allow192 = true, bool applyGelu = false) {
     TLoc B = getT(Bname);
     TLoc bias; TLoc* bp = nullptr;
     if (biasName) { bias = getT(*biasName); bp = &bias; }
-    gemm(arena.buf, A.off, lda, B, bp, arena.buf, C.off, ldc, M, N, K, allow192);
+    gemm(arena.buf, A.off, lda, B, bp, arena.buf, C.off, ldc, M, N, K, allow192, applyGelu);
   }
 
   // elementwise helpers
@@ -471,7 +624,7 @@ int main(int argc, char** argv) {
   double tinit0 = now_s();
   ex.vk.init(ex.spv_dir.c_str());
   // parse arena size from args separately (default 768 MiB)
-  int arena_mb = 512;
+  int arena_mb = 477;
   for (int i = 1; i < argc; ++i) if (std::string(argv[i]) == "--arena-mb" && i + 1 < argc) arena_mb = atoi(argv[i + 1]);
   ex.log_budget("after-vk-init");
   ex.parse_manifests();

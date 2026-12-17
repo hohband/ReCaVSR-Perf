@@ -39,6 +39,7 @@ inline Mat load_mat_f32_to_bf16(const SafeTensors& st, const std::string& prefix
 }
 
 inline void flash_load(FlashModelWeights& m, const std::string& model_dir, cudaStream_t stream) {
+    AllocCatScope fw(CAT_FLASH_WEIGHTS);
     SafeTensors st;
     st.open(model_dir + "/flashdecoder.safetensors");
     m.latent_proj = load_mat_f32_to_bf16(st, "latent_projection", 512, 48);
@@ -67,6 +68,7 @@ inline void flash_load(FlashModelWeights& m, const std::string& model_dir, cudaS
             L.down = load_mat_f32_to_bf16(st, p + "feed_forward.down", 512, 2048);
             L.frames_max = frames_max;
             size_t n = (size_t)2 * frames_max * LAT_SPAN * 64;
+            AllocCatScope fc(CAT_FLASH_KV_CACHES);
             L.cache_k = gpu_alloc<bf16>(n);
             L.cache_v = gpu_alloc<bf16>(n);
         }
@@ -99,7 +101,8 @@ inline void flash_load(FlashModelWeights& m, const std::string& model_dir, cudaS
     fill_inv(inv_t, 8, 16);
     fill_inv(inv_h, 12, 24);
     fill_inv(inv_w, 12, 24);
-    float* d_inv = gpu_alloc<float>(8 + 12 + 12);
+    float* d_inv = nullptr;
+    { AllocCatScope tc(CAT_MISC_TEMPS); d_inv = gpu_alloc<float>(8 + 12 + 12); }
     CUDA_CHECK(cudaMemcpyAsync(d_inv, inv_t, 8 * 4, cudaMemcpyHostToDevice, stream));
     CUDA_CHECK(cudaMemcpyAsync(d_inv + 8, inv_h, 12 * 4, cudaMemcpyHostToDevice, stream));
     CUDA_CHECK(cudaMemcpyAsync(d_inv + 20, inv_w, 12 * 4, cudaMemcpyHostToDevice, stream));
@@ -125,6 +128,7 @@ struct FlashWorkspace {
     uint8_t* u8_staging;     // [4][3][960][1280]
 
     void init() {
+        AllocCatScope cat(CAT_FLASH_WORKSPACE);
         size_t bb = (size_t)LAT_SPAN, rf = (size_t)4 * LAT_SPAN;
         raw = gpu_alloc<bf16>(bb * 48);
         lr_feat = gpu_alloc<bf16>(rf * 48);

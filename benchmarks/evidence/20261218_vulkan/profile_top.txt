@@ -1,0 +1,35 @@
+[prof] total=9.203s dispatches=61
+[prof] dit_self_attn32              calls=  180 wall=1.099s avg_ms=6.103
+[prof] gemm 2400x3072x3072          calls=  913 wall=1.038s avg_ms=1.137
+[prof] gemm 2400x3072x14336         calls=  150 wall=0.673s avg_ms=4.487
+[prof] flash_attn                   calls=  224 wall=0.603s avg_ms=2.690
+[prof] gemm 2400x14336x3072         calls=  150 wall=0.598s avg_ms=3.984
+[prof] gemm 576x3072x3072           calls=   61 wall=0.550s avg_ms=9.018
+[prof] gemm 7200x3072x3072          calls=  181 wall=0.481s avg_ms=2.658
+[prof] conv3d Cin=768 N=2048        calls=    6 wall=0.468s avg_ms=77.923
+[prof] conv3d Cin=2048 N=3072       calls=    8 wall=0.454s avg_ms=56.751
+[prof] gemm 7200x3072x14336         calls=   30 wall=0.399s avg_ms=13.288
+[prof] gemm 7200x14336x3072         calls=   30 wall=0.331s avg_ms=11.028
+[prof] bf16_add                     calls=  675 wall=0.243s avg_ms=0.361
+[prof] dit_cross_attn               calls=  180 wall=0.219s avg_ms=1.219
+[prof] gemm 4800x2048x512           calls=  400 wall=0.215s avg_ms=0.539
+[prof] residual_gate                calls=  360 wall=0.183s avg_ms=0.509
+[prof] dit_temporal_kv_prep         calls=  180 wall=0.145s avg_ms=0.805
+[prof] dit_ln_mod                   calls=  360 wall=0.138s avg_ms=0.383
+[prof] silu_mul                     calls=  224 wall=0.126s avg_ms=0.564
+[prof] dit_qk_norm_rope             calls=  180 wall=0.121s avg_ms=0.674
+[prof] gemm 4800x512x512            calls=  384 wall=0.120s avg_ms=0.312
+[prof] gemm 4800x512x2048           calls=  192 wall=0.108s avg_ms=0.562
+[prof] rmsnorm_fp32w                calls=  448 wall=0.101s avg_ms=0.225
+[prof] gemm 19200x2048x512          calls=   80 wall=0.091s avg_ms=1.137
+[prof] rmsnorm_general              calls=  210 wall=0.087s avg_ms=0.415
+[prof] dit_ln_affine                calls=  180 wall=0.070s avg_ms=0.389
+[prof] gemm 4800x128x512            calls=  384 wall=0.066s avg_ms=0.171
+[prof] dit_cache_commit             calls=  116 wall=0.060s avg_ms=0.517
+[prof] flash_rope_kv_vis            calls=  224 wall=0.047s avg_ms=0.209
+[prof] flash_rope_q                 calls=  224 wall=0.044s avg_ms=0.197
+[prof] flash_kv_norm                calls=  224 wall=0.039s avg_ms=0.174
+[prof] gemm 19200x512x2048          calls=   32 wall=0.035s avg_ms=1.101
+[prof] gemm 19200x512x512           calls=   64 wall=0.033s avg_ms=0.509
+[prof] flash_pixel_shuffle_u8       calls=   16 wall=0.027s avg_ms=1.709
+[prof] gemm 19200x768x2048          calls=   16 wall=0.026s avg_ms=1.619

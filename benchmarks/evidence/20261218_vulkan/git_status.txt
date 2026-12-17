@@ -1,0 +1,24 @@
+ M benchmarks/native_cuda/dit.cuh
+ M benchmarks/native_cuda/flash.cuh
+ M benchmarks/native_cuda/native_common.cuh
+ M benchmarks/native_cuda/recavsr_native.cu
+ M benchmarks/vulkan_executor/shaders/conv3d_bf16.comp
+ M benchmarks/vulkan_executor/shaders/conv3d_bf16.spv
+ M benchmarks/vulkan_executor/shaders/conv3d_bf16_192.comp
+ M benchmarks/vulkan_executor/shaders/conv3d_bf16_192.spv
+ M benchmarks/vulkan_executor/shaders/pack_conv1_input.comp
+ M benchmarks/vulkan_executor/shaders/pack_conv1_input.spv
+ M benchmarks/vulkan_executor/shaders/pack_conv2_input.comp
+ M benchmarks/vulkan_executor/shaders/pack_conv2_input.spv
+ M benchmarks/vulkan_executor/src/gemm_bench.cpp
+ M benchmarks/vulkan_executor/src/vk_common.hpp
+ M benchmarks/vulkan_executor/src/vk_decoder.inc
+ M benchmarks/vulkan_executor/src/vk_executor.cpp
+ M benchmarks/vulkan_executor/src/vk_stages.inc
+?? benchmarks/evidence/20261218_native_cuda_8gb/
+?? benchmarks/evidence/20261218_vulkan/
+?? benchmarks/vulkan_executor/scripts/build_conv_bench.cmd
+?? benchmarks/vulkan_executor/shaders/gemm_bf16_192x128_gelu.comp
+?? benchmarks/vulkan_executor/shaders/gemm_bf16_192x128_gelu.spv
+?? benchmarks/vulkan_executor/src/conv_bench.cpp
+?? "docs/NVIDIA\345\216\237\347\224\237CUDA-8GB-20261218.md"

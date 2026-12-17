@@ -29,6 +29,8 @@ layout(push_constant) uniform PC {
   uint hasBias;
   uint GM;
   uint GN;
+  uint CinPad;
+  uint Ldb;
 } pc;
 
 uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
@@ -111,9 +113,9 @@ void main() {
   c03 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
   c13 = c03; c23 = c03; c33 = c03; c43 = c03; c53 = c03;
 
-  uint aStride = pc.strideS * pc.Cin;
+  uint aStride = pc.strideS * pc.CinPad;
   uint bCol0 = colBase, bCol1 = colBase + 16u, bCol2 = colBase + 32u, bCol3 = colBase + 48u;
-  uint ldb = pc.Np;
+  uint ldb = pc.Ldb;
 
   for (uint tap = 0u; tap < pc.taps; ++tap) {
     uint kt = tap / 9u;
@@ -124,12 +126,12 @@ void main() {
     for (uint ci0 = 0u; ci0 < pc.Cin; ci0 += 16u) {
       coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A0, A1, A2, A3, A4, A5;
       coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> B0, B1, B2, B3;
-      coopMatLoad(A0, a, (basePix0[0] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
-      coopMatLoad(A1, a, (basePix0[1] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
-      coopMatLoad(A2, a, (basePix0[2] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
-      coopMatLoad(A3, a, (basePix0[3] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
-      coopMatLoad(A4, a, (basePix0[4] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
-      coopMatLoad(A5, a, (basePix0[5] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(A0, a, (basePix0[0] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(A1, a, (basePix0[1] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(A2, a, (basePix0[2] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(A3, a, (basePix0[3] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(A4, a, (basePix0[4] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(A5, a, (basePix0[5] + tapPix) * pc.CinPad + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
       uint boff = (kBase + ci0) * ldb;
       coopMatLoad(B0, b, boff + bCol0, ldb, gl_CooperativeMatrixLayoutRowMajor);
       coopMatLoad(B1, b, boff + bCol1, ldb, gl_CooperativeMatrixLayoutRowMajor);

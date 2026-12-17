@@ -47,6 +47,103 @@ struct DitLayerWeights {
     int next_frame = 0;
 };
 
+struct LayerWeightOffs {
+    size_t qw, qb, kw, kb, vw, vb, ow, ob;
+    size_t norm_q, norm_k;
+    size_t cqw, cqb, ckw, ckb, cvw, cvb, cow, cob;
+    size_t cnorm_q, cnorm_k;
+    size_t norm2_w, norm2_b;
+    size_t upw, upb, downw, downb;
+    size_t total;
+};
+
+inline LayerWeightOffs make_layer_weight_offs() {
+    LayerWeightOffs o{};
+    size_t c = 0;
+    auto A = [&](size_t bytes) { size_t r = c; c = (c + bytes + 255) & ~size_t(255); return r; };
+    const size_t W = (size_t)DIT_DIM * DIT_DIM * 2;
+    const size_t B = (size_t)DIT_DIM * 2;
+    const size_t FW = (size_t)DIT_FFN * DIT_DIM * 2;
+    const size_t FB = (size_t)DIT_FFN * 2;
+    o.qw = A(W); o.qb = A(B);
+    o.kw = A(W); o.kb = A(B);
+    o.vw = A(W); o.vb = A(B);
+    o.ow = A(W); o.ob = A(B);
+    o.norm_q = A(B); o.norm_k = A(B);
+    o.cqw = A(W); o.cqb = A(B);
+    o.ckw = A(W); o.ckb = A(B);
+    o.cvw = A(W); o.cvb = A(B);
+    o.cow = A(W); o.cob = A(B);
+    o.cnorm_q = A(B); o.cnorm_k = A(B);
+    o.norm2_w = A(B); o.norm2_b = A(B);
+    o.upw = A(FW); o.upb = A(FB);
+    o.downw = A(FW); o.downb = A(B);
+    o.total = c;
+    return o;
+}
+
+inline const LayerWeightOffs& layer_weight_offs() {
+    static const LayerWeightOffs o = make_layer_weight_offs();
+    return o;
+}
+
+inline void bind_layer_weight_ptrs(DitLayerWeights& L, uint8_t* base) {
+    const auto& o = layer_weight_offs();
+    L.q.W = (const bf16*)(base + o.qw); L.q.b = (const bf16*)(base + o.qb); L.q.N = DIT_DIM; L.q.K = DIT_DIM;
+    L.k.W = (const bf16*)(base + o.kw); L.k.b = (const bf16*)(base + o.kb); L.k.N = DIT_DIM; L.k.K = DIT_DIM;
+    L.v.W = (const bf16*)(base + o.vw); L.v.b = (const bf16*)(base + o.vb); L.v.N = DIT_DIM; L.v.K = DIT_DIM;
+    L.o.W = (const bf16*)(base + o.ow); L.o.b = (const bf16*)(base + o.ob); L.o.N = DIT_DIM; L.o.K = DIT_DIM;
+    L.norm_q = (const bf16*)(base + o.norm_q);
+    L.norm_k = (const bf16*)(base + o.norm_k);
+    L.cq.W = (const bf16*)(base + o.cqw); L.cq.b = (const bf16*)(base + o.cqb); L.cq.N = DIT_DIM; L.cq.K = DIT_DIM;
+    L.ck.W = (const bf16*)(base + o.ckw); L.ck.b = (const bf16*)(base + o.ckb); L.ck.N = DIT_DIM; L.ck.K = DIT_DIM;
+    L.cv.W = (const bf16*)(base + o.cvw); L.cv.b = (const bf16*)(base + o.cvb); L.cv.N = DIT_DIM; L.cv.K = DIT_DIM;
+    L.co.W = (const bf16*)(base + o.cow); L.co.b = (const bf16*)(base + o.cob); L.co.N = DIT_DIM; L.co.K = DIT_DIM;
+    L.cnorm_q = (const bf16*)(base + o.cnorm_q);
+    L.cnorm_k = (const bf16*)(base + o.cnorm_k);
+    L.norm2_w = (const bf16*)(base + o.norm2_w);
+    L.norm2_b = (const bf16*)(base + o.norm2_b);
+    L.ffn_up.W = (const bf16*)(base + o.upw); L.ffn_up.b = (const bf16*)(base + o.upb); L.ffn_up.N = DIT_FFN; L.ffn_up.K = DIT_DIM;
+    L.ffn_down.W = (const bf16*)(base + o.downw); L.ffn_down.b = (const bf16*)(base + o.downb); L.ffn_down.N = DIT_DIM; L.ffn_down.K = DIT_FFN;
+}
+
+inline void copy_layer_weights_from_st(const SafeTensors& st, int li, uint8_t* dst,
+                                       bool dst_pinned, cudaStream_t stream) {
+    const auto& o = layer_weight_offs();
+    const std::string p = "blocks." + std::to_string(li) + ".";
+    auto cp = [&](const char* name, size_t off, size_t expect_numel) {
+        const STInfo& in = st.info(p + name);
+        if (in.dtype != "BF16") throw std::runtime_error("expected BF16 for " + p + name);
+        if (in.numel() != expect_numel) throw std::runtime_error("shape mismatch for " + p + name);
+        const size_t bytes = expect_numel * 2;
+        const void* src = st.ptr(p + name);
+        if (dst_pinned) {
+            std::memcpy(dst + off, src, bytes);
+        } else {
+            (void)stream;
+            CUDA_CHECK(cudaMemcpy(dst + off, src, bytes, cudaMemcpyHostToDevice));
+        }
+    };
+    const size_t W = (size_t)DIT_DIM * DIT_DIM;
+    const size_t FFW = (size_t)DIT_FFN * DIT_DIM;
+    cp("attn1.to_q.weight", o.qw, W); cp("attn1.to_q.bias", o.qb, DIT_DIM);
+    cp("attn1.to_k.weight", o.kw, W); cp("attn1.to_k.bias", o.kb, DIT_DIM);
+    cp("attn1.to_v.weight", o.vw, W); cp("attn1.to_v.bias", o.vb, DIT_DIM);
+    cp("attn1.to_out.0.weight", o.ow, W); cp("attn1.to_out.0.bias", o.ob, DIT_DIM);
+    cp("attn1.norm_q.weight", o.norm_q, DIT_DIM);
+    cp("attn1.norm_k.weight", o.norm_k, DIT_DIM);
+    cp("attn2.to_q.weight", o.cqw, W); cp("attn2.to_q.bias", o.cqb, DIT_DIM);
+    cp("attn2.to_k.weight", o.ckw, W); cp("attn2.to_k.bias", o.ckb, DIT_DIM);
+    cp("attn2.to_v.weight", o.cvw, W); cp("attn2.to_v.bias", o.cvb, DIT_DIM);
+    cp("attn2.to_out.0.weight", o.cow, W); cp("attn2.to_out.0.bias", o.cob, DIT_DIM);
+    cp("attn2.norm_q.weight", o.cnorm_q, DIT_DIM);
+    cp("attn2.norm_k.weight", o.cnorm_k, DIT_DIM);
+    cp("norm2.weight", o.norm2_w, DIT_DIM);
+    cp("norm2.bias", o.norm2_b, DIT_DIM);
+    cp("ffn.net.0.proj.weight", o.upw, FFW); cp("ffn.net.0.proj.bias", o.upb, DIT_FFN);
+    cp("ffn.net.2.weight", o.downw, FFW); cp("ffn.net.2.bias", o.downb, DIT_DIM);
+}
+
 struct DitModelWeights {
     Mat patch_emb;  // W [3072,192], b [3072]
     Mat sr_proj;    // [3072,3072]
@@ -68,6 +165,18 @@ struct DitModelWeights {
     float* spatial_cos_pair = nullptr; // [1200][64]
     float* spatial_sin_pair = nullptr;
     DitLayerWeights layers[DIT_LAYERS];
+    // Low-memory layer weight storage / streaming state.
+    bool low_memory = false;
+    int resident_layers = DIT_LAYERS;
+    int streamed_layers = 0;
+    size_t layer_bytes = 0;
+    bf16* stream_slot[2] = {nullptr, nullptr};
+    uint8_t* host_pool = nullptr;
+    std::vector<uint8_t*> layer_host;
+    cudaStream_t copy_stream = nullptr;
+    cudaEvent_t ev_ready[2] = {nullptr, nullptr};
+    cudaEvent_t ev_slot_free[2] = {nullptr, nullptr};
+    cudaEvent_t ev_step_start = nullptr;
 };
 
 inline size_t dit_step_capacity(int cap) {
@@ -75,8 +184,11 @@ inline size_t dit_step_capacity(int cap) {
     return (size_t)cap * TOK_SPAN * DIT_DIM;
 }
 
-// Model init: load weights, allocate caches, compute conditioning (modulation + cross KV).
-inline void dit_load(DitModelWeights& m, const std::string& model_dir, cudaStream_t stream) {
+// Model init part 1: non-layer weights, per-layer caches, and conditioning slot allocations.
+// DiT layer weight matrices are loaded later by dit_prepare_layer_storage() so the resident budget
+// can be computed from the exact footprint of everything else.
+inline void dit_load_nonlayer(DitModelWeights& m, const std::string& model_dir, cudaStream_t stream) {
+    AllocCatScope nw(CAT_DIT_OTHER_WEIGHTS);
     SafeTensors st;
     st.open(model_dir + "/transformer.safetensors");
     m.patch_emb.W = upload_bf16(st, "patch_embedding.weight", (size_t)DIT_DIM * 192);
@@ -89,7 +201,8 @@ inline void dit_load(DitModelWeights& m, const std::string& model_dir, cudaStrea
     {
         int O1 = 2048, C1 = 768;
         size_t n1 = (size_t)O1 * C1 * 4 * 9;
-        bf16* tmp = gpu_alloc<bf16>(n1);
+        bf16* tmp = nullptr;
+        { AllocCatScope tmpcat(CAT_MISC_TEMPS); tmp = gpu_alloc<bf16>(n1); }
         CUDA_CHECK(cudaMemcpy(tmp, st.ptr("lq_proj.conv1.weight"), n1 * 2, cudaMemcpyHostToDevice));
         m.conv1_w = gpu_alloc<bf16>(n1);
         pack_conv_weight_kernel<<<512, 256, 0, stream>>>(tmp, O1, C1, (bf16*)m.conv1_w);
@@ -99,7 +212,7 @@ inline void dit_load(DitModelWeights& m, const std::string& model_dir, cudaStrea
 
         int O2 = 3072, C2 = 2048;
         size_t n2 = (size_t)O2 * C2 * 4 * 9;
-        tmp = gpu_alloc<bf16>(n2);
+        { AllocCatScope tmpcat(CAT_MISC_TEMPS); tmp = gpu_alloc<bf16>(n2); }
         CUDA_CHECK(cudaMemcpy(tmp, st.ptr("lq_proj.conv2.weight"), n2 * 2, cudaMemcpyHostToDevice));
         m.conv2_w = gpu_alloc<bf16>(n2);
         pack_conv_weight_kernel<<<512, 256, 0, stream>>>(tmp, O2, C2, (bf16*)m.conv2_w);
@@ -119,23 +232,6 @@ inline void dit_load(DitModelWeights& m, const std::string& model_dir, cudaStrea
 
     for (int i = 0; i < DIT_LAYERS; ++i) {
         DitLayerWeights& L = m.layers[i];
-        std::string p = "blocks." + std::to_string(i) + ".";
-        L.q = load_mat(st, p + "attn1.to_q", DIT_DIM, DIT_DIM);
-        L.k = load_mat(st, p + "attn1.to_k", DIT_DIM, DIT_DIM);
-        L.v = load_mat(st, p + "attn1.to_v", DIT_DIM, DIT_DIM);
-        L.o = load_mat(st, p + "attn1.to_out.0", DIT_DIM, DIT_DIM);
-        L.norm_q = upload_bf16(st, p + "attn1.norm_q.weight", DIT_DIM);
-        L.norm_k = upload_bf16(st, p + "attn1.norm_k.weight", DIT_DIM);
-        L.cq = load_mat(st, p + "attn2.to_q", DIT_DIM, DIT_DIM);
-        L.ck = load_mat(st, p + "attn2.to_k", DIT_DIM, DIT_DIM);
-        L.cv = load_mat(st, p + "attn2.to_v", DIT_DIM, DIT_DIM);
-        L.co = load_mat(st, p + "attn2.to_out.0", DIT_DIM, DIT_DIM);
-        L.cnorm_q = upload_bf16(st, p + "attn2.norm_q.weight", DIT_DIM);
-        L.cnorm_k = upload_bf16(st, p + "attn2.norm_k.weight", DIT_DIM);
-        L.norm2_w = upload_bf16(st, p + "norm2.weight", DIT_DIM);
-        L.norm2_b = upload_bf16(st, p + "norm2.bias", DIT_DIM);
-        L.ffn_up = load_mat(st, p + "ffn.net.0.proj", DIT_FFN, DIT_DIM);
-        L.ffn_down = load_mat(st, p + "ffn.net.2", DIT_DIM, DIT_FFN);
         L.recent = DIT_RECENT[i];
         L.use_anchor = DIT_ANCHOR[i];
         L.cap = L.recent + (L.use_anchor ? 2 : 0);
@@ -143,14 +239,82 @@ inline void dit_load(DitModelWeights& m, const std::string& model_dir, cudaStrea
         L.next_frame = 0;
         if (L.cap > 0) {
             size_t n = dit_step_capacity(L.cap);
+            AllocCatScope kvc(CAT_DIT_KV_CACHES);
             L.cache_k = gpu_alloc<bf16>(n);
             L.cache_v = gpu_alloc<bf16>(n);
         }
+        AllocCatScope cond(CAT_DIT_CONDITIONING);
         L.mod = gpu_alloc<float>(6 * DIT_DIM);
         L.cross_k = gpu_alloc<bf16>((size_t)512 * DIT_DIM);
         L.cross_v = gpu_alloc<bf16>((size_t)512 * DIT_DIM);
     }
     (void)stream;
+}
+
+// Model init part 2: allocate GPU layer slots (all resident in full mode, or resident + 2 stream
+// slots in low-memory mode), and host-pinned storage for streamed layers.
+inline void dit_prepare_layer_storage(DitModelWeights& m, const std::string& model_dir,
+                                      size_t memory_budget_bytes, bool low_memory,
+                                      cudaStream_t stream) {
+    SafeTensors st;
+    st.open(model_dir + "/transformer.safetensors");
+    m.layer_bytes = layer_weight_offs().total;
+    int slots = DIT_LAYERS;
+    if (low_memory) {
+        size_t cur = g_gpu_bytes;
+        size_t reserve = (size_t)48 * 1024 * 1024; // conditioning temporary buffers
+        size_t avail = (memory_budget_bytes > cur + reserve) ? (memory_budget_bytes - cur - reserve) : 0;
+        slots = (int)(avail / m.layer_bytes);
+        if (slots > DIT_LAYERS) slots = DIT_LAYERS;
+        if (slots < 2) {
+            throw std::runtime_error("memory budget too small: need room for two streaming slots (free " +
+                                     std::to_string((double)avail / 1048576.0) + " MiB after non-layer allocations)");
+        }
+    }
+    int resident, streamed;
+    if (slots >= DIT_LAYERS) {
+        resident = DIT_LAYERS;
+        streamed = 0;
+    } else {
+        resident = slots - 2;
+        streamed = DIT_LAYERS - resident;
+    }
+    m.low_memory = (streamed > 0);
+    m.resident_layers = resident;
+    m.streamed_layers = streamed;
+    m.layer_host.assign(DIT_LAYERS, nullptr);
+
+    {
+        AllocCatScope lw(CAT_DIT_LAYER_WEIGHTS);
+        for (int i = 0; i < resident; ++i) {
+            uint8_t* buf = (uint8_t*)gpu_alloc<uint8_t>(m.layer_bytes);
+            copy_layer_weights_from_st(st, i, buf, false, stream);
+            bind_layer_weight_ptrs(m.layers[i], buf);
+        }
+    }
+    if (streamed > 0) {
+        for (int k = 0; k < streamed; ++k) {
+            int li = resident + k;
+            uint8_t* hb = nullptr;
+            CUDA_CHECK(cudaHostAlloc((void**)&hb, m.layer_bytes, cudaHostAllocDefault));
+            copy_layer_weights_from_st(st, li, hb, true, stream);
+            m.layer_host[li] = hb;
+        }
+        m.host_pool = m.layer_host[resident];
+        {
+            AllocCatScope sl(CAT_DIT_STREAM_SLOTS);
+            for (int s = 0; s < 2; ++s) m.stream_slot[s] = (bf16*)gpu_alloc<uint8_t>(m.layer_bytes);
+        }
+        CUDA_CHECK(cudaStreamCreateWithFlags(&m.copy_stream, cudaStreamNonBlocking));
+        for (int s = 0; s < 2; ++s) {
+            CUDA_CHECK(cudaEventCreateWithFlags(&m.ev_ready[s], cudaEventDisableTiming));
+            CUDA_CHECK(cudaEventCreateWithFlags(&m.ev_slot_free[s], cudaEventDisableTiming));
+        }
+        CUDA_CHECK(cudaEventCreateWithFlags(&m.ev_step_start, cudaEventDisableTiming));
+    }
+    printf("[native] layer weights: %d resident GPU, %d streamed via host pinned (%.2f MiB/layer, %.2f GiB host pinned)\n",
+           resident, streamed, m.layer_bytes / 1048576.0,
+           (double)streamed * m.layer_bytes / 1073741824.0);
 }
 
 // Timestep sinusoidal embedding on host (matches diffusers Timesteps flip_sin_to_cos).
@@ -183,6 +347,7 @@ __global__ void compute_out_mod_kernel(const bf16* sst2, const bf16* temb, bf16*
 // Conditioning + cross K/V precompute. Prompt tensor lives in `m.prompt`.
 inline void dit_init_conditioning(DitModelWeights& m, const std::string& model_dir,
                                   cudaStream_t stream) {
+    AllocCatScope tmpcat(CAT_MISC_TEMPS);
     SafeTensors st;
     st.open(model_dir + "/transformer.safetensors");
     // 1) Time embedding
@@ -215,6 +380,11 @@ inline void dit_init_conditioning(DitModelWeights& m, const std::string& model_d
     for (int i = 0; i < DIT_LAYERS; ++i) {
         DitLayerWeights& L = m.layers[i];
         std::string p = "blocks." + std::to_string(i) + ".";
+        if (i >= m.resident_layers) {
+            CUDA_CHECK(cudaMemcpyAsync(m.stream_slot[0], m.layer_host[i], m.layer_bytes,
+                                       cudaMemcpyHostToDevice, stream));
+            bind_layer_weight_ptrs(L, (uint8_t*)m.stream_slot[0]);
+        }
         // cross K: linear + RMSNorm (BF16 weight) -> cross_k
         cutlass_gemm_bias(stream, proj, 512, DIT_DIM, L.ck.W, L.ck.b, ck_tmp, DIT_DIM);
         rmsnorm_plain_kernel<DIT_DIM, 256, false><<<512, 256, 0, stream>>>(ck_tmp, 512, L.cnorm_k, 1e-6f, L.cross_k);
@@ -231,7 +401,9 @@ inline void dit_init_conditioning(DitModelWeights& m, const std::string& model_d
     }
     // 4) Output modulation: scale_shift_table [1,2,3072] + temb
     {
-        bf16* sst2 = gpu_alloc<bf16>(2 * DIT_DIM);
+        AllocCatScope cond(CAT_DIT_CONDITIONING);
+        bf16* sst2 = nullptr;
+        { AllocCatScope tc(CAT_MISC_TEMPS); sst2 = gpu_alloc<bf16>(2 * DIT_DIM); }
         CUDA_CHECK(cudaMemcpyAsync(sst2, st.ptr("scale_shift_table"), 2 * DIT_DIM * 2, cudaMemcpyHostToDevice, stream));
         m.out_mod = gpu_alloc<bf16>(2 * DIT_DIM);
         compute_out_mod_kernel<<<(2 * DIT_DIM + 255) / 256, 256, 0, stream>>>(sst2, temb, m.out_mod, DIT_DIM);
@@ -245,6 +417,7 @@ inline void dit_init_conditioning(DitModelWeights& m, const std::string& model_d
 
 // RoPE table dump loader: spatial_cos_pair, spatial_sin_pair, temporal_cos, temporal_sin.
 inline void load_dit_rope(DitModelWeights& m, const std::string& path) {
+    AllocCatScope cond(CAT_DIT_CONDITIONING);
     std::vector<uint8_t> bytes = read_file_bytes(path);
     size_t need = (size_t)(1200 * 64 * 2 + 22 * 22 * 2) * 4;
     if (bytes.size() < need) throw std::runtime_error("rope_dit.bin too small");
@@ -276,6 +449,7 @@ struct LqRunner {
     bf16* tokens_out = nullptr; // [7200][3072]
 
     void init() {
+        AllocCatScope cat(CAT_LQ_WORKSPACE);
         lr_buf = gpu_alloc<bf16>((size_t)21 * LAT_SPAN * 768);
         lr_prev2 = gpu_alloc<bf16>((size_t)2 * LAT_SPAN * 768);
         c1_buf = gpu_alloc<bf16>((size_t)11 * LAT_SPAN * 2048);
@@ -389,6 +563,7 @@ struct DitWorkspace {
     float* result;      // [6][48][4800]
 
     void init() {
+        AllocCatScope cat(CAT_DIT_WORKSPACE);
         size_t m = (size_t)6 * TOK_SPAN;
         hidden = gpu_alloc<bf16>(m * DIT_DIM);
         tmp1 = gpu_alloc<bf16>(m * DIT_DIM);
@@ -434,6 +609,43 @@ struct DitSession {
     void reset() { latent_start = 0; }
 };
 
+// Layer-weight streaming pipeline (low-memory mode). Two GPU slots are filled asynchronously
+// from host-pinned per-layer BF16 buffers while the compute stream runs resident/previous layers.
+inline void dit_stream_begin_step(DitModelWeights& m, cudaStream_t stream) {
+    if (m.streamed_layers <= 0) return;
+    CUDA_CHECK(cudaEventRecord(m.ev_step_start, stream));
+    CUDA_CHECK(cudaStreamWaitEvent(m.copy_stream, m.ev_step_start, 0));
+    int n0 = m.streamed_layers < 2 ? m.streamed_layers : 2;
+    for (int k = 0; k < n0; ++k) {
+        int li = m.resident_layers + k;
+        CUDA_CHECK(cudaMemcpyAsync(m.stream_slot[k], m.layer_host[li], m.layer_bytes,
+                                    cudaMemcpyHostToDevice, m.copy_stream));
+        CUDA_CHECK(cudaEventRecord(m.ev_ready[k], m.copy_stream));
+    }
+}
+
+inline void dit_stream_begin_layer(DitModelWeights& m, int li, cudaStream_t stream) {
+    if (m.streamed_layers <= 0 || li < m.resident_layers) return;
+    int k = li - m.resident_layers;
+    int slot = k & 1;
+    CUDA_CHECK(cudaStreamWaitEvent(stream, m.ev_ready[slot], 0));
+    bind_layer_weight_ptrs(m.layers[li], (uint8_t*)m.stream_slot[slot]);
+}
+
+inline void dit_stream_end_layer(DitModelWeights& m, int li, cudaStream_t stream) {
+    if (m.streamed_layers <= 0 || li < m.resident_layers) return;
+    int k = li - m.resident_layers;
+    int slot = k & 1;
+    int nk = k + 2;
+    if (nk >= m.streamed_layers) return;
+    CUDA_CHECK(cudaEventRecord(m.ev_slot_free[slot], stream));
+    CUDA_CHECK(cudaStreamWaitEvent(m.copy_stream, m.ev_slot_free[slot], 0));
+    int nli = m.resident_layers + nk;
+    CUDA_CHECK(cudaMemcpyAsync(m.stream_slot[slot], m.layer_host[nli], m.layer_bytes,
+                                cudaMemcpyHostToDevice, m.copy_stream));
+    CUDA_CHECK(cudaEventRecord(m.ev_ready[slot], m.copy_stream));
+}
+
 // One full DiT step: LQ tokens already computed; noise [T][48][60][80] FP32;
 // recycle [T][48][60][80] BF16. Writes result FP32 [T][48][60][80], recycle_out [2][48][60][80] BF16.
 inline void dit_step(DitModelWeights& m, DitWorkspace& w, LqRunner& lq, DitSession& sess,
@@ -456,8 +668,10 @@ inline void dit_step(DitModelWeights& m, DitWorkspace& w, LqRunner& lq, DitSessi
         dump_gpu("hidden_in_" + tag + ".bin", w.hidden, (size_t)M * DIT_DIM * 2);
     }
 
+    dit_stream_begin_step(m, stream);
     for (int li = 0; li < DIT_LAYERS; ++li) {
         DitLayerWeights& L = m.layers[li];
+        dit_stream_begin_layer(m, li, stream);
         const float* mod = L.mod;
         // 1) norm1 + modulation
         layernorm_dit_kernel<<<M, 256, 0, stream>>>(w.hidden, M, nullptr, nullptr,
@@ -562,6 +776,7 @@ inline void dit_step(DitModelWeights& m, DitWorkspace& w, LqRunner& lq, DitSessi
             snprintf(buf, sizeof(buf), "hidden_l%02d_%d.bin", li, start);
             dump_gpu(buf, w.hidden, (size_t)M * DIT_DIM * 2);
         }
+        dit_stream_end_layer(m, li, stream);
     }
 
     // Output norm + projection + noise subtraction
