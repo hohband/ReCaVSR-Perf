@@ -1,0 +1,32 @@
+=== date
+2026/12/17 ÖÜËÄ 
+20:15
+=== hostname/os
+WIN9600XT
+
+Microsoft Windows [°æ±¾ 10.0.19045.6456]
+=== GPU
+AdapterRAM  DriverVersion    Name                   PNPDeviceID                                                       
+4293918720  32.0.32029.2010  AMD Radeon RX 9060 XT  PCI\VEN_1002&DEV_7590&SUBSYS_B4951DA2&REV_C0\6&C4A417&0&00000010  
+
+=== CPU/RAM
+Name                                       NumberOfCores  NumberOfLogicalProcessors  
+Intel(R) Xeon(R) CPU E5-2630 v4 @ 2.20GHz  10             20                         
+
+TotalPhysicalMemory  
+68550000640          
+
+=== C free
+=== vulkan-1.dll
+
+
+FileVersion     : 1.4.357.0
+ProductVersion  : 1.4.357.0
+FileDescription : Vulkan Loader
+
+
+
+=== probe commands
+scp benchmarks/vulkan_spike/vk_probe.exe win-6800xt:C:/recavsr_vk_spike/
+C:\recavsr_vk_spike\vk_probe.exe > C:\recavsr_vk_spike\probe_raw.json
+scp win-6800xt:C:/recavsr_vk_spike/probe_raw.json benchmarks/vulkan_spike/evidence/probe_raw.json

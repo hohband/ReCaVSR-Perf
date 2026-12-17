@@ -1,0 +1,14 @@
+{
+  "device": "AMD Radeon RX 9060 XT",
+  "verify_96x128x64_max_abs_err": 0,
+  "shapes": [
+    {"name": "square_3840x4096x4096", "M": 3840, "N": 4096, "K": 4096, "ok": true, "gpu_ms": 3.8038, "wall_ms": 4.1192, "effective_tflops": 33.874},
+    {"name": "dit_prefix_ffn_down", "M": 7200, "N": 3072, "K": 14336, "ok": true, "gpu_ms": 26.0311, "wall_ms": 26.4067, "effective_tflops": 24.362},
+    {"name": "dit_prefix_ffn_up", "M": 7200, "N": 14336, "K": 3072, "ok": true, "gpu_ms": 14.6920, "wall_ms": 15.0265, "effective_tflops": 43.165},
+    {"name": "dit_body_ffn_up", "M": 2400, "N": 14336, "K": 3072, "ok": true, "gpu_ms": 5.5775, "wall_ms": 5.9166, "effective_tflops": 37.901},
+    {"name": "dit_prefix_attn_qkv_plus_out", "M": 7200, "N": 3072, "K": 3072, "ok": true, "gpu_ms": 3.3059, "wall_ms": 3.6159, "effective_tflops": 41.107},
+    {"name": "decoder_style_4800x2048x512", "M": 4800, "N": 2048, "K": 512, "ok": true, "gpu_ms": 0.2729, "wall_ms": 0.4798, "effective_tflops": 36.889},
+    {"name": "decoder_refine_19200x512x512", "M": 19200, "N": 512, "K": 512, "ok": true, "gpu_ms": 0.2678, "wall_ms": 0.4841, "effective_tflops": 37.583},
+    {"name": "decoder_spatial_19200x2048x512", "M": 19200, "N": 2048, "K": 512, "ok": true, "gpu_ms": 1.0666, "wall_ms": 1.3672, "effective_tflops": 37.753}
+  ]
+}

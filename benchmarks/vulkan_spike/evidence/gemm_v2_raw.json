@@ -1,0 +1,13 @@
+{
+  "device": "AMD Radeon RX 9060 XT",
+  "shader": "gemm_f16",
+  "verify_64x64x64_max_abs_err": 31774.8,
+  "shapes": [
+    {"name": "square_4096", "M": 4096, "N": 4096, "K": 4096, "reps": 5, "ok": true, "gpu_ms": 17.8640, "wall_ms": 18.2401, "flops": 1.37439e+11, "effective_tflops": 7.694},
+    {"name": "dit_prefix_ffn_up", "M": 7200, "N": 14336, "K": 3072, "reps": 5, "ok": true, "gpu_ms": 77.7592, "wall_ms": 78.1537, "flops": 6.34179e+11, "effective_tflops": 8.156},
+    {"name": "dit_body_ffn_up", "M": 2400, "N": 14336, "K": 3072, "reps": 5, "ok": true, "gpu_ms": 26.6498, "wall_ms": 27.0182, "flops": 2.11393e+11, "effective_tflops": 7.932},
+    {"name": "dit_prefix_attn_qkv_fused", "M": 7200, "N": 9216, "K": 3072, "reps": 5, "ok": true, "gpu_ms": 50.6895, "wall_ms": 51.0612, "flops": 4.07686e+11, "effective_tflops": 8.043},
+    {"name": "dit_body_attn_out", "M": 2400, "N": 3072, "K": 3072, "reps": 5, "ok": true, "gpu_ms": 5.7291, "wall_ms": 6.0097, "flops": 4.52985e+10, "effective_tflops": 7.907},
+    {"name": "decoder_style_4800x2048x512", "M": 4800, "N": 2048, "K": 512, "reps": 5, "ok": true, "gpu_ms": 1.0552, "wall_ms": 1.3500, "flops": 1.00663e+10, "effective_tflops": 9.539}
+  ]
+}

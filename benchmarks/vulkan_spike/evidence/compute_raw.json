@@ -1,0 +1,22 @@
+{
+  "device": "AMD Radeon RX 9060 XT",
+  "api_version": "1.4.359",
+  "extensions_enabled": {"VK_KHR_cooperative_matrix": true, "VK_KHR_shader_bfloat16": true},
+  "features_enabled": {"cooperativeMatrix": true, "shaderBFloat16Type": true, "shaderBFloat16CooperativeMatrix": true, "shaderFloat16": true, "shaderInt8": true, "storageBuffer16BitAccess": true, "storageBuffer8BitAccess": true},
+  "correctness_tests": [
+    {"type": "f16", "pipeline_ok": true, "error": "", "verify_ok": true, "max_abs_err": 0, "sample_got_0_0": 4},
+    {"type": "bf16", "pipeline_ok": true, "error": "", "verify_ok": true, "max_abs_err": 0, "sample_got_0_0": 4},
+    {"type": "i8", "pipeline_ok": true, "error": "", "verify_ok": true, "max_abs_err": 0, "sample_got_0_0": 4}
+  ],
+  "throughput_benchmarks": [
+    {"type": "f16", "wgsize": 256, "wg_count": 64, "iters": 100000, "ok": true, "error": "", "gpu_ms": 8.1990, "wall_ms": 8.7138, "tflops": 102.312},
+    {"type": "f16", "wgsize": 256, "wg_count": 256, "iters": 100000, "ok": true, "error": "", "gpu_ms": 32.7759, "wall_ms": 33.6826, "tflops": 102.375},
+    {"type": "f16", "wgsize": 256, "wg_count": 1024, "iters": 100000, "ok": true, "error": "", "gpu_ms": 130.6244, "wall_ms": 131.4004, "tflops": 102.751},
+    {"type": "bf16", "wgsize": 256, "wg_count": 64, "iters": 100000, "ok": true, "error": "", "gpu_ms": 9.5966, "wall_ms": 10.1055, "tflops": 87.412},
+    {"type": "bf16", "wgsize": 256, "wg_count": 256, "iters": 100000, "ok": true, "error": "", "gpu_ms": 32.4105, "wall_ms": 33.3181, "tflops": 103.530},
+    {"type": "bf16", "wgsize": 256, "wg_count": 1024, "iters": 100000, "ok": true, "error": "", "gpu_ms": 128.9963, "wall_ms": 129.8138, "tflops": 104.048},
+    {"type": "i8", "wgsize": 256, "wg_count": 64, "iters": 100000, "ok": true, "error": "", "gpu_ms": 4.9653, "wall_ms": 5.4493, "tflops": 168.945},
+    {"type": "i8", "wgsize": 256, "wg_count": 256, "iters": 100000, "ok": true, "error": "", "gpu_ms": 16.7850, "wall_ms": 17.4962, "tflops": 199.907},
+    {"type": "i8", "wgsize": 256, "wg_count": 1024, "iters": 100000, "ok": true, "error": "", "gpu_ms": 66.7210, "wall_ms": 67.5242, "tflops": 201.163}
+  ]
+}
