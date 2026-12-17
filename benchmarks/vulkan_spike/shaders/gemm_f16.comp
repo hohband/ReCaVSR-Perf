@@ -1,0 +1,72 @@
+#version 450
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+
+// C[M,N] = A[M,K] * B[N,K]^T, f16 inputs, f32 accumulator.
+// 64x64 tile per 1024-thread workgroup (16 wave64 subgroups, 1 16x16 tile each).
+// K-tile 64, single-buffered shared tiles, 8x8 workgroup swizzle for L2 reuse.
+layout(local_size_x = 1024) in;
+layout(set = 0, binding = 0) readonly buffer Ab { float16_t a[]; };
+layout(set = 0, binding = 1) readonly buffer Bb { float16_t b[]; };
+layout(set = 0, binding = 2) buffer Cb { float c[]; };
+layout(push_constant) uniform PC { uint M; uint N; uint K; } pc;
+
+shared float16_t sA[64 * 64];
+shared float16_t sB[64 * 64];
+
+void main() {
+  const uint G = 8u;
+  uint id = gl_WorkGroupID.x;
+  uint gridM = (pc.M + 63u) >> 6u;
+  uint gridN = (pc.N + 63u) >> 6u;
+  uint nGroups = (gridN + G - 1u) / G;
+  uint groupIdx = id / (G * G);
+  uint within = id % (G * G);
+  uint mg = groupIdx / nGroups;
+  uint ng = groupIdx % nGroups;
+  uint mTile = mg * G + (within / G);
+  uint nTile = ng * G + (within % G);
+  if (mTile >= gridM || nTile >= gridN) return;
+  uint m0 = mTile * 64u;
+  uint n0 = nTile * 64u;
+  uint Npad = (pc.N + 63u) & ~63u;
+  uint tid = gl_LocalInvocationIndex;
+  uint sg = gl_LocalInvocationIndex >> 6u;
+  uint tm = sg >> 2u;
+  uint tn = sg & 3u;
+
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc;
+  acc = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+
+  for (uint k0 = 0u; k0 < pc.K; k0 += 64u) {
+    for (uint idx = tid; idx < 4096u; idx += 1024u) {
+      uint r = idx >> 6u;
+      uint c = idx & 63u;
+      uint gm = m0 + r;
+      uint gk = k0 + c;
+      float16_t v = float16_t(0.0);
+      if (gm < pc.M && gk < pc.K) v = a[gm * pc.K + gk];
+      sA[idx] = v;
+    }
+    for (uint idx = tid; idx < 4096u; idx += 1024u) {
+      uint nr = idx >> 6u;
+      uint c = idx & 63u;
+      uint gn = n0 + nr;
+      uint gk = k0 + c;
+      float16_t v = float16_t(0.0);
+      if (gn < pc.N && gk < pc.K) v = b[gn * pc.K + gk];
+      sB[c * 64u + nr] = v;
+    }
+    barrier();
+    for (uint kk = 0u; kk < 64u; kk += 16u) {
+      coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> Af;
+      coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> Bf;
+      coopMatLoad(Af, sA, (tm * 16u) * 64u + kk, 64u, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(Bf, sB, kk * 64u + tn * 16u, 64u, gl_CooperativeMatrixLayoutRowMajor);
+      acc = coopMatMulAdd(Af, Bf, acc);
+    }
+    barrier();
+  }
+  coopMatStore(acc, c, (m0 + tm * 16u) * Npad + (n0 + tn * 16u), Npad, gl_CooperativeMatrixLayoutRowMajor);
+}

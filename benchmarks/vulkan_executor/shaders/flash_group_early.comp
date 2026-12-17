@@ -1,0 +1,16 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer FeatW { uint featW[]; };
+layout(set = 0, binding = 1) writeonly buffer OutW { uint outW[]; };
+layout(push_constant) uniform PC { uint nWords; uint repeatFirst; } pc; // 4800*96
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  if (idx >= pc.nWords) return;
+  uint token = idx / 96u;
+  uint w = idx % 96u;
+  uint frame = w / 24u;
+  uint cw = w % 24u;
+  if (pc.repeatFirst != 0u) frame = 0u;
+  uint src = ((frame * 4800u + token) * 64u + cw);
+  outW[idx] = featW[src];
+}

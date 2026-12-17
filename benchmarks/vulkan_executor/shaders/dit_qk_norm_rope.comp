@@ -1,0 +1,90 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer QinW { uint qinW[]; };
+layout(set = 0, binding = 1) readonly buffer KinW { uint kinW[]; };
+layout(set = 0, binding = 2) writeonly buffer QoutW { uint qoutW[]; };
+layout(set = 0, binding = 3) writeonly buffer KoutW { uint koutW[]; };
+layout(set = 0, binding = 4) readonly buffer NqW { uint nqW[]; };
+layout(set = 0, binding = 5) readonly buffer NkW { uint nkW[]; };
+layout(set = 0, binding = 6) readonly buffer SpatialCos { float scos[]; };
+layout(set = 0, binding = 7) readonly buffer SpatialSin { float ssin[]; };
+layout(set = 0, binding = 8) readonly buffer TempCos { float tcos[]; };
+layout(set = 0, binding = 9) readonly buffer TempSin { float tsin[]; };
+layout(push_constant) uniform PC { uint nTokens; uint qpos[6]; float eps; } pc;
+shared float sRed[256];
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+void main() {
+  uint tok = gl_WorkGroupID.x;
+  if (tok >= pc.nTokens) return;
+  uint tid = gl_LocalInvocationIndex;
+  const uint PAIRS = 1536u; // 3072/2
+  uint base = tok * PAIRS;
+  uint frame = tok / 1200u;
+  uint sp = tok % 1200u;
+  uint qp = pc.qpos[frame];
+  float sc = 0.0;
+  for (uint p = tid; p < PAIRS; p += 256u) {
+    uint w = qinW[base + p];
+    float x0 = bf2f(w & 0xffffu), x1 = bf2f(w >> 16u);
+    sc += x0 * x0 + x1 * x1;
+  }
+  sRed[tid] = sc;
+  for (uint st = 128u; st > 0u; st >>= 1u) {
+    barrier();
+    if (tid < st) sRed[tid] += sRed[tid + st];
+  }
+  barrier();
+  float inv = inversesqrt(sRed[0] / 3072.0 + pc.eps);
+  for (uint p = tid; p < PAIRS; p += 256u) {
+    uint w = qinW[base + p];
+    uint wt = nqW[p];
+    float x0 = bf2f(w & 0xffffu), x1 = bf2f(w >> 16u);
+    uint n0 = f2bf(x0 * inv * bf2f(wt & 0xffffu));
+    uint n1 = f2bf(x1 * inv * bf2f(wt >> 16u));
+    uint j = p & 63u;
+    float c = scos[sp * 128u + j * 2u];
+    float s = ssin[sp * 128u + j * 2u];
+    float ve = bf2f(n0), vo = bf2f(n1);
+    uint se = f2bf(ve * c - vo * s);
+    uint so = f2bf(ve * s + vo * c);
+    uint oe = se, oo = so;
+    if (j < 22u) {
+      float tc = tcos[qp * 22u + j];
+      float ts = tsin[qp * 22u + j];
+      float ae = bf2f(se), ao = bf2f(so);
+      oe = f2bf(ae * tc - ao * ts);
+      oo = f2bf(ae * ts + ao * tc);
+    }
+    qoutW[base + p] = (oe & 0xffffu) | (oo << 16u);
+  }
+  // K: norm + spatial RoPE only
+  barrier();
+  float sk = 0.0;
+  for (uint p = tid; p < PAIRS; p += 256u) {
+    uint w = kinW[base + p];
+    float x0 = bf2f(w & 0xffffu), x1 = bf2f(w >> 16u);
+    sk += x0 * x0 + x1 * x1;
+  }
+  sRed[tid] = sk;
+  for (uint st = 128u; st > 0u; st >>= 1u) {
+    barrier();
+    if (tid < st) sRed[tid] += sRed[tid + st];
+  }
+  barrier();
+  float invk = inversesqrt(sRed[0] / 3072.0 + pc.eps);
+  for (uint p = tid; p < PAIRS; p += 256u) {
+    uint w = kinW[base + p];
+    uint wt = nkW[p];
+    float x0 = bf2f(w & 0xffffu), x1 = bf2f(w >> 16u);
+    uint n0 = f2bf(x0 * invk * bf2f(wt & 0xffffu));
+    uint n1 = f2bf(x1 * invk * bf2f(wt >> 16u));
+    uint j = p & 63u;
+    float c = scos[sp * 128u + j * 2u];
+    float s = ssin[sp * 128u + j * 2u];
+    float ve = bf2f(n0), vo = bf2f(n1);
+    uint se = f2bf(ve * c - vo * s);
+    uint so = f2bf(ve * s + vo * c);
+    koutW[base + p] = (se & 0xffffu) | (so << 16u);
+  }
+}

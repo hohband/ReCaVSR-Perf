@@ -1,0 +1,6 @@
+_work/
+*.exe
+*.obj
+*.exp
+*.lib
+*.pdb

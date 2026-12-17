@@ -1,0 +1,41 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float32 : require
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer NoiseF32 { float noise[]; };
+layout(set = 0, binding = 1) readonly buffer RecycleW { uint recW[]; };
+layout(set = 0, binding = 2) writeonly buffer OutW { uint outW[]; };
+layout(push_constant) uniform PC { uint nWords; uint mode; uint srcT; } pc; // mode 0 noise, 1 recycle, 2 zero
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+uint get_bits(uint elem) {
+  uint w = recW[elem >> 1u];
+  return (elem & 1u) != 0u ? (w >> 16u) : (w & 0xffffu);
+}
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  if (idx >= pc.nWords) return;
+  uint token = idx / 96u;      // K=192 -> 96 words
+  uint widx = idx % 96u;
+  uint t = token / 1200u;
+  uint rem = token % 1200u;
+  uint y = rem / 40u;
+  uint x = rem % 40u;
+  uint b0 = 0u, b1 = 0u;
+  for (uint j = 0u; j < 2u; ++j) {
+    uint k = widx * 2u + j;
+    uint ci = k >> 2u;
+    uint dy = (k >> 1u) & 1u;
+    uint dx = k & 1u;
+    uint gy = y * 2u + dy;
+    uint gx = x * 2u + dx;
+    uint bits = 0u;
+    if (pc.mode == 1u) {
+      uint elem = ((t * 60u + gy) * 80u + gx) * 48u + ci;
+      bits = get_bits(elem);
+    } else if (pc.mode == 0u) {
+      uint elem = ((t * 60u + gy) * 80u + gx) * 48u + ci;
+      bits = f2bf(noise[elem]);
+    }
+    if (j == 0u) b0 = bits; else b1 = bits;
+  }
+  outW[idx] = (b0 & 0xffffu) | (b1 << 16u);
+}

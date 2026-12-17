@@ -1,0 +1,24 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer ResF { float resF[]; };
+layout(set = 0, binding = 1) readonly buffer MeanW { uint meanW[]; };
+layout(set = 0, binding = 2) readonly buffer StdW { uint stdW[]; };
+layout(set = 0, binding = 3) writeonly buffer OutW { uint outW[]; };
+layout(push_constant) uniform PC { uint totalWords; } pc; // 4800*24 = 115200
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  if (idx >= pc.totalWords) return;
+  uint tok = idx / 24u;
+  uint cw = idx % 24u;
+  uint c0 = cw * 2u;
+  uint mw = meanW[cw], sw = stdW[cw];
+  float r0 = resF[tok * 48u + c0], r1 = resF[tok * 48u + c0 + 1u];
+  uint b0 = f2bf(r0), b1 = f2bf(r1);
+  uint p0 = f2bf(bf2f(b0) * bf2f(sw & 0xffffu));
+  uint p1 = f2bf(bf2f(b1) * bf2f(sw >> 16u));
+  uint o0 = f2bf(bf2f(p0) + bf2f(mw & 0xffffu));
+  uint o1 = f2bf(bf2f(p1) + bf2f(mw >> 16u));
+  outW[idx] = (o0 & 0xffffu) | (o1 << 16u);
+}

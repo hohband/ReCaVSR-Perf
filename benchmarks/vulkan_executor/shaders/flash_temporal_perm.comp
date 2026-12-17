@@ -1,0 +1,14 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer TmpW { uint tmpW[]; };
+layout(set = 0, binding = 1) writeonly buffer OutW { uint outW[]; };
+layout(push_constant) uniform PC { uint nWords; } pc; // 19200*256
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  if (idx >= pc.nWords) return;
+  uint tokOut = idx / 256u;
+  uint word = idx % 256u;
+  uint t = tokOut / 4800u;
+  uint s = tokOut % 4800u;
+  outW[idx] = tmpW[s * 1024u + t * 256u + word];
+}

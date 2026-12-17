@@ -1,0 +1,31 @@
+#version 450
+#extension GL_EXT_shader_8bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer FeatW { uint featW[]; };
+layout(set = 0, binding = 1) writeonly buffer OutU8 { uint8_t outU8[]; };
+layout(push_constant) uniform PC { uint nPixels; uint emitStart; uint outFrameStart; } pc;
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  if (idx >= pc.nPixels) return;
+  uint rem = idx % (960u * 1280u);
+  uint localT = idx / (960u * 1280u);
+  uint tf = pc.emitStart + localT;
+  uint oy = rem / 1280u;
+  uint ox = rem % 1280u;
+  uint ly = oy >> 4u, lx = ox >> 4u;
+  uint sy = oy & 15u, sx = ox & 15u;
+  uint token = tf * 4800u + ly * 80u + lx;
+  uint globalFrame = pc.outFrameStart + localT;
+  uint outBase = globalFrame * (960u * 1280u * 3u) + rem * 3u;
+  for (uint c = 0u; c < 3u; ++c) {
+    uint fidx = c * 256u + sy * 16u + sx;
+    uint w = featW[token * 384u + (fidx >> 1u)];
+    uint bits = (fidx & 1u) != 0u ? (w >> 16u) : (w & 0xffffu);
+    float v = clamp(bf2f(bits), -1.0, 1.0);
+    float q = roundEven((v + 1.0) * 127.5);
+    int qi = clamp(int(q), 0, 255);
+    outU8[outBase + c] = uint8_t(qi);
+  }
+}

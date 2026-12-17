@@ -1,0 +1,42 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer InW { uint inW[]; };
+layout(set = 0, binding = 1) writeonly buffer OutW { uint outW[]; };
+layout(set = 0, binding = 2) readonly buffer ModF { float modF[]; };
+layout(push_constant) uniform PC { uint nTokens; uint dim; float eps; uint shiftOff; uint scaleOff; } pc;
+shared float sSum[256];
+shared float sSq[256];
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+void main() {
+  uint tok = gl_WorkGroupID.x;
+  if (tok >= pc.nTokens) return;
+  uint tid = gl_LocalInvocationIndex;
+  uint pairs = pc.dim >> 1u;
+  uint base = tok * pairs;
+  float sum = 0.0, sq = 0.0;
+  for (uint p = tid; p < pairs; p += 256u) {
+    uint w = inW[base + p];
+    float x0 = bf2f(w & 0xffffu), x1 = bf2f(w >> 16u);
+    sum += x0 + x1;
+    sq += x0 * x0 + x1 * x1;
+  }
+  sSum[tid] = sum; sSq[tid] = sq;
+  for (uint st = 128u; st > 0u; st >>= 1u) {
+    barrier();
+    if (tid < st) { sSum[tid] += sSum[tid + st]; sSq[tid] += sSq[tid + st]; }
+  }
+  barrier();
+  float mean = sSum[0] / float(pc.dim);
+  float var = sSq[0] / float(pc.dim) - mean * mean;
+  float inv = inversesqrt(max(var, 0.0) + pc.eps);
+  for (uint p = tid; p < pairs; p += 256u) {
+    uint w = inW[base + p];
+    float x0 = bf2f(w & 0xffffu), x1 = bf2f(w >> 16u);
+    uint c = p * 2u;
+    float l0 = (x0 - mean) * inv, l1 = (x1 - mean) * inv;
+    float y0 = l0 * (1.0 + modF[pc.scaleOff + c]) + modF[pc.shiftOff + c];
+    float y1 = l1 * (1.0 + modF[pc.scaleOff + c + 1u]) + modF[pc.shiftOff + c + 1u];
+    outW[base + p] = (f2bf(y0) & 0xffffu) | (f2bf(y1) << 16u);
+  }
+}

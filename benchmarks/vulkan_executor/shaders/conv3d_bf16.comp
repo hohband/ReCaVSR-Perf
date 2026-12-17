@@ -1,0 +1,177 @@
+#version 450
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float32 : require
+
+// Implicit-GEMM causal Conv3d (kernel 4x3x3), BF16 input/weight, FP32 accum, BF16 output.
+// WG 256 threads (4 wave64 subgroups): 6 output segments (each 16 consecutive x pixels) x 128 channels.
+// Each subgroup computes 3 segments x 64 channels = 12 16x16 tiles, direct-global coopMatLoad.
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer Ab { bfloat16_t a[]; };
+layout(set = 0, binding = 1) readonly buffer Bb { bfloat16_t b[]; };
+layout(set = 0, binding = 2) writeonly buffer Cb { uint c32[]; };
+layout(set = 0, binding = 3) readonly buffer BiasB { bfloat16_t bias[]; };
+layout(push_constant) uniform PC {
+  uint nSegs;
+  uint taps;      // 36
+  uint Cin;
+  uint Np;        // padded Chan (multiple 128), ldb = ldc = Np
+  uint HpadIn;
+  uint WpadIn;
+  uint Hout;
+  uint Wbuf;      // output buffer width (multiple of 16)
+  uint nSegX;
+  uint strideS;   // spatial stride (1 or 2)
+  uint strideT;   // temporal stride (2)
+  uint hasBias;
+} pc;
+
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+uint pack2(float a, float b) { return (f2bf(a) & 0xffffu) | (f2bf(b) << 16u); }
+void storeTile(coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C,
+               uint lane, uint rowPixel0, uint col0, uint ldc) {
+  const uint q = lane & 3u;
+  const uint mrow = ((lane >> 4u) & 1u) * 8u + (lane >> 5u) * 4u + q;
+  const uint co = lane & 12u;
+  float q0 = subgroupShuffleXor((q & 1u) == 0u ? C[1] : C[0], 1u);
+  float q1 = subgroupShuffleXor((q & 1u) == 0u ? C[3] : C[2], 1u);
+  vec2 pairA = (q & 1u) == 0u ? vec2(C[0], q0) : vec2(q0, C[1]);
+  vec2 pairB = (q & 1u) == 0u ? vec2(C[2], q1) : vec2(q1, C[3]);
+  vec2 other = subgroupShuffleXor((q & 2u) == 0u ? pairB : pairA, 2u);
+  vec2 lo = (q & 2u) == 0u ? pairA : other;
+  vec2 hi = (q & 2u) == 0u ? other : pairB;
+  uint elem = (rowPixel0 + mrow) * ldc + col0 + co;
+  uint w = elem >> 1u;
+  c32[w] = pack2(lo.x, lo.y);
+  c32[w + 1u] = pack2(hi.x, hi.y);
+}
+
+void main() {
+  const uint G = 8u;
+  uint gridSeg = (pc.nSegs + 5u) / 6u;
+  uint gridN = pc.Np / 128u;
+  uint nGroups = (gridN + G - 1u) / G;
+  uint id = gl_WorkGroupID.x;
+  uint groupIdx = id / (G * G);
+  uint within = id % (G * G);
+  uint mg = groupIdx / nGroups;
+  uint ng = groupIdx % nGroups;
+  uint segTile = mg * G + (within / G);
+  uint nTile = ng * G + (within % G);
+  if (segTile >= gridSeg || nTile >= gridN) return;
+
+  uint wgSegBase = segTile * 6u;
+  uint nBase = nTile * 128u;
+  uint lane = gl_SubgroupInvocationID;
+  uint sg = gl_LocalInvocationIndex >> 6u;
+  uint nGroup = sg & 1u;       // 0/1 -> 64 channels each
+  uint rowGroup = sg >> 1u;    // 0/1 -> 3 segments each (48 pixels)
+  uint segBase = wgSegBase + rowGroup * 3u;
+  uint colBase = nBase + nGroup * 64u;
+
+  uint outPixel[3];
+  bool valid[3];
+  for (uint s = 0u; s < 3u; ++s) {
+    uint segIdx = segBase + s;
+    valid[s] = segIdx < pc.nSegs;
+    uint si = valid[s] ? segIdx : 0u;
+    uint t = si / (pc.Hout * pc.nSegX);
+    uint rem = si % (pc.Hout * pc.nSegX);
+    uint y = rem / pc.nSegX;
+    uint xs = rem % pc.nSegX;
+    outPixel[s] = (t * pc.Hout + y) * pc.Wbuf + xs * 16u;
+  }
+
+  float b0 = 0.0, b1 = 0.0, b2 = 0.0, b3 = 0.0;
+  if (pc.hasBias != 0u) {
+    uint col = lane & 15u;
+    b0 = float(bias[colBase + col]);
+    b1 = float(bias[colBase + 16u + col]);
+    b2 = float(bias[colBase + 32u + col]);
+    b3 = float(bias[colBase + 48u + col]);
+  }
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c00, c10, c20;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c01, c11, c21;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c02, c12, c22;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c03, c13, c23;
+  c00 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b0);
+  c10 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b0);
+  c20 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b0);
+  c01 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b1);
+  c11 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b1);
+  c21 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b1);
+  c02 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b2);
+  c12 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b2);
+  c22 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b2);
+  c03 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
+  c13 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
+  c23 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
+
+  // padded pixel base for each segment for tap 0
+  uint basePix0[3];
+  for (uint s = 0u; s < 3u; ++s) {
+    uint segIdx = segBase + s;
+    uint si = segIdx < pc.nSegs ? segIdx : 0u;
+    uint t = si / (pc.Hout * pc.nSegX);
+    uint rem = si % (pc.Hout * pc.nSegX);
+    uint y = rem / pc.nSegX;
+    uint xs = rem % pc.nSegX;
+    basePix0[s] = (t * pc.strideT * pc.HpadIn + (y * pc.strideS)) * pc.WpadIn + xs * 16u * pc.strideS;
+  }
+  uint aStride = pc.strideS * pc.Cin;
+  uint bCol0 = colBase, bCol1 = colBase + 16u, bCol2 = colBase + 32u, bCol3 = colBase + 48u;
+  uint ldb = pc.Np;
+
+  for (uint tap = 0u; tap < pc.taps; ++tap) {
+    uint kt = tap / 9u;
+    uint ky = (tap / 3u) % 3u;
+    uint kx = tap % 3u;
+    uint tapPix = kt * (pc.HpadIn * pc.WpadIn) + ky * pc.WpadIn + kx;
+    uint kBase = tap * pc.Cin;
+    for (uint ci0 = 0u; ci0 < pc.Cin; ci0 += 16u) {
+      coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A0, A1, A2;
+      coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> B0, B1, B2, B3;
+      coopMatLoad(A0, a, (basePix0[0] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(A1, a, (basePix0[1] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(A2, a, (basePix0[2] + tapPix) * pc.Cin + ci0, aStride, gl_CooperativeMatrixLayoutRowMajor);
+      uint boff = (kBase + ci0) * ldb;
+      coopMatLoad(B0, b, boff + bCol0, ldb, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(B1, b, boff + bCol1, ldb, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(B2, b, boff + bCol2, ldb, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(B3, b, boff + bCol3, ldb, gl_CooperativeMatrixLayoutRowMajor);
+      c00 = coopMatMulAdd(A0, B0, c00);
+      c01 = coopMatMulAdd(A0, B1, c01);
+      c02 = coopMatMulAdd(A0, B2, c02);
+      c03 = coopMatMulAdd(A0, B3, c03);
+      c10 = coopMatMulAdd(A1, B0, c10);
+      c11 = coopMatMulAdd(A1, B1, c11);
+      c12 = coopMatMulAdd(A1, B2, c12);
+      c13 = coopMatMulAdd(A1, B3, c13);
+      c20 = coopMatMulAdd(A2, B0, c20);
+      c21 = coopMatMulAdd(A2, B1, c21);
+      c22 = coopMatMulAdd(A2, B2, c22);
+      c23 = coopMatMulAdd(A2, B3, c23);
+    }
+  }
+  if (valid[0]) {
+    storeTile(c00, lane, outPixel[0], colBase, pc.Np);
+    storeTile(c01, lane, outPixel[0], colBase + 16u, pc.Np);
+    storeTile(c02, lane, outPixel[0], colBase + 32u, pc.Np);
+    storeTile(c03, lane, outPixel[0], colBase + 48u, pc.Np);
+  }
+  if (valid[1]) {
+    storeTile(c10, lane, outPixel[1], colBase, pc.Np);
+    storeTile(c11, lane, outPixel[1], colBase + 16u, pc.Np);
+    storeTile(c12, lane, outPixel[1], colBase + 32u, pc.Np);
+    storeTile(c13, lane, outPixel[1], colBase + 48u, pc.Np);
+  }
+  if (valid[2]) {
+    storeTile(c20, lane, outPixel[2], colBase, pc.Np);
+    storeTile(c21, lane, outPixel[2], colBase + 16u, pc.Np);
+    storeTile(c22, lane, outPixel[2], colBase + 32u, pc.Np);
+    storeTile(c23, lane, outPixel[2], colBase + 48u, pc.Np);
+  }
+}

@@ -1,0 +1,19 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer GW { uint gW[]; };
+layout(set = 0, binding = 1) readonly buffer UW { uint uW[]; };
+layout(set = 0, binding = 2) writeonly buffer OW { uint oW[]; };
+layout(push_constant) uniform PC { uint nWords; } pc;
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+float silu(float x) { return x / (1.0 + exp(-x)); }
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  if (i >= pc.nWords) return;
+  uint g = gW[i], u = uW[i];
+  uint g0 = f2bf(silu(bf2f(g & 0xffffu)));
+  uint g1 = f2bf(silu(bf2f(g >> 16u)));
+  float y0 = bf2f(g0) * bf2f(u & 0xffffu);
+  float y1 = bf2f(g1) * bf2f(u >> 16u);
+  oW[i] = (f2bf(y0) & 0xffffu) | (f2bf(y1) << 16u);
+}

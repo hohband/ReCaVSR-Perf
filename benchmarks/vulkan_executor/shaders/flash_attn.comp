@@ -1,0 +1,165 @@
+#version 450
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float32 : require
+
+// FlashDecoder local GQA attention: 8 query heads, 2 KV heads, head_dim 64,
+// token grid 60x80 per frame, spatial window 24x24; visible planes pre-rotated.
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer QIn { bfloat16_t q[]; };
+layout(set = 0, binding = 1) readonly buffer KVis { bfloat16_t k[]; };
+layout(set = 0, binding = 2) readonly buffer VVis { bfloat16_t v[]; };
+layout(set = 0, binding = 3) writeonly buffer OutW { uint outW[]; };
+layout(push_constant) uniform PC { uint nBlocks; uint curTokens; uint nPlanes; } pc;
+
+shared bfloat16_t sP[4][256];
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+uint pack2(float a, float b) { return (f2bf(a) & 0xffffu) | (f2bf(b) << 16u); }
+coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> scaleAcc(
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C,
+    float c0, float c1, float c2, float c3) {
+  C[0] *= c0; C[1] *= c1; C[2] *= c2; C[3] *= c3;
+  return C;
+}
+void storeTile(coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C,
+               uint lane, uint row0, uint col0, uint ldc) {
+  const uint q = lane & 3u;
+  const uint mrow = ((lane >> 4u) & 1u) * 8u + (lane >> 5u) * 4u + q;
+  const uint co = lane & 12u;
+  float q0 = subgroupShuffleXor((q & 1u) == 0u ? C[1] : C[0], 1u);
+  float q1 = subgroupShuffleXor((q & 1u) == 0u ? C[3] : C[2], 1u);
+  vec2 pairA = (q & 1u) == 0u ? vec2(C[0], q0) : vec2(q0, C[1]);
+  vec2 pairB = (q & 1u) == 0u ? vec2(C[2], q1) : vec2(q1, C[3]);
+  vec2 other = subgroupShuffleXor((q & 2u) == 0u ? pairB : pairA, 2u);
+  vec2 lo = (q & 2u) == 0u ? pairA : other;
+  vec2 hi = (q & 2u) == 0u ? other : pairB;
+  uint elem = (row0 + mrow) * ldc + col0 + co;
+  uint w = elem >> 1u;
+  outW[w] = pack2(lo.x, lo.y);
+  outW[w + 1u] = pack2(hi.x, hi.y);
+}
+void main() {
+  uint blockGroups = (pc.nBlocks + 3u) / 4u;
+  uint wgId = gl_WorkGroupID.x;
+  uint head = wgId / blockGroups;
+  uint bg = wgId % blockGroups;
+  uint sg = gl_LocalInvocationIndex >> 6u;
+  uint lane = gl_SubgroupInvocationID;
+  uint qb = bg * 4u + sg;
+  if (qb >= pc.nBlocks) return;
+  uint kvh = head >> 2u;
+  uint frame = qb / 300u;
+  uint remb = qb % 300u;
+  uint qy = remb / 5u;
+  uint xb = remb % 5u;
+  uint x0 = xb * 16u;
+  uint tokenBase = frame * 4800u + qy * 80u + x0;
+  uint baseRow = ((lane >> 4u) & 1u) * 8u + (lane >> 5u) * 4u;
+  uint colN = lane & 15u;
+  uint qx0 = x0 + baseRow;
+  // 4 query x positions for components c=0..3
+  uint qx0c = qx0, qx1c = qx0 + 1u, qx2c = qx0 + 2u, qx3c = qx0 + 3u;
+  const uint LDA = 64u;
+  uint qbase = (head * pc.curTokens + tokenBase) * 64u;
+  coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> Q0, Q1, Q2, Q3;
+  coopMatLoad(Q0, q, qbase + 0u, LDA, gl_CooperativeMatrixLayoutRowMajor);
+  coopMatLoad(Q1, q, qbase + 16u, LDA, gl_CooperativeMatrixLayoutRowMajor);
+  coopMatLoad(Q2, q, qbase + 32u, LDA, gl_CooperativeMatrixLayoutRowMajor);
+  coopMatLoad(Q3, q, qbase + 48u, LDA, gl_CooperativeMatrixLayoutRowMajor);
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc0, acc1, acc2, acc3;
+  acc0 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+  acc1 = acc0; acc2 = acc0; acc3 = acc0;
+  float rmax0 = -1e30, rmax1 = -1e30, rmax2 = -1e30, rmax3 = -1e30;
+  float rsum0 = 0.0, rsum1 = 0.0, rsum2 = 0.0, rsum3 = 0.0;
+  const float SCALE = inversesqrt(64.0) * 1.4426950408889634;
+  uint yStart = (qy > 12u) ? (qy - 12u) : 0u;
+  uint yEnd = min(qy + 11u, 59u);
+  uint xUnionL = (x0 > 12u) ? (x0 - 12u) : 0u;
+  uint xUnionR = min(x0 + 27u, 79u);
+  for (uint plane = 0u; plane < pc.nPlanes; ++plane) {
+    for (uint ky = yStart; ky <= yEnd; ++ky) {
+      for (uint xti = 0u; xti < 5u; ++xti) {
+        uint xTile = xti * 16u;
+        bool include = (xTile + 16u > xUnionL) && (xTile <= xUnionR);
+        if (include) {
+          uint kx = xTile + colN;
+          uint kGlobalTok = kvh * (pc.nPlanes * 4800u) + plane * 4800u + ky * 80u + xTile;
+          uint kbase = kGlobalTok * 64u;
+          coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> S;
+          S = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+          coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> Kb;
+          coopMatLoad(Kb, k, kbase + 0u, LDA, gl_CooperativeMatrixLayoutColumnMajor); S = coopMatMulAdd(Q0, Kb, S);
+          coopMatLoad(Kb, k, kbase + 16u, LDA, gl_CooperativeMatrixLayoutColumnMajor); S = coopMatMulAdd(Q1, Kb, S);
+          coopMatLoad(Kb, k, kbase + 32u, LDA, gl_CooperativeMatrixLayoutColumnMajor); S = coopMatMulAdd(Q2, Kb, S);
+          coopMatLoad(Kb, k, kbase + 48u, LDA, gl_CooperativeMatrixLayoutColumnMajor); S = coopMatMulAdd(Q3, Kb, S);
+          int ikx = int(kx);
+          bool v0 = (ikx >= int(qx0c) - 12) && (ikx < int(qx0c) + 12);
+          bool v1 = (ikx >= int(qx1c) - 12) && (ikx < int(qx1c) + 12);
+          bool v2 = (ikx >= int(qx2c) - 12) && (ikx < int(qx2c) + 12);
+          bool v3 = (ikx >= int(qx3c) - 12) && (ikx < int(qx3c) + 12);
+          float s0 = v0 ? float(S[0]) * SCALE : -1e30;
+          float s1 = v1 ? float(S[1]) * SCALE : -1e30;
+          float s2 = v2 ? float(S[2]) * SCALE : -1e30;
+          float s3 = v3 ? float(S[3]) * SCALE : -1e30;
+          float mx0 = max(rmax0, s0), mx1 = max(rmax1, s1), mx2 = max(rmax2, s2), mx3 = max(rmax3, s3);
+          mx0 = max(mx0, subgroupShuffleXor(mx0, 1u)); mx0 = max(mx0, subgroupShuffleXor(mx0, 2u));
+          mx0 = max(mx0, subgroupShuffleXor(mx0, 4u)); mx0 = max(mx0, subgroupShuffleXor(mx0, 8u));
+          mx1 = max(mx1, subgroupShuffleXor(mx1, 1u)); mx1 = max(mx1, subgroupShuffleXor(mx1, 2u));
+          mx1 = max(mx1, subgroupShuffleXor(mx1, 4u)); mx1 = max(mx1, subgroupShuffleXor(mx1, 8u));
+          mx2 = max(mx2, subgroupShuffleXor(mx2, 1u)); mx2 = max(mx2, subgroupShuffleXor(mx2, 2u));
+          mx2 = max(mx2, subgroupShuffleXor(mx2, 4u)); mx2 = max(mx2, subgroupShuffleXor(mx2, 8u));
+          mx3 = max(mx3, subgroupShuffleXor(mx3, 1u)); mx3 = max(mx3, subgroupShuffleXor(mx3, 2u));
+          mx3 = max(mx3, subgroupShuffleXor(mx3, 4u)); mx3 = max(mx3, subgroupShuffleXor(mx3, 8u));
+          bool fin0 = mx0 > -1e29, fin1 = mx1 > -1e29, fin2 = mx2 > -1e29, fin3 = mx3 > -1e29;
+          float safe0 = fin0 ? mx0 : 0.0, safe1 = fin1 ? mx1 : 0.0, safe2 = fin2 ? mx2 : 0.0, safe3 = fin3 ? mx3 : 0.0;
+          float corr0 = (rmax0 > -1e29) ? exp2(rmax0 - safe0) : 0.0;
+          float corr1 = (rmax1 > -1e29) ? exp2(rmax1 - safe1) : 0.0;
+          float corr2 = (rmax2 > -1e29) ? exp2(rmax2 - safe2) : 0.0;
+          float corr3 = (rmax3 > -1e29) ? exp2(rmax3 - safe3) : 0.0;
+          float p0 = (s0 > -1e29 && fin0) ? exp2(s0 - safe0) : 0.0;
+          float p1 = (s1 > -1e29 && fin1) ? exp2(s1 - safe1) : 0.0;
+          float p2 = (s2 > -1e29 && fin2) ? exp2(s2 - safe2) : 0.0;
+          float p3 = (s3 > -1e29 && fin3) ? exp2(s3 - safe3) : 0.0;
+          float ps0 = p0, ps1 = p1, ps2 = p2, ps3 = p3;
+          ps0 += subgroupShuffleXor(ps0, 1u); ps0 += subgroupShuffleXor(ps0, 2u); ps0 += subgroupShuffleXor(ps0, 4u); ps0 += subgroupShuffleXor(ps0, 8u);
+          ps1 += subgroupShuffleXor(ps1, 1u); ps1 += subgroupShuffleXor(ps1, 2u); ps1 += subgroupShuffleXor(ps1, 4u); ps1 += subgroupShuffleXor(ps1, 8u);
+          ps2 += subgroupShuffleXor(ps2, 1u); ps2 += subgroupShuffleXor(ps2, 2u); ps2 += subgroupShuffleXor(ps2, 4u); ps2 += subgroupShuffleXor(ps2, 8u);
+          ps3 += subgroupShuffleXor(ps3, 1u); ps3 += subgroupShuffleXor(ps3, 2u); ps3 += subgroupShuffleXor(ps3, 4u); ps3 += subgroupShuffleXor(ps3, 8u);
+          rsum0 = rsum0 * corr0 + ps0; rsum1 = rsum1 * corr1 + ps1;
+          rsum2 = rsum2 * corr2 + ps2; rsum3 = rsum3 * corr3 + ps3;
+          if (fin0) rmax0 = mx0; if (fin1) rmax1 = mx1; if (fin2) rmax2 = mx2; if (fin3) rmax3 = mx3;
+          acc0 = scaleAcc(acc0, corr0, corr1, corr2, corr3);
+          acc1 = scaleAcc(acc1, corr0, corr1, corr2, corr3);
+          acc2 = scaleAcc(acc2, corr0, corr1, corr2, corr3);
+          acc3 = scaleAcc(acc3, corr0, corr1, corr2, corr3);
+          sP[sg][(baseRow + 0u) * 16u + colN] = bfloat16_t(p0);
+          sP[sg][(baseRow + 1u) * 16u + colN] = bfloat16_t(p1);
+          sP[sg][(baseRow + 2u) * 16u + colN] = bfloat16_t(p2);
+          sP[sg][(baseRow + 3u) * 16u + colN] = bfloat16_t(p3);
+          memoryBarrierShared(); subgroupBarrier();
+          coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> Pf;
+          coopMatLoad(Pf, sP[sg], 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+          coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> Vb;
+          coopMatLoad(Vb, v, kbase + 0u, LDA, gl_CooperativeMatrixLayoutRowMajor); acc0 = coopMatMulAdd(Pf, Vb, acc0);
+          coopMatLoad(Vb, v, kbase + 16u, LDA, gl_CooperativeMatrixLayoutRowMajor); acc1 = coopMatMulAdd(Pf, Vb, acc1);
+          coopMatLoad(Vb, v, kbase + 32u, LDA, gl_CooperativeMatrixLayoutRowMajor); acc2 = coopMatMulAdd(Pf, Vb, acc2);
+          coopMatLoad(Vb, v, kbase + 48u, LDA, gl_CooperativeMatrixLayoutRowMajor); acc3 = coopMatMulAdd(Pf, Vb, acc3);
+          memoryBarrierShared(); subgroupBarrier();
+        }
+      }
+    }
+  }
+  float is0 = 1.0 / max(rsum0, 1e-20), is1 = 1.0 / max(rsum1, 1e-20), is2 = 1.0 / max(rsum2, 1e-20), is3 = 1.0 / max(rsum3, 1e-20);
+  acc0 = scaleAcc(acc0, is0, is1, is2, is3);
+  acc1 = scaleAcc(acc1, is0, is1, is2, is3);
+  acc2 = scaleAcc(acc2, is0, is1, is2, is3);
+  acc3 = scaleAcc(acc3, is0, is1, is2, is3);
+  uint outCol = head * 64u;
+  storeTile(acc0, lane, tokenBase, outCol + 0u, 512u);
+  storeTile(acc1, lane, tokenBase, outCol + 16u, 512u);
+  storeTile(acc2, lane, tokenBase, outCol + 32u, 512u);
+  storeTile(acc3, lane, tokenBase, outCol + 48u, 512u);
+}

@@ -1,0 +1,32 @@
+#version 450
+#extension GL_KHR_shader_subgroup_shuffle : require
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer InW { uint inW[]; };
+layout(set = 0, binding = 1) readonly buffer WeightF { float weightF[]; };
+layout(set = 0, binding = 2) writeonly buffer OutW { uint outW[]; };
+layout(push_constant) uniform PC { uint nVec; uint dim; float eps; } pc;
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+void main() {
+  uint sg = gl_LocalInvocationIndex >> 6u;
+  uint lane = gl_SubgroupInvocationID;
+  uint vec = gl_WorkGroupID.x * 4u + sg;
+  if (vec >= pc.nVec) return;
+  uint word = inW[vec * 32u + (lane >> 1u)];
+  uint bits = (lane & 1u) != 0u ? (word >> 16u) : (word & 0xffffu);
+  float x = bf2f(bits);
+  float sum = x * x;
+  sum += subgroupShuffleXor(sum, 1u);
+  sum += subgroupShuffleXor(sum, 2u);
+  sum += subgroupShuffleXor(sum, 4u);
+  sum += subgroupShuffleXor(sum, 8u);
+  sum += subgroupShuffleXor(sum, 16u);
+  sum += subgroupShuffleXor(sum, 32u);
+  float inv = inversesqrt(sum / 64.0 + pc.eps);
+  float y = x * inv * weightF[lane];
+  uint yb = f2bf(y);
+  uint partner = subgroupShuffleXor(yb, 1u);
+  if ((lane & 1u) == 0u) {
+    outW[vec * 32u + (lane >> 1u)] = (yb & 0xffffu) | (partner << 16u);
+  }
+}

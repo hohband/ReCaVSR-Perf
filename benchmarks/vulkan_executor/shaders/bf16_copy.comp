@@ -1,0 +1,10 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer InW { uint inW[]; };
+layout(set = 0, binding = 1) writeonly buffer OutW { uint outW[]; };
+layout(push_constant) uniform PC { uint nWords; } pc;
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  if (i >= pc.nWords) return;
+  outW[i] = inW[i];
+}

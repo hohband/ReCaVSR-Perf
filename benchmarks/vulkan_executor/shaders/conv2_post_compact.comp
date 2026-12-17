@@ -1,0 +1,46 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer RawW { uint rawW[]; };
+layout(set = 0, binding = 1) readonly buffer WeightW { uint weightW[]; };
+layout(set = 0, binding = 2) writeonly buffer OutW { uint outW[]; };
+layout(push_constant) uniform PC { uint nTokens; float eps; } pc;
+shared float sRed[256];
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+float silu(float x) { return x / (1.0 + exp(-x)); }
+void main() {
+  uint tok = gl_WorkGroupID.x;
+  if (tok >= pc.nTokens) return;
+  uint tid = gl_LocalInvocationIndex;
+  const uint C = 3072u;
+  const uint PAIRS = 1536u;
+  uint t = tok / 1200u;
+  uint rem = tok % 1200u;
+  uint y = rem / 40u;
+  uint x = rem % 40u;
+  uint srcBase = (((t * 30u + y) * 48u) + x) * PAIRS;
+  uint dstBase = tok * PAIRS;
+  float sum = 0.0;
+  for (uint p = tid; p < PAIRS; p += 256u) {
+    uint w = rawW[srcBase + p];
+    float x0 = bf2f(w & 0xffffu), x1 = bf2f(w >> 16u);
+    sum += x0 * x0 + x1 * x1;
+  }
+  sRed[tid] = sum;
+  for (uint st = 128u; st > 0u; st >>= 1u) {
+    barrier();
+    if (tid < st) sRed[tid] += sRed[tid + st];
+  }
+  barrier();
+  float inv = inversesqrt(sRed[0] / float(C) + pc.eps);
+  for (uint p = tid; p < PAIRS; p += 256u) {
+    uint w = rawW[srcBase + p];
+    uint wt = weightW[p];
+    float x0 = bf2f(w & 0xffffu), x1 = bf2f(w >> 16u);
+    float n0 = x0 * inv * bf2f(wt & 0xffffu);
+    float n1 = x1 * inv * bf2f(wt >> 16u);
+    uint nb0 = f2bf(n0), nb1 = f2bf(n1);
+    float s0 = silu(bf2f(nb0)), s1 = silu(bf2f(nb1));
+    outW[dstBase + p] = (f2bf(s0) & 0xffffu) | (f2bf(s1) << 16u);
+  }
+}

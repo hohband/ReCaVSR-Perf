@@ -1,0 +1,46 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer CurKW { uint curKW[]; };
+layout(set = 0, binding = 1) readonly buffer CurVW { uint curVW[]; };
+layout(set = 0, binding = 2) readonly buffer CacheKW { uint cacheKW[]; };
+layout(set = 0, binding = 3) readonly buffer CacheVW { uint cacheVW[]; };
+layout(set = 0, binding = 4) writeonly buffer KVisW { uint kVisW[]; };
+layout(set = 0, binding = 5) writeonly buffer VVisW { uint vVisW[]; };
+layout(set = 0, binding = 6) readonly buffer TempCos { float tcos[]; };
+layout(set = 0, binding = 7) readonly buffer TempSin { float tsin[]; };
+layout(push_constant) uniform PC {
+  uint nPast;
+  uint nCur;
+  uint slots[8];
+  uint positions[8];
+  uint qpos[6];
+} pc;
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+void main() {
+  uint wg = gl_WorkGroupID.x;
+  uint plane = wg / 1200u;
+  uint tok = wg % 1200u;
+  uint nPlanes = pc.nPast + pc.nCur;
+  if (plane >= nPlanes) return;
+  bool past = plane < pc.nPast;
+  uint srcPlane = past ? pc.slots[plane] : (plane - pc.nPast);
+  uint tpos = past ? pc.positions[plane] : pc.qpos[plane - pc.nPast];
+  uint srcBase = (srcPlane * 1200u + tok) * 1536u;
+  uint dstBase = (plane * 1200u + tok) * 1536u;
+  uint tid = gl_LocalInvocationIndex;
+  for (uint p = tid; p < 1536u; p += 256u) {
+    uint kw = past ? cacheKW[srcBase + p] : curKW[srcBase + p];
+    uint vw = past ? cacheVW[srcBase + p] : curVW[srcBase + p];
+    uint j = p & 63u;
+    uint outw = kw;
+    if (j < 22u) {
+      float c = tcos[tpos * 22u + j];
+      float s = tsin[tpos * 22u + j];
+      float ve = bf2f(kw & 0xffffu), vo = bf2f(kw >> 16u);
+      outw = (f2bf(ve * c - vo * s) & 0xffffu) | (f2bf(ve * s + vo * c) << 16u);
+    }
+    kVisW[dstBase + p] = outw;
+    vVisW[dstBase + p] = vw;
+  }
+}

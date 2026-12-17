@@ -1,0 +1,8 @@
+bin/
+work/
+_work/
+build.log
+test_cutlass*
+test_mma*
+in_*.bin
+out_*.bin

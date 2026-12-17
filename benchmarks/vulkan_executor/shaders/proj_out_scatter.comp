@@ -1,0 +1,35 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer PredW { uint predW[]; };
+layout(set = 0, binding = 1) readonly buffer NoiseF { float noiseF[]; };
+layout(set = 0, binding = 2) writeonly buffer ResF { float resF[]; };
+layout(set = 0, binding = 3) writeonly buffer RecW { uint recW[]; };
+layout(push_constant) uniform PC { uint nWords; uint nFrames; } pc;
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  if (idx >= pc.nWords) return; // T*60*80*24 words (pairs of channels)
+  uint cw = idx % 24u;
+  uint pix = idx / 24u;
+  uint lx = pix % 80u;
+  uint tmp = pix / 80u;
+  uint ly = tmp % 60u;
+  uint t = tmp / 60u;
+  uint y = ly >> 1u, ph = ly & 1u;
+  uint x = lx >> 1u, pw = lx & 1u;
+  uint token = t * 1200u + y * 40u + x;
+  uint c0 = cw * 2u;
+  uint fe0 = (ph * 2u + pw) * 48u + c0;
+  uint pw0 = predW[token * 128u + (fe0 >> 1u)];
+  float pred0 = bf2f(pw0 & 0xffffu), pred1 = bf2f(pw0 >> 16u);
+  uint elem = idx * 2u;
+  float r0 = noiseF[elem] - pred0;
+  float r1 = noiseF[elem + 1u] - pred1;
+  resF[elem] = r0; resF[elem + 1u] = r1;
+  if (t + 2u >= pc.nFrames) {
+    uint recFrame = t + 2u - pc.nFrames;
+    uint recIdx = ((recFrame * 60u + ly) * 80u + lx) * 24u + cw;
+    recW[recIdx] = (f2bf(r0) & 0xffffu) | (f2bf(r1) << 16u);
+  }
+}

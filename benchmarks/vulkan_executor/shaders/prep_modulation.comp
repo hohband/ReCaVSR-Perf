@@ -1,0 +1,14 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer TableW { uint tableW[]; };
+layout(set = 0, binding = 1) readonly buffer TprojW { uint tprojW[]; };
+layout(set = 0, binding = 2) writeonly buffer OutF { float outF[]; };
+layout(push_constant) uniform PC { uint nWords; } pc; // 6*3072/2 = 9216
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  if (i >= pc.nWords) return;
+  uint tw = tableW[i], pw = tprojW[i];
+  outF[i * 2u] = bf2f(tw & 0xffffu) + bf2f(pw & 0xffffu);
+  outF[i * 2u + 1u] = bf2f(tw >> 16u) + bf2f(pw >> 16u);
+}

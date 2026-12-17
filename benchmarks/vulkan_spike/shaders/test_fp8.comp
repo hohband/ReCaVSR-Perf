@@ -1,0 +1,18 @@
+#version 450
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float8 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float32 : require
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) readonly buffer Ab { float8_e4m3_t a[]; };
+layout(set = 0, binding = 1) readonly buffer Bb { float8_e4m3_t b[]; };
+layout(set = 0, binding = 2) buffer Cb { float c[]; };
+void main() {
+  coopmat<float8_e4m3_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A;
+  coopmat<float8_e4m3_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> B;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C;
+  C = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+  coopMatLoad(A, a, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+  coopMatLoad(B, b, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+  C = coopMatMulAdd(A, B, C);
+  coopMatStore(C, c, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+}

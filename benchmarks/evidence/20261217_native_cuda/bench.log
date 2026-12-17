@@ -1,0 +1,8 @@
+[native] GPU NVIDIA GeForce RTX 5060 Ti sm_120 mem 15.93 GiB
+[native] loaded weights/workspaces in 7.79 s, gpu allocated 12.74 GiB, free 1.82 GiB
+[native] warmup 1: wall=7.162s gpu=7.153s dit=6.377s dec=0.776s frames=61
+[native] warmup 2: wall=7.696s gpu=7.696s dit=6.840s dec=0.855s frames=61
+[native] run 1: wall=7.102s gpu=7.102s dit=6.328s dec=0.774s frames=61 hash=165ab05548edfb35
+[native] run 2: wall=7.096s gpu=7.096s dit=6.321s dec=0.775s frames=61 hash=165ab05548edfb35
+[native] run 3: wall=7.630s gpu=7.630s dit=6.797s dec=0.833s frames=61 hash=165ab05548edfb35
+[native] steady median wall=7.102s (8.589 fps) peak external used=14442.6 MiB min_free=1867.9 MiB gpu_peak_alloc=12.74 GiB

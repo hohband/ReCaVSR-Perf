@@ -1,0 +1,399 @@
+{
+  "budget": {
+    "vulkan_heap_size_bytes": 8271167488,
+    "vulkan_heap_budget_bytes": 7403888128,
+    "vulkan_heap_budget_gib": 6.8954081535339355,
+    "heap_size_gib": 7.703125
+  },
+  "transformer": {
+    "total_params": 5301793984,
+    "total_bf16_bytes": 10603587968,
+    "categories": {
+      "blocks_ffn": {
+        "tensors": 120,
+        "params": 2642933760,
+        "bf16_bytes": 5285867520,
+        "dtype_bytes": 5285867520
+      },
+      "blocks_attention": {
+        "tensors": 600,
+        "params": 2266030080,
+        "bf16_bytes": 4532060160,
+        "dtype_bytes": 4532060160
+      },
+      "lq_proj_conv": {
+        "tensors": 4,
+        "params": 283120640,
+        "bf16_bytes": 566241280,
+        "dtype_bytes": 566241280
+      },
+      "condition_embedder": {
+        "tensors": 10,
+        "params": 88897536,
+        "bf16_bytes": 177795072,
+        "dtype_bytes": 177795072
+      },
+      "lq_proj_out": {
+        "tensors": 2,
+        "params": 9440256,
+        "bf16_bytes": 18880512,
+        "dtype_bytes": 18880512
+      },
+      "sr_proj": {
+        "tensors": 2,
+        "params": 9440256,
+        "bf16_bytes": 18880512,
+        "dtype_bytes": 18880512
+      },
+      "blocks_other": {
+        "tensors": 90,
+        "params": 737280,
+        "bf16_bytes": 1474560,
+        "dtype_bytes": 1474560
+      },
+      "patch_embedding": {
+        "tensors": 2,
+        "params": 592896,
+        "bf16_bytes": 1185792,
+        "dtype_bytes": 1185792
+      },
+      "proj_out": {
+        "tensors": 2,
+        "params": 590016,
+        "bf16_bytes": 1180032,
+        "dtype_bytes": 1180032
+      },
+      "other": {
+        "tensors": 1,
+        "params": 6144,
+        "bf16_bytes": 12288,
+        "dtype_bytes": 12288
+      },
+      "lq_proj_other": {
+        "tensors": 2,
+        "params": 5120,
+        "bf16_bytes": 10240,
+        "dtype_bytes": 10240
+      }
+    }
+  },
+  "flashdecoder": {
+    "params": 57173552,
+    "fp32_master_bytes": 228694208,
+    "bf16_bytes": 114347104,
+    "dtypes": {
+      "F32": 57173552
+    }
+  },
+  "prompt": {
+    "params": 2097152,
+    "bf16_bytes": 4194304
+  },
+  "geometry_B1": {
+    "latent_grid": [
+      60,
+      80
+    ],
+    "token_grid": [
+      30,
+      40
+    ],
+    "tokens_per_latent_frame": 1200,
+    "kv_capacity_sum_over_layers": 66,
+    "kv_capacities": [
+      0,
+      0,
+      1,
+      0,
+      2,
+      0,
+      2,
+      4,
+      0,
+      4,
+      4,
+      6,
+      2,
+      6,
+      2,
+      6,
+      2,
+      6,
+      4,
+      4,
+      2,
+      0,
+      4,
+      2,
+      0,
+      2,
+      0,
+      1,
+      0,
+      0
+    ],
+    "kv_per_frame_per_layer_bytes": 14745600,
+    "kv_cache_bf16_bytes": 973209600,
+    "kv_cache_int8_bytes": 486604800,
+    "cross_kv_bf16_bytes": 188743680
+  },
+  "persistent_non_weight_components_bytes": {
+    "flashdecoder_bf16": 114347104,
+    "prompt_bf16": 4194304,
+    "cross_kv_bf16": 188743680,
+    "kv_cache_bf16": 973209600,
+    "lq_stream_state_bf16": 81100800
+  },
+  "persistent_non_weight_total_bytes": 1361595488,
+  "quantization_options_transformer_bytes": {
+    "bf16": {
+      "quant_weight_bytes": 0,
+      "scale_bytes": 0,
+      "high_precision_bytes": 10603587968,
+      "transformer_bytes": 10603587968
+    },
+    "int8_per_out": {
+      "quant_weight_bytes": 5297405952,
+      "scale_bytes": 5193728,
+      "high_precision_bytes": 8776064,
+      "transformer_bytes": 5311375744
+    },
+    "int4_g128": {
+      "quant_weight_bytes": 2648702976,
+      "scale_bytes": 82771968,
+      "high_precision_bytes": 8776064,
+      "transformer_bytes": 2740251008
+    },
+    "int4_g64": {
+      "quant_weight_bytes": 2648702976,
+      "scale_bytes": 165543936,
+      "high_precision_bytes": 8776064,
+      "transformer_bytes": 2823022976
+    },
+    "int4_g32": {
+      "quant_weight_bytes": 2648702976,
+      "scale_bytes": 331087872,
+      "high_precision_bytes": 8776064,
+      "transformer_bytes": 2988566912
+    },
+    "fp8_per_out": {
+      "quant_weight_bytes": 5297405952,
+      "scale_bytes": 5193728,
+      "high_precision_bytes": 8776064,
+      "transformer_bytes": 5311375744
+    }
+  },
+  "mixed_block_options": {
+    "attn_bf16_ffn_int4_g128_lq_int8_cond_bf16": {
+      "total_bytes": 6388738432,
+      "by_mode": {
+        "bf16": 4724883456,
+        "int4_g": 1362493440,
+        "int8_per_out": 292585472
+      }
+    },
+    "attn_int8_ffn_int4_g128_lq_int8_cond_bf16": {
+      "total_bytes": 4126763392,
+      "by_mode": {
+        "int8_per_out": 2560458752,
+        "int4_g": 1362493440,
+        "bf16": 195035136
+      }
+    },
+    "attn_int8_ffn_bf16_lq_int8_cond_bf16": {
+      "total_bytes": 8049092992,
+      "by_mode": {
+        "int8_per_out": 2560458752,
+        "bf16": 5479858176
+      }
+    },
+    "int8_blocks_lq_cond_bf16": {
+      "total_bytes": 5408770432,
+      "by_mode": {
+        "int8_per_out": 5204959232,
+        "bf16": 195035136
+      }
+    },
+    "mixed_attn_int4g128_ffn_int8_cond_bf16": {
+      "total_bytes": 4308748672,
+      "by_mode": {
+        "int4_g": 1167851520,
+        "int8_per_out": 2937085952,
+        "bf16": 195035136
+      }
+    }
+  },
+  "pytorch_b1_reference_peak_allocated_bytes": 13462887936.0,
+  "pytorch_b1_reference_peak_allocated_gib": 12.538291454315186,
+  "pytorch_b1_nonweight_overhead_est_bytes": 1379163072.0,
+  "options_total_bytes": {
+    "bf16_streaming_only_arena_512mib": {
+      "total_bytes": 2166901856,
+      "detail": "no resident transformer block weights; 256 MiB streaming ring + resident decoder/KV/state",
+      "total_gib": 2.018084615468979,
+      "headroom_bytes": 5236986272,
+      "fits_usable_budget": true
+    },
+    "int8_all_resident_arena_512mib": {
+      "total_bytes": 7209842144,
+      "detail": "INT8 all large transformer weights resident",
+      "total_gib": 6.714688748121262,
+      "headroom_bytes": 194045984,
+      "fits_usable_budget": true
+    },
+    "int8_loop_resident_no_cond_arena_512mib": {
+      "total_bytes": 7120016864,
+      "detail": "INT8 all weights, condition_embedder INT8 freed after precompute",
+      "total_gib": 6.631032437086105,
+      "headroom_bytes": 283871264,
+      "fits_usable_budget": true
+    },
+    "int4_g128_all_resident_arena_512mib": {
+      "total_bytes": 4638717408,
+      "detail": "INT4 group=128 symmetric, FP16 scales",
+      "total_gib": 4.320142239332199,
+      "headroom_bytes": 2765170720,
+      "fits_usable_budget": true
+    },
+    "int4_g64_all_resident_arena_512mib": {
+      "total_bytes": 4721489376,
+      "detail": "INT4 group=64 symmetric, FP16 scales",
+      "total_gib": 4.397229641675949,
+      "headroom_bytes": 2682398752,
+      "fits_usable_budget": true
+    },
+    "fp8_e4m3_all_resident_arena_512mib": {
+      "total_bytes": 7209842144,
+      "detail": "FP8 E4M3 per-out-channel scale (GLSL toolchain not yet verified)",
+      "total_gib": 6.714688748121262,
+      "headroom_bytes": 194045984,
+      "fits_usable_budget": true
+    },
+    "attn_bf16_ffn_int4_g128_lq_int8_cond_bf16_arena_512mib": {
+      "total_bytes": 8287204832,
+      "detail": "attn_bf16_ffn_int4_g128_lq_int8_cond_bf16",
+      "total_gib": 7.718060940504074,
+      "headroom_bytes": -883316704,
+      "fits_usable_budget": false
+    },
+    "attn_int8_ffn_int4_g128_lq_int8_cond_bf16_arena_512mib": {
+      "total_bytes": 6025229792,
+      "detail": "attn_int8_ffn_int4_g128_lq_int8_cond_bf16",
+      "total_gib": 5.611432522535324,
+      "headroom_bytes": 1378658336,
+      "fits_usable_budget": true
+    },
+    "attn_int8_ffn_bf16_lq_int8_cond_bf16_arena_512mib": {
+      "total_bytes": 9947559392,
+      "detail": "attn_int8_ffn_bf16_lq_int8_cond_bf16",
+      "total_gib": 9.264386624097824,
+      "headroom_bytes": -2543671264,
+      "fits_usable_budget": false
+    },
+    "int8_blocks_lq_cond_bf16_arena_512mib": {
+      "total_bytes": 7307236832,
+      "detail": "int8_blocks_lq_cond_bf16",
+      "total_gib": 6.805394619703293,
+      "headroom_bytes": 96651296,
+      "fits_usable_budget": true
+    },
+    "int8_blocks_lq_cond_freed_arena_512mib": {
+      "total_bytes": 7129441760,
+      "detail": "condition_embedder BF16 streamed once at init then freed",
+      "total_gib": 6.6398100554943085,
+      "headroom_bytes": 274446368,
+      "fits_usable_budget": true
+    },
+    "mixed_attn_int4g128_ffn_int8_cond_bf16_arena_512mib": {
+      "total_bytes": 6207215072,
+      "detail": "mixed_attn_int4g128_ffn_int8_cond_bf16",
+      "total_gib": 5.780919522047043,
+      "headroom_bytes": 1196673056,
+      "fits_usable_budget": true
+    },
+    "bf16_streaming_only_arena_1gib": {
+      "total_bytes": 2703772768,
+      "detail": "no resident transformer block weights; 256 MiB streaming ring + resident decoder/KV/state",
+      "total_gib": 2.518084615468979,
+      "headroom_bytes": 4700115360,
+      "fits_usable_budget": true
+    },
+    "int8_all_resident_arena_1gib": {
+      "total_bytes": 7746713056,
+      "detail": "INT8 all large transformer weights resident",
+      "total_gib": 7.214688748121262,
+      "headroom_bytes": -342824928,
+      "fits_usable_budget": false
+    },
+    "int8_loop_resident_no_cond_arena_1gib": {
+      "total_bytes": 7656887776,
+      "detail": "INT8 all weights, condition_embedder INT8 freed after precompute",
+      "total_gib": 7.131032437086105,
+      "headroom_bytes": -252999648,
+      "fits_usable_budget": false
+    },
+    "int4_g128_all_resident_arena_1gib": {
+      "total_bytes": 5175588320,
+      "detail": "INT4 group=128 symmetric, FP16 scales",
+      "total_gib": 4.820142239332199,
+      "headroom_bytes": 2228299808,
+      "fits_usable_budget": true
+    },
+    "int4_g64_all_resident_arena_1gib": {
+      "total_bytes": 5258360288,
+      "detail": "INT4 group=64 symmetric, FP16 scales",
+      "total_gib": 4.897229641675949,
+      "headroom_bytes": 2145527840,
+      "fits_usable_budget": true
+    },
+    "fp8_e4m3_all_resident_arena_1gib": {
+      "total_bytes": 7746713056,
+      "detail": "FP8 E4M3 per-out-channel scale (GLSL toolchain not yet verified)",
+      "total_gib": 7.214688748121262,
+      "headroom_bytes": -342824928,
+      "fits_usable_budget": false
+    },
+    "attn_bf16_ffn_int4_g128_lq_int8_cond_bf16_arena_1gib": {
+      "total_bytes": 8824075744,
+      "detail": "attn_bf16_ffn_int4_g128_lq_int8_cond_bf16",
+      "total_gib": 8.218060940504074,
+      "headroom_bytes": -1420187616,
+      "fits_usable_budget": false
+    },
+    "attn_int8_ffn_int4_g128_lq_int8_cond_bf16_arena_1gib": {
+      "total_bytes": 6562100704,
+      "detail": "attn_int8_ffn_int4_g128_lq_int8_cond_bf16",
+      "total_gib": 6.111432522535324,
+      "headroom_bytes": 841787424,
+      "fits_usable_budget": true
+    },
+    "attn_int8_ffn_bf16_lq_int8_cond_bf16_arena_1gib": {
+      "total_bytes": 10484430304,
+      "detail": "attn_int8_ffn_bf16_lq_int8_cond_bf16",
+      "total_gib": 9.764386624097824,
+      "headroom_bytes": -3080542176,
+      "fits_usable_budget": false
+    },
+    "int8_blocks_lq_cond_bf16_arena_1gib": {
+      "total_bytes": 7844107744,
+      "detail": "int8_blocks_lq_cond_bf16",
+      "total_gib": 7.305394619703293,
+      "headroom_bytes": -440219616,
+      "fits_usable_budget": false
+    },
+    "int8_blocks_lq_cond_freed_arena_1gib": {
+      "total_bytes": 7666312672,
+      "detail": "condition_embedder BF16 streamed once at init then freed",
+      "total_gib": 7.1398100554943085,
+      "headroom_bytes": -262424544,
+      "fits_usable_budget": false
+    },
+    "mixed_attn_int4g128_ffn_int8_cond_bf16_arena_1gib": {
+      "total_bytes": 6744085984,
+      "detail": "mixed_attn_int4g128_ffn_int8_cond_bf16",
+      "total_gib": 6.280919522047043,
+      "headroom_bytes": 659802144,
+      "fits_usable_budget": true
+    }
+  }
+}

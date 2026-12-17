@@ -1,0 +1,44 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer KinW { uint kinW[]; };
+layout(set = 0, binding = 1) readonly buffer VinW { uint vinW[]; };
+layout(set = 0, binding = 2) readonly buffer KeyWF { float keyW[]; };
+layout(set = 0, binding = 3) readonly buffer ValWF { float valW[]; };
+layout(set = 0, binding = 4) writeonly buffer KoutW { uint koutW[]; };
+layout(set = 0, binding = 5) writeonly buffer VoutW { uint voutW[]; };
+layout(push_constant) uniform PC { uint totalVecs; uint curTokens; float eps; } pc;
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+void main() {
+  uint sg = gl_LocalInvocationIndex >> 6u;
+  uint lane = gl_SubgroupInvocationID;
+  uint vec = gl_WorkGroupID.x * 4u + sg;
+  if (vec >= pc.totalVecs) return;
+  uint perType = 2u * pc.curTokens;
+  bool isV = vec >= perType;
+  uint rem = isV ? (vec - perType) : vec;
+  uint kvh = rem / pc.curTokens;
+  uint tok = rem % pc.curTokens;
+  uint srcWord = tok * 64u + kvh * 32u + (lane >> 1u);
+  uint w = isV ? vinW[srcWord] : kinW[srcWord];
+  uint bits = (lane & 1u) != 0u ? (w >> 16u) : (w & 0xffffu);
+  float x = bf2f(bits);
+  float sum = x * x;
+  sum += subgroupShuffleXor(sum, 1u);
+  sum += subgroupShuffleXor(sum, 2u);
+  sum += subgroupShuffleXor(sum, 4u);
+  sum += subgroupShuffleXor(sum, 8u);
+  sum += subgroupShuffleXor(sum, 16u);
+  sum += subgroupShuffleXor(sum, 32u);
+  float inv = inversesqrt(sum / 64.0 + pc.eps);
+  float weight = isV ? valW[lane] : keyW[lane];
+  uint yb = f2bf(x * inv * weight);
+  uint partner = subgroupShuffleXor(yb, 1u);
+  if ((lane & 1u) == 0u) {
+    uint outIdx = ((kvh * pc.curTokens + tok) * 32u + (lane >> 1u));
+    uint packed = (yb & 0xffffu) | (partner << 16u);
+    if (isV) voutW[outIdx] = packed; else koutW[outIdx] = packed;
+  }
+}

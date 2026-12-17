@@ -1,0 +1,513 @@
+// ReCaVSR native Vulkan executor (RX 9060 XT / RDNA4). No torch/ORT/TRT/DirectML.
+#include "vk_common.hpp"
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <functional>
+#include <set>
+#include <unordered_set>
+
+namespace fs = std::filesystem;
+
+static double now_s() {
+  static auto t0 = std::chrono::steady_clock::now();
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
+
+struct TensorRef {
+  std::string name;
+  int group;
+  uint64_t offset;
+  uint64_t numel;
+  std::string dtype;
+  uint64_t rows, cols;
+};
+struct AssetRef {
+  std::string name;
+  uint64_t offset, nbytes;
+  std::string dtype;
+  uint64_t rows, cols;
+};
+struct GroupState {
+  GroupInfo info;
+  bool resident = false;
+  bool streamed = false;
+};
+
+struct Arena {
+  VkRuntime* vk = nullptr;
+  VkBuffer buf = VK_NULL_HANDLE;
+  VkDeviceMemory mem = VK_NULL_HANDLE;
+  uint64_t size = 0;
+  struct Blk { uint64_t off, sz; bool free; };
+  std::vector<Blk> blocks;
+  uint64_t high_water = 0;
+  void reset() { blocks = {{0, size, true}}; }
+  void init(VkRuntime& r, uint64_t nbytes) {
+    vk = &r; size = nbytes;
+    Buffer b = r.make_buffer(nbytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false);
+    buf = b.buf; mem = b.mem;
+    blocks = {{0, nbytes, true}};
+  }
+  uint64_t alloc(uint64_t n, const char* what = "") {
+    n = align_up(n, 256);
+    for (size_t i = 0; i < blocks.size(); ++i) {
+      if (blocks[i].free && blocks[i].sz >= n) {
+        uint64_t off = blocks[i].off;
+        if (blocks[i].sz == n) {
+          blocks[i].free = false;
+        } else {
+          Blk rem{off + n, blocks[i].sz - n, true};
+          blocks[i].sz = n; blocks[i].free = false;
+          blocks.insert(blocks.begin() + i + 1, rem);
+        }
+        if (off + n > high_water) high_water = off + n;
+        return off;
+      }
+    }
+    fprintf(stderr, "ARENA OOM request=%llu (%s) high=%llu size=%llu\n", (unsigned long long)n, what,
+            (unsigned long long)high_water, (unsigned long long)size);
+    exit(1);
+  }
+  void free(uint64_t off) {
+    for (size_t i = 0; i < blocks.size(); ++i) {
+      if (blocks[i].off == off) {
+        blocks[i].free = true;
+        if (i + 1 < blocks.size() && blocks[i + 1].free) {
+          blocks[i].sz += blocks[i + 1].sz;
+          blocks.erase(blocks.begin() + i + 1);
+        }
+        if (i > 0 && blocks[i - 1].free) {
+          blocks[i - 1].sz += blocks[i].sz;
+          blocks.erase(blocks.begin() + i);
+        }
+        return;
+      }
+    }
+    fprintf(stderr, "arena free unknown %llu\n", (unsigned long long)off);
+    exit(1);
+  }
+};
+
+struct TLoc {
+  VkBuffer buf = VK_NULL_HANDLE;
+  uint64_t offset = 0;
+  uint64_t rows = 0, cols = 0, numel = 0;
+  bool valid() const { return buf != VK_NULL_HANDLE; }
+};
+
+struct Executor {
+  VkRuntime vk;
+  std::string data_dir, spv_dir, dump_dir;
+  std::unordered_map<std::string, TensorRef> tref;
+  std::unordered_map<std::string, AssetRef> aref;
+  std::unordered_map<int, GroupState> groups;
+  Buffer stream_buf;
+  Buffer const_dev;
+  Buffer assets_host;
+  VkBuffer kv_cache = VK_NULL_HANDLE;
+  VkDeviceMemory kv_cache_mem = VK_NULL_HANDLE;
+  struct LayerKV { uint64_t kOff, vOff; int cap; };
+  std::vector<LayerKV> kv_layers;
+  VkBuffer cross_k = VK_NULL_HANDLE, cross_v = VK_NULL_HANDLE;
+  VkDeviceMemory cross_k_mem = VK_NULL_HANDLE, cross_v_mem = VK_NULL_HANDLE;
+  Buffer lq_hist;
+  Buffer flash_prev_k, flash_prev_v, flash_new_k, flash_new_v;
+  size_t flash_backbone_k_base[12], flash_refine_k_base[2];
+  Buffer mod_table, normout_mod;
+  Buffer out_frames_host;
+  Buffer recycle_buf;
+  Arena arena;
+  int cache_blocks = 12;
+  uint64_t assets_frames_off = 0;
+  uint64_t const_dev_bytes = 0;
+
+  // options
+  std::string stage = "full";
+  int max_dit_steps = 6;
+  int max_blocks = 30;
+  bool sync_blocks = true;
+  bool decode_inline = false;
+  bool debug_dumps = false;
+  bool want_dump = false;
+  std::string out_frames_file;
+  int out_frames_written = 0;
+
+  // current block buffer resolution
+  VkBuffer cur_block_buf = VK_NULL_HANDLE;
+  int cur_block_id = -1;
+
+  void log_budget(const char* tag) {
+    MemBudget b = vk.query_budget();
+    for (uint32_t i = 0; i < b.heap_count; ++i) {
+      if (vk.memProps.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+        printf("[budget %s] heap%u size=%llu budget=%llu usage=%llu free_budget=%lld\n", tag, i,
+               (unsigned long long)vk.memProps.memoryHeaps[i].size,
+               (unsigned long long)b.heap_budget[i], (unsigned long long)b.heap_usage[i],
+               (long long)b.heap_budget[i] - (long long)b.heap_usage[i]);
+      }
+    }
+  }
+
+  void parse_manifests() {
+    {
+      std::ifstream f(fs::path(data_dir) / "weights_manifest.txt");
+      if (!f) { fprintf(stderr, "cannot open weights_manifest.txt\n"); exit(1); }
+      std::string tag; int ng = 0;
+      f >> tag >> ng;
+      for (int i = 0; i < ng; ++i) {
+        std::string G; int id; std::string name; uint64_t off, sz;
+        f >> G >> id >> name >> off >> sz;
+        GroupState gs;
+        gs.info.id = id; gs.info.name = name; gs.info.file_offset = off; gs.info.size = sz;
+        groups[id] = gs;
+      }
+      std::string ttag; int nt = 0;
+      f >> ttag >> nt;
+      for (int i = 0; i < nt; ++i) {
+        TensorRef t;
+        std::string T;
+        f >> T >> t.name >> t.group >> t.offset >> t.numel >> t.dtype >> t.rows >> t.cols;
+        tref[t.name] = t;
+      }
+    }
+    {
+      std::ifstream f(fs::path(data_dir) / "assets_manifest.txt");
+      if (!f) { fprintf(stderr, "cannot open assets_manifest.txt\n"); exit(1); }
+      std::string line;
+      while (std::getline(f, line)) {
+        if (line.empty()) continue;
+        std::istringstream ss(line);
+        std::string A; AssetRef a;
+        ss >> A >> a.name >> a.offset >> a.nbytes >> a.dtype >> a.rows >> a.cols;
+        aref[a.name] = a;
+        if (a.name == "frames_u8") assets_frames_off = a.offset;
+      }
+    }
+  }
+
+  void load_weights_and_assets() {
+    std::string wpath = (fs::path(data_dir) / "weights.bin").string();
+    FILE* fw = fopen(wpath.c_str(), "rb");
+    if (!fw) { fprintf(stderr, "cannot open %s\n", wpath.c_str()); exit(1); }
+    // resident groups: blocks < cache_blocks, lq_proj, flashdecoder, condition_embedder, misc
+    uint64_t max_stream_size = 0;
+    for (auto& [id, gs] : groups) {
+      auto& gi = gs.info;
+      bool is_block = gi.name.rfind("block", 0) == 0;
+      int block_id = is_block ? atoi(gi.name.c_str() + 5) : -1;
+      gs.resident = !is_block || block_id < cache_blocks;
+      gs.streamed = is_block && block_id >= cache_blocks;
+      if (gs.streamed && gi.size > max_stream_size) max_stream_size = gi.size;
+      // host-visible weight source buffer
+      Buffer hb = vk.make_buffer(gi.size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, true);
+      if (_fseeki64(fw, (int64_t)gi.file_offset, SEEK_SET) != 0) { fprintf(stderr, "seek fail group %d\n", id); exit(1); }
+      size_t got = fread(hb.mapped, 1, (size_t)gi.size, fw);
+      if (got != gi.size) { fprintf(stderr, "short read group %d got=%zu want=%llu\n", id, got, (unsigned long long)gi.size); exit(1); }
+      gi.host_buf = hb.buf; gi.host_mem = hb.mem; gi.host_ptr = hb.mapped; gi.host_loaded = true;
+      if (gs.resident) {
+        Buffer db = vk.make_buffer(gi.size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+        gi.dev_buf = db.buf; gi.dev_mem = db.mem;
+        vk.record_begin();
+        vk.copy_buf(gi.host_buf, gi.dev_buf, 0, 0, gi.size);
+        vk.barrier_all();
+        vk.record_end_submit();
+        // free host buffer
+        vk.destroy_buffer(hb);
+        gi.host_buf = VK_NULL_HANDLE; gi.host_mem = VK_NULL_HANDLE; gi.host_ptr = nullptr; gi.host_loaded = false;
+      }
+    }
+    fclose(fw);
+    if (max_stream_size == 0) max_stream_size = groups[30].info.size;
+    stream_buf = vk.make_buffer(max_stream_size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+
+    // assets
+    std::string apath = (fs::path(data_dir) / "assets.bin").string();
+    uint64_t asize = (uint64_t)fs::file_size(apath);
+    assets_host = vk.make_buffer(asize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true);
+    FILE* fa = fopen(apath.c_str(), "rb");
+    if (!fa) { fprintf(stderr, "cannot open %s\n", apath.c_str()); exit(1); }
+    size_t got = fread(assets_host.mapped, 1, (size_t)asize, fa);
+    fclose(fa);
+    if (got != asize) { fprintf(stderr, "short read assets\n"); exit(1); }
+    // const_dev = bytes up to frames_u8 offset
+    const_dev_bytes = align_up(assets_frames_off, 256);
+    const_dev = vk.make_buffer(const_dev_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+    vk.record_begin();
+    vk.copy_buf(assets_host.buf, const_dev.buf, 0, 0, const_dev_bytes);
+    vk.barrier_all();
+    vk.record_end_submit();
+  }
+
+  // find tensor descriptor (requires block loaded if in streamed block)
+  TLoc getT(const std::string& name) {
+    auto it = tref.find(name);
+    if (it == tref.end()) { fprintf(stderr, "missing tensor %s\n", name.c_str()); exit(1); }
+    auto& t = it->second;
+    auto git = groups.find(t.group);
+    if (git == groups.end()) { fprintf(stderr, "missing group %d\n", t.group); exit(1); }
+    GroupState& gs = git->second;
+    TLoc l;
+    l.offset = t.offset; l.rows = t.rows; l.cols = t.cols; l.numel = t.numel;
+    if (gs.streamed) {
+      if (cur_block_buf == VK_NULL_HANDLE) { fprintf(stderr, "streamed tensor %s accessed without loaded block\n", name.c_str()); exit(1); }
+      l.buf = cur_block_buf;
+    } else {
+      l.buf = gs.info.dev_buf;
+    }
+    return l;
+  }
+  VkBuffer getGroupResidentBuf(int group_id) { return groups[group_id].info.dev_buf; }
+  void load_block(int bid) {
+    if (bid < cache_blocks) { cur_block_buf = groups[bid].info.dev_buf; cur_block_id = bid; return; }
+    auto& gs = groups[bid];
+    if (!gs.streamed || !gs.info.host_buf) { fprintf(stderr, "block %d not streamable\n", bid); exit(1); }
+    vk.barrier_all();
+    vk.copy_buf(gs.info.host_buf, stream_buf.buf, 0, 0, gs.info.size);
+    cur_block_buf = stream_buf.buf;
+    cur_block_id = bid;
+  }
+
+  // ------------------------- dispatch helpers ------------------------------
+  struct D { TLoc t; };
+  std::vector<VkRuntime::Desc> descs_from(std::initializer_list<std::pair<VkBuffer,uint64_t>> v) {
+    std::vector<VkRuntime::Desc> d;
+    for (auto& p : v) d.push_back({p.first, p.second, VK_WHOLE_SIZE});
+    return d;
+  }
+  VkRuntime::Desc desc(TLoc l) { return {l.buf, l.offset, VK_WHOLE_SIZE}; }
+  VkRuntime::Desc desc(const Buffer& b, uint64_t off = 0) { return {b.buf, off, VK_WHOLE_SIZE}; }
+  VkRuntime::Desc desc(const Buffer& b, const char* /*host*/) { return {b.buf, 0, VK_WHOLE_SIZE}; }
+  VkRuntime::Desc descA(uint64_t arenaOff) { return {arena.buf, arenaOff, VK_WHOLE_SIZE}; }
+  void dispatch(const char* name, uint32_t gx, uint32_t gy, uint32_t gz,
+                const void* pc, uint32_t pcsz, const std::vector<VkRuntime::Desc>& ds) {
+    vk.dispatch(name, gx, gy, gz, pc, pcsz, ds, true);
+  }
+
+  // arena-allocated temporary helper
+  struct Alloc { uint64_t off = 0, bytes = 0; };
+  std::vector<std::pair<uint64_t,uint64_t>> protected_ranges;
+  Alloc aalloc(uint64_t bytes, const char* what = "") {
+    Alloc a; a.bytes = align_up(bytes, 256); a.off = arena.alloc(a.bytes, what);
+    if (getenv("VK_LOG_ALLOC")) fprintf(stderr, "A %s off=%llu sz=%llu\n", what, (unsigned long long)a.off, (unsigned long long)a.bytes);
+    for (auto& pr : protected_ranges) {
+      if (a.off < pr.second && a.off + a.bytes > pr.first) {
+        fprintf(stderr, "ARENA OVERLAP protected [%llu,%llu) with alloc %s [%llu,%llu)\n",
+                (unsigned long long)pr.first, (unsigned long long)pr.second, what,
+                (unsigned long long)a.off, (unsigned long long)(a.off + a.bytes));
+        exit(1);
+      }
+    }
+    return a;
+  }
+  void afree(Alloc& a) { if (a.off || a.bytes) { if (getenv("VK_LOG_ALLOC")) fprintf(stderr, "F off=%llu sz=%llu\n", (unsigned long long)a.off, (unsigned long long)a.bytes); arena.free(a.off); a.off = 0; a.bytes = 0; } }
+  VkRuntime::Desc desc(Alloc a) { return {arena.buf, a.off, VK_WHOLE_SIZE}; }
+
+  // GEMM wrapper: A [Mpad, lda] bf16, B_T tensor [K, Npad], bias optional, C [Mpad, ldc] bf16.
+  void gemm(VkBuffer aBuf, uint64_t aOff, uint32_t lda, const TLoc& B, const TLoc* bias,
+            VkBuffer cBuf, uint64_t cOff, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K) {
+    uint32_t Mpad = (M + 95u) / 96u * 96u;
+    uint32_t Npad = (N + 127u) / 128u * 128u;
+    // B descriptor offset: tensor pack rows=K, cols=Npad
+    if (B.cols != Npad) { fprintf(stderr, "gemm B cols %llu != Npad %u\n", (unsigned long long)B.cols, Npad); exit(1); }
+    struct PC { uint32_t M, N, K, lda, ldb, ldc, biasBase, hasBias; } pc{Mpad, Npad, K, lda, Npad, ldc, 0, bias ? 1u : 0u};
+    uint32_t gridM = Mpad / 96u, gridN = Npad / 128u, G = 8u;
+    uint32_t mGroups = (gridM + G - 1u) / G, nGroups = (gridN + G - 1u) / G;
+    uint32_t wgs = mGroups * nGroups * G * G;
+    std::vector<VkRuntime::Desc> ds;
+    ds.push_back({aBuf, aOff, VK_WHOLE_SIZE});
+    ds.push_back({B.buf, B.offset, VK_WHOLE_SIZE});
+    ds.push_back({cBuf, cOff, VK_WHOLE_SIZE});
+    ds.push_back(bias ? VkRuntime::Desc{bias->buf, bias->offset, VK_WHOLE_SIZE} : VkRuntime::Desc{vk.dummy_buf, 0, VK_WHOLE_SIZE});
+    dispatch("gemm_bf16_96x128", wgs, 1, 1, &pc, sizeof(pc), ds);
+  }
+  void gemm(const Alloc& A, uint32_t lda, const std::string& Bname, const std::string* biasName,
+            const Alloc& C, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K) {
+    TLoc B = getT(Bname);
+    TLoc bias; TLoc* bp = nullptr;
+    if (biasName) { bias = getT(*biasName); bp = &bias; }
+    gemm(arena.buf, A.off, lda, B, bp, arena.buf, C.off, ldc, M, N, K);
+  }
+
+  // elementwise helpers
+  void bf16_add(const Alloc& a, const Alloc& b, const Alloc& o, uint32_t numel) {
+    uint32_t nw = numel / 2u;
+    struct PC { uint32_t nWords; } pc{nw};
+    std::vector<VkRuntime::Desc> ds = {descA(a.off), descA(b.off), descA(o.off)};
+    dispatch("bf16_add", (nw + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
+  }
+  void bf16_copy_buf(VkBuffer src, uint64_t srcOff, VkBuffer dst, uint64_t dstOff, uint64_t bytes) {
+    vk.copy_buf(src, dst, srcOff, dstOff, bytes);
+  }
+  void bf16_silu(const Alloc& a, const Alloc& o, uint32_t numel) {
+    uint32_t nw = numel / 2u; struct PC{uint32_t nWords;} pc{nw};
+    dispatch("bf16_silu", (nw + 255u) / 256u, 1, 1, &pc, sizeof(pc), {descA(a.off), descA(o.off)});
+  }
+  void bf16_gelu(const Alloc& a, const Alloc& o, uint32_t numel) {
+    uint32_t nw = numel / 2u; struct PC{uint32_t nWords;} pc{nw};
+    dispatch("bf16_gelu_tanh", (nw + 255u) / 256u, 1, 1, &pc, sizeof(pc), {descA(a.off), descA(o.off)});
+  }
+  void silu_mul(const Alloc& g, const Alloc& u, const Alloc& o, uint32_t numel) {
+    uint32_t nw = numel / 2u; struct PC{uint32_t nWords;} pc{nw};
+    dispatch("silu_mul", (nw + 255u) / 256u, 1, 1, &pc, sizeof(pc), {descA(g.off), descA(u.off), descA(o.off)});
+  }
+  void residual_gate(const Alloc& hidden, const Alloc& out, uint64_t gateByteOff, const Alloc& dst, uint32_t numel, uint32_t dim) {
+    uint32_t nw = numel / 2u;
+    struct PC { uint32_t nWords; uint32_t dim; } pc{nw, dim};
+    std::vector<VkRuntime::Desc> ds = {descA(hidden.off), descA(out.off), {mod_table.buf, gateByteOff, VK_WHOLE_SIZE}, descA(dst.off)};
+    dispatch("residual_gate", (nw + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
+  }
+  void residual_gate_buf(const Alloc& hidden, const Alloc& out, VkBuffer gateBuf, uint64_t gateByteOff, const Alloc& dst, uint32_t numel, uint32_t dim) {
+    uint32_t nw = numel / 2u;
+    struct PC { uint32_t nWords; uint32_t dim; } pc{nw, dim};
+    std::vector<VkRuntime::Desc> ds = {descA(hidden.off), descA(out.off), {gateBuf, gateByteOff, VK_WHOLE_SIZE}, descA(dst.off)};
+    dispatch("residual_gate", (nw + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
+  }
+  struct PendingDump { std::string tag; Buffer host; uint64_t bytes; };
+  std::vector<PendingDump> pending_dumps;
+  void record_dump(const std::string& tag, VkBuffer src, uint64_t off, uint64_t bytes) {
+    if (!want_dump) return;
+    Buffer h = vk.make_buffer(align_up(bytes, 16), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true);
+    vk.barrier_all();
+    vk.copy_buf(src, h.buf, off, 0, bytes);
+    pending_dumps.push_back({tag, h, bytes});
+  }
+  void flush_dumps() {
+    for (auto& p : pending_dumps) {
+      write_dump(p.tag, p.host.mapped, p.bytes);
+      vk.destroy_buffer(p.host);
+    }
+    pending_dumps.clear();
+  }
+  std::vector<uint8_t> read_device(VkBuffer src, uint64_t off, uint64_t bytes) {
+    uint64_t asz = align_up(bytes, 16);
+    Buffer st = vk.make_buffer(asz, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true);
+    vk.record_begin();
+    vk.copy_buf(src, st.buf, off, 0, bytes);
+    vk.barrier_all();
+    vk.record_end_submit();
+    std::vector<uint8_t> out(bytes);
+    memcpy(out.data(), st.mapped, bytes);
+    vk.destroy_buffer(st);
+    return out;
+  }
+  void write_dump(const std::string& tag, const void* data, size_t bytes) {
+    if (!want_dump) return;
+    fs::create_directories(dump_dir);
+    std::string path = (fs::path(dump_dir) / (tag + ".bin")).string();
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) { fprintf(stderr, "cannot write %s\n", path.c_str()); return; }
+    fwrite(data, 1, bytes, f); fclose(f);
+  }
+  void dump_device(const std::string& tag, VkBuffer src, uint64_t off, uint64_t bytes) {
+    if (!want_dump) return;
+    auto v = read_device(src, off, bytes);
+    write_dump(tag, v.data(), v.size());
+  }
+};
+
+// Stage implementations (file-scope functions)
+#include "vk_stages.inc"
+
+int main(int argc, char** argv) {
+  Executor ex;
+  for (int i = 1; i < argc; ++i) {
+    std::string a = argv[i];
+    if (a == "--data-dir" && i + 1 < argc) ex.data_dir = argv[++i];
+    else if (a == "--spv-dir" && i + 1 < argc) ex.spv_dir = argv[++i];
+    else if (a == "--stage" && i + 1 < argc) ex.stage = argv[++i];
+    else if (a == "--max-dit-steps" && i + 1 < argc) ex.max_dit_steps = atoi(argv[++i]);
+    else if (a == "--max-blocks" && i + 1 < argc) ex.max_blocks = atoi(argv[++i]);
+    else if (a == "--sync-blocks") ex.sync_blocks = true;
+    else if (a == "--no-sync-blocks") ex.sync_blocks = false;
+    else if (a == "--debug-dump") { ex.debug_dumps = true; ex.want_dump = true; }
+    else if (a == "--out-frames" && i + 1 < argc) { ex.out_frames_file = argv[++i]; ex.decode_inline = true; }
+    else if (a == "--cache-blocks" && i + 1 < argc) ex.cache_blocks = atoi(argv[++i]);
+    else if (a == "--dump-dir" && i + 1 < argc) { ex.dump_dir = argv[++i]; ex.want_dump = true; }
+    else if (a == "--arena-mb" && i + 1 < argc) { /* handled after init via global */ }
+  }
+  if (ex.data_dir.empty()) ex.data_dir = "C:/recavsr_vk_exec/data";
+  if (ex.spv_dir.empty()) ex.spv_dir = "C:/recavsr_vk_exec/spv";
+  double tinit0 = now_s();
+  ex.vk.init(ex.spv_dir.c_str());
+  // parse arena size from args separately (default 768 MiB)
+  int arena_mb = 768;
+  for (int i = 1; i < argc; ++i) if (std::string(argv[i]) == "--arena-mb" && i + 1 < argc) arena_mb = atoi(argv[i + 1]);
+  ex.log_budget("after-vk-init");
+  ex.parse_manifests();
+  double tload0 = now_s();
+  ex.load_weights_and_assets();
+  double tload1 = now_s();
+  printf("[timing] vk_init=%.2fs load_weights=%.2fs\n", tload0 - tinit0, tload1 - tload0);
+  ex.log_budget("after-load-weights");
+
+  // persistent state allocations
+  // router capacities
+  const int actions_caps[30] = {0,0,1,0,2,0,2,4,0,4,4,6,2,6,2,6,2,6,4,4,2,0,4,2,0,2,0,1,0,0};
+  uint64_t kv_frame_bytes = 1200ull * 3072ull * 2ull;
+  uint64_t kv_total = 0;
+  for (int l = 0; l < 30; ++l) { ex.kv_layers.push_back({kv_total, kv_total + actions_caps[l] * kv_frame_bytes, actions_caps[l]}); kv_total += 2 * actions_caps[l] * kv_frame_bytes; }
+  {
+    Buffer b = ex.vk.make_buffer(kv_total, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+    ex.kv_cache = b.buf; ex.kv_cache_mem = b.mem;
+  }
+  {
+    uint64_t cbytes = 30ull * 512ull * 3072ull * 2ull;
+    Buffer bk = ex.vk.make_buffer(cbytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+    ex.cross_k = bk.buf; ex.cross_k_mem = bk.mem;
+    Buffer bv = ex.vk.make_buffer(cbytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+    ex.cross_v = bv.buf; ex.cross_v_mem = bv.mem;
+  }
+  ex.lq_hist = ex.vk.make_buffer(2ull * 60 * 80 * 2048 * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+  // flash prev/new KV
+  {
+    uint64_t perK_back = 2ull * 4800 * 64 * 2;
+    uint64_t perK_ref = 2ull * 4 * 4800 * 64 * 2;
+    uint64_t totalK = 12 * perK_back + 2 * perK_ref;
+    for (int l = 0; l < 12; ++l) ex.flash_backbone_k_base[l] = l * perK_back;
+    for (int l = 0; l < 2; ++l) ex.flash_refine_k_base[l] = 12 * perK_back + l * perK_ref;
+    ex.flash_prev_k = ex.vk.make_buffer(totalK, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false);
+    ex.flash_prev_v = ex.vk.make_buffer(totalK, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false);
+    ex.flash_new_k = ex.vk.make_buffer(perK_ref, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false);
+    ex.flash_new_v = ex.vk.make_buffer(perK_ref, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false);
+  }
+  ex.mod_table = ex.vk.make_buffer(30ull * 6 * 3072 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+  ex.normout_mod = ex.vk.make_buffer(2ull * 3072 * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+  ex.out_frames_host = ex.vk.make_buffer(61ull * 960 * 1280 * 3, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true);
+  ex.recycle_buf = ex.vk.make_buffer(2ull * 60 * 80 * 48 * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+  ex.arena.init(ex.vk, (uint64_t)arena_mb * 1024 * 1024);
+  ex.vk.record_begin();
+  ex.vk.vkCmdFillBuffer(ex.vk.cmd, ex.arena.buf, 0, ex.arena.size, 0);
+  ex.vk.barrier_all();
+  ex.vk.record_end_submit();
+  ex.log_budget("after-persistent-alloc");
+
+  // stages
+  if (ex.stage == "cond") {
+    stage_conditioning(ex);
+  } else if (ex.stage == "dit") {
+    stage_conditioning(ex);
+    stage_dit(ex);
+  } else if (ex.stage == "dec") {
+    ex.decode_inline = true;
+    stage_conditioning(ex);
+    stage_dit(ex);
+  } else {
+    ex.decode_inline = true;
+    stage_conditioning(ex);
+    stage_dit(ex);
+  }
+  if (!ex.out_frames_file.empty() && ex.out_frames_host.mapped) {
+    size_t nbytes = (size_t)ex.out_frames_written * 3686400ull;
+    FILE* fo = fopen(ex.out_frames_file.c_str(), "wb");
+    if (!fo) { fprintf(stderr, "cannot open out-frames %s\n", ex.out_frames_file.c_str()); exit(1); }
+    size_t wr = fwrite(ex.out_frames_host.mapped, 1, nbytes, fo);
+    fclose(fo);
+    printf("[out] wrote %zu bytes (%d frames) to %s\n", wr, ex.out_frames_written, ex.out_frames_file.c_str());
+  }
+  ex.log_budget("end");
+  printf("[arena] high_water=%llu / %llu bytes (%.1f%%)\n",
+         (unsigned long long)ex.arena.high_water, (unsigned long long)ex.arena.size,
+         100.0 * ex.arena.high_water / ex.arena.size);
+  return 0;
+}

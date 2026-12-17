@@ -1,0 +1,27 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer QinW { uint qinW[]; };
+layout(set = 0, binding = 1) writeonly buffer QoutW { uint qoutW[]; };
+layout(set = 0, binding = 2) readonly buffer FlashCos { float fcos[]; };
+layout(set = 0, binding = 3) readonly buffer FlashSin { float fsin[]; };
+layout(push_constant) uniform PC { uint totalWords; uint curTokens; uint qFrameBase; } pc;
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  if (idx >= pc.totalWords) return;
+  uint word = idx % 256u;          // 512 channels / 2 = 256 words per token
+  uint token = idx / 256u;
+  uint head = word / 32u;
+  uint pair = word % 32u;
+  uint frameLocal = token / 4800u;
+  uint tpos = pc.qFrameBase + frameLocal;
+  uint tokInFrame = token % 4800u;
+  uint w = qinW[token * 256u + head * 32u + pair];
+  uint tbl = (tpos * 4800u + tokInFrame) * 64u + pair * 2u;
+  float c = fcos[tbl], s = fsin[tbl];
+  float ve = bf2f(w & 0xffffu), vo = bf2f(w >> 16u);
+  uint oe = f2bf(ve * c - vo * s), oo = f2bf(ve * s + vo * c);
+  uint outWord = ((head * pc.curTokens + token) * 32u + pair);
+  qoutW[outWord] = (oe & 0xffffu) | (oo << 16u);
+}

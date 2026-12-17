@@ -1,0 +1,38 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer RawW { uint rawW[]; };
+layout(set = 0, binding = 1) writeonly buffer OutW { uint outW[]; };
+layout(push_constant) uniform PC { uint totalWords; uint Tpad; uint Hpad; uint Wpad; uint leftPad; } pc;
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  if (idx >= pc.totalWords) return;
+  uint wp = idx % 384u;          // 768 channels / 2
+  uint pix = idx / 384u;
+  uint xp = pix % pc.Wpad;
+  uint tmp = pix / pc.Wpad;
+  uint yp = tmp % pc.Hpad;
+  uint tp = tmp / pc.Hpad;
+  uint bits0 = 0u, bits1 = 0u;
+  bool inside = (yp >= 1u && yp <= 60u && xp >= 1u && xp <= 80u);
+  if (inside) {
+    uint yg = yp - 1u;
+    uint xg = xp - 1u;
+    uint srcT = (tp < pc.leftPad) ? 0u : (tp - pc.leftPad);
+    for (uint j = 0u; j < 2u; ++j) {
+      uint c = wp * 2u + j;
+      uint rgb = c >> 8u;
+      uint sub = c & 255u;
+      uint hy = sub >> 4u;
+      uint wx = sub & 15u;
+      uint iy = yg * 16u + hy;
+      uint ix = xg * 16u + wx;
+      uint byteIdx = ((srcT * 960u + iy) * 1280u + ix) * 3u + rgb;
+      uint ub = (rawW[byteIdx >> 2u] >> ((byteIdx & 3u) * 8u)) & 255u;
+      float v = float(ub) / 127.5 - 1.0;
+      uint bits = f2bf(v);
+      if (j == 0u) bits0 = bits; else bits1 = bits;
+    }
+  }
+  outW[idx] = (bits0 & 0xffffu) | (bits1 << 16u);
+}

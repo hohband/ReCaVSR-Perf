@@ -1,0 +1,19 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer CurKW { uint curKW[]; };
+layout(set = 0, binding = 1) readonly buffer CurVW { uint curVW[]; };
+layout(set = 0, binding = 2) writeonly buffer CacheKW { uint cacheKW[]; };
+layout(set = 0, binding = 3) writeonly buffer CacheVW { uint cacheVW[]; };
+layout(push_constant) uniform PC { uint nCopy; uint srcFrame[6]; uint dstSlot[6]; } pc;
+void main() {
+  uint wg = gl_WorkGroupID.x;
+  uint ci = wg / 1200u;
+  uint tok = wg % 1200u;
+  if (ci >= pc.nCopy) return;
+  uint srcBase = (pc.srcFrame[ci] * 1200u + tok) * 1536u;
+  uint dstBase = (pc.dstSlot[ci] * 1200u + tok) * 1536u;
+  for (uint p = gl_LocalInvocationIndex; p < 1536u; p += 256u) {
+    cacheKW[dstBase + p] = curKW[srcBase + p];
+    cacheVW[dstBase + p] = curVW[srcBase + p];
+  }
+}
