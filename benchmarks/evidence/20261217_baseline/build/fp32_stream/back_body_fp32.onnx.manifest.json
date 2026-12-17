@@ -1,0 +1,75 @@
+{
+  "kind": "BackGraph",
+  "case": "B1",
+  "dtype": "float32",
+  "inputs": [
+    {
+      "name": "hidden",
+      "shape": [
+        1,
+        2400,
+        3072
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "noise",
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "out_shift",
+      "shape": [
+        1,
+        1,
+        3072
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "out_scale",
+      "shape": [
+        1,
+        1,
+        3072
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "proj_out_w",
+      "shape": [
+        192,
+        3072
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "proj_out_b",
+      "shape": [
+        192
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "result",
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "onnx_path": "benchmarks\\export\\fp32_stream\\b1\\back_body_fp32.onnx",
+  "export_s": 1.702464299974963
+}

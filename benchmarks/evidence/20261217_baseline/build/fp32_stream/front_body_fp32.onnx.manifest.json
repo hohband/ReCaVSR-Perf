@@ -1,0 +1,170 @@
+{
+  "kind": "FrontGraph",
+  "case": "B1",
+  "dtype": "float32",
+  "inputs": [
+    {
+      "name": "lq_c1_in",
+      "shape": [
+        1,
+        3,
+        10,
+        960,
+        1280
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "conv2_prev2",
+      "shape": [
+        1,
+        2048,
+        2,
+        60,
+        80
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "noise",
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "recycle",
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "lq_conv1_w",
+      "shape": [
+        2048,
+        768,
+        4,
+        3,
+        3
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "lq_conv1_b",
+      "shape": [
+        2048
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "lq_norm1_w",
+      "shape": [
+        2048
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "lq_conv2_w",
+      "shape": [
+        3072,
+        2048,
+        4,
+        3,
+        3
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "lq_conv2_b",
+      "shape": [
+        3072
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "lq_norm2_w",
+      "shape": [
+        3072
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "lq_out_w",
+      "shape": [
+        3072,
+        3072
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "lq_out_b",
+      "shape": [
+        3072
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "patch_w",
+      "shape": [
+        3072,
+        192
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "patch_b",
+      "shape": [
+        3072
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "sr_w",
+      "shape": [
+        3072,
+        3072
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "sr_b",
+      "shape": [
+        3072
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "hidden",
+      "shape": [
+        1,
+        2400,
+        3072
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "conv2_next",
+      "shape": [
+        1,
+        2048,
+        2,
+        60,
+        80
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "onnx_path": "benchmarks\\export\\fp32_stream\\b1\\front_body_fp32.onnx",
+  "export_s": 2.0541232998948544
+}

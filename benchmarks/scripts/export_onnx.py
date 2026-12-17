@@ -732,6 +732,16 @@ class ExportFlashDecoderStep(nn.Module):
             mask.to(ad),
         )
 
+        if ad == torch.float32:
+            # ORT CUDA EP's Memory Efficient Attention rejects FP32 GQA; expand
+            # KV groups explicitly so FP32 attention stays pure FP32 without GQA.
+            repeat = self.num_heads // self.num_kv_groups
+            k_att_eff = k_att.repeat_interleave(repeat, dim=1)
+            v_att_eff = v_att.repeat_interleave(repeat, dim=1)
+            enable_gqa = False
+        else:
+            k_att_eff, v_att_eff = k_att, v_att
+            enable_gqa = True
         if current_frames > 1:
             qf = current_frames
             q_in = (
@@ -739,18 +749,24 @@ class ExportFlashDecoderStep(nn.Module):
                 .permute(0, 2, 1, 3, 4)
                 .reshape(b * qf, self.num_heads, self.span, self.head_dim)
             )
+            kv_heads = k_att_eff.shape[1]
             k_in = (
-                k_att.unsqueeze(1)
-                .expand(b, qf, self.num_kv_groups, nf * self.span, self.head_dim)
-                .reshape(b * qf, self.num_kv_groups, nf * self.span, self.head_dim)
+                k_att_eff.unsqueeze(1)
+                .expand(b, qf, kv_heads, nf * self.span, self.head_dim)
+                .reshape(b * qf, kv_heads, nf * self.span, self.head_dim)
             )
             v_in = (
-                v_att.unsqueeze(1)
-                .expand(b, qf, self.num_kv_groups, nf * self.span, self.head_dim)
-                .reshape(b * qf, self.num_kv_groups, nf * self.span, self.head_dim)
+                v_att_eff.unsqueeze(1)
+                .expand(b, qf, kv_heads, nf * self.span, self.head_dim)
+                .reshape(b * qf, kv_heads, nf * self.span, self.head_dim)
             )
             attended = F.scaled_dot_product_attention(
-                q_in, k_in, v_in, attn_mask=mask_att, dropout_p=0.0, enable_gqa=True
+                q_in,
+                k_in,
+                v_in,
+                attn_mask=mask_att,
+                dropout_p=0.0,
+                enable_gqa=enable_gqa,
             )
             attended = (
                 attended.view(b, qf, self.num_heads, self.span, self.head_dim)
@@ -760,11 +776,11 @@ class ExportFlashDecoderStep(nn.Module):
         else:
             attended = F.scaled_dot_product_attention(
                 q_att,
-                k_att,
-                v_att,
+                k_att_eff,
+                v_att_eff,
                 attn_mask=mask_att,
                 dropout_p=0.0,
-                enable_gqa=True,
+                enable_gqa=enable_gqa,
             )
         attended = attended.to(q_rot.dtype).transpose(1, 2).reshape(b, tokens, self.dim)
         return attn.output(attended), raw_k, raw_v
