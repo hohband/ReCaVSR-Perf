@@ -89,10 +89,16 @@ void main() {
   float rmax0 = -1e30, rmax1 = -1e30, rmax2 = -1e30, rmax3 = -1e30;
   float rsum0 = 0.0, rsum1 = 0.0, rsum2 = 0.0, rsum3 = 0.0;
   const float SCALE = inversesqrt(128.0) * 1.4426950408889634;
-  uint nTiles = pc.nPlanes * 75u;
-  for (uint ti = 0u; ti < nTiles; ++ti) {
-    uint plane = ti / 75u;
-    uint kt = ti % 75u;
+  // Query tokens token0..token0+15 span rows [qr0, qr1] within a 1200-token frame.
+  // Their visible key rows are the union [topMin, topMax+22); skip key tiles outside it.
+  uint qr0 = (token0 % 1200u) / 40u;
+  uint qr1 = ((token0 % 1200u) + 15u) / 40u;
+  uint topMin = qr0 > 11u ? min(qr0 - 11u, 8u) : 0u;
+  uint topMax = qr1 > 11u ? min(qr1 - 11u, 8u) : 0u;
+  uint ktStart = (topMin * 40u) / 16u;
+  uint ktEnd = min(75u, (topMax * 40u + 22u * 40u + 15u) / 16u);
+  for (uint plane = 0u; plane < pc.nPlanes; ++plane) {
+   for (uint kt = ktStart; kt < ktEnd; ++kt) {
     uint kTokenPlane = kt * 16u;
     uint kRow = kTokenPlane / 40u + (colN / 40u); // colN<16; row offset for wrap
     // exact key row for this lane's column (token in plane)
@@ -189,6 +195,7 @@ void main() {
     coopMatLoad(Vb, v, kbase + 112u, LDA, gl_CooperativeMatrixLayoutRowMajor);
     acc7 = coopMatMulAdd(Pf, Vb, acc7);
     memoryBarrierShared(); subgroupBarrier();
+   }
   }
   float is0 = 1.0 / max(rsum0, 1e-20), is1 = 1.0 / max(rsum1, 1e-20), is2 = 1.0 / max(rsum2, 1e-20), is3 = 1.0 / max(rsum3, 1e-20);
   acc0 = scaleAcc(acc0, is0, is1, is2, is3);

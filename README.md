@@ -41,7 +41,10 @@ weights.
 > 环境、权重、性能基线、已验证的冒烟命令与已知坑见
 > [docs/本地环境与性能基线-20261217.md](docs/本地环境与性能基线-20261217.md)；
 > 性能优化交接（PyTorch/ONNX/TensorRT 基线、原生 CUDA、AMD Vulkan）见
-> [docs/性能优化交接-20261217.md](docs/性能优化交接-20261217.md)。
+> [docs/性能优化交接-20261217.md](docs/性能优化交接-20261217.md)；
+> 最终汇总报告见 [docs/最终报告-20261217.md](docs/最终报告-20261217.md)，
+> 各阶段详见 [NVIDIA 原生 CUDA](docs/NVIDIA原生CUDA-20261217.md) 与
+> [AMD Vulkan 执行器](docs/Vulkan执行器-20261217.md)。
 
 **Requirements:** Linux x86-64, Python 3.11–3.13, an NVIDIA GPU, and a CUDA
 13.0-compatible driver. Install [uv](https://docs.astral.sh/uv/getting-started/installation/)

@@ -1,0 +1,20 @@
+Microsoft (R) COFF/PE Dumper Version 14.36.32535.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file benchmarks\vulkan_executor\recavsr_vulkan.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    KERNEL32.dll
+
+  Summary
+
+        3000 .data
+        4000 .pdata
+       1A000 .rdata
+        1000 .reloc
+       58000 .text
+        1000 _RDATA

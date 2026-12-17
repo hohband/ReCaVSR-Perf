@@ -1,0 +1,17 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer AW { uint aW[]; };
+layout(set = 0, binding = 1) writeonly buffer OW { uint oW[]; };
+layout(push_constant) uniform PC { uint wordsPerRow; uint strideWords; } pc;
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+float gelu(float x) { return 0.5 * x * (1.0 + tanh(0.7978845608028654 * (x + 0.044715 * x * x * x))); }
+void main() {
+  uint word = gl_GlobalInvocationID.x;
+  uint row = gl_GlobalInvocationID.y;
+  if (word >= pc.wordsPerRow) return;
+  uint i = row * pc.strideWords + word;
+  uint a = aW[i];
+  float y0 = gelu(bf2f(a & 0xffffu)), y1 = gelu(bf2f(a >> 16u));
+  oW[i] = (f2bf(y0) & 0xffffu) | (f2bf(y1) << 16u);
+}

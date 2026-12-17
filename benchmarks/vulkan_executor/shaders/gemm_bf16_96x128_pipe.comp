@@ -1,0 +1,207 @@
+#version 450
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float32 : require
+
+// BF16 GEMM: C[M,N] = A[M,K] @ B_T[K,N] (+ bias), f32 accumulator, BF16 output.
+// Tile 96x128 per 256-thread WG (4 wave64 subgroups; each computes 48x64 = 12 16x16 tiles).
+// Direct-global coopMatLoad, 8x8 workgroup swizzle for L2 reuse.
+// A: [Mpad, lda] bf16 row-major; B_T: [K, ldb] bf16 row-major; C: [Mpad, ldc] bf16.
+// Mpad = gridM*96, Npad = gridN*128, K must be multiple of 16.
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer Ab { bfloat16_t a[]; };
+layout(set = 0, binding = 1) readonly buffer Bb { bfloat16_t b[]; };
+layout(set = 0, binding = 2) writeonly buffer Cb { uint c32[]; };
+layout(set = 0, binding = 3) readonly buffer BiasB { bfloat16_t bias[]; };
+layout(push_constant) uniform PC {
+  uint M;        // padded M (gridM * 96)
+  uint N;        // padded N (gridN * 128)
+  uint K;
+  uint lda;
+  uint ldb;
+  uint ldc;
+  uint biasBase;
+  uint hasBias;
+  uint G;
+} pc;
+
+uint f2bf(float f) {
+  uint b = floatBitsToUint(f);
+  uint lsb = (b >> 16u) & 1u;
+  b += 0x7fffu + lsb;
+  return b >> 16u;
+}
+uint pack2(float a, float b) {
+  return (f2bf(a) & 0xffffu) | (f2bf(b) << 16u);
+}
+// RDNA4 wave64 16x16 accumulator layout: lane l component c =
+// element (m = ((l>>4)&1)*8 + (l>>5)*4 + c, n = l%16).
+// Gather 4 consecutive columns for one row per lane and store packed BF16 pairs.
+void storeTile(coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C,
+               uint lane, uint row0, uint col0, uint ldc) {
+  const uint q = lane & 3u;
+  const uint mrow = ((lane >> 4u) & 1u) * 8u + (lane >> 5u) * 4u + q;
+  const uint co = lane & 12u;
+  float q0 = subgroupShuffleXor((q & 1u) == 0u ? C[1] : C[0], 1u);
+  float q1 = subgroupShuffleXor((q & 1u) == 0u ? C[3] : C[2], 1u);
+  vec2 pairA = (q & 1u) == 0u ? vec2(C[0], q0) : vec2(q0, C[1]);
+  vec2 pairB = (q & 1u) == 0u ? vec2(C[2], q1) : vec2(q1, C[3]);
+  vec2 other = subgroupShuffleXor((q & 2u) == 0u ? pairB : pairA, 2u);
+  vec2 lo = (q & 2u) == 0u ? pairA : other;
+  vec2 hi = (q & 2u) == 0u ? other : pairB;
+  uint elem = (row0 + mrow) * ldc + col0 + co;
+  uint w = elem >> 1u;
+  c32[w] = pack2(lo.x, lo.y);
+  c32[w + 1u] = pack2(hi.x, hi.y);
+}
+
+void main() {
+  const uint G = pc.G;
+  uint gridM = pc.M / 96u;
+  uint gridN = pc.N / 128u;
+  uint nGroups = (gridN + G - 1u) / G;
+  uint id = gl_WorkGroupID.x;
+  uint groupIdx = id / (G * G);
+  uint within = id % (G * G);
+  uint mg = groupIdx / nGroups;
+  uint ng = groupIdx % nGroups;
+  uint mTile = mg * G + (within / G);
+  uint nTile = ng * G + (within % G);
+  if (mTile >= gridM || nTile >= gridN) return;
+
+  uint m0 = mTile * 96u;
+  uint n0 = nTile * 128u;
+  uint lane = gl_SubgroupInvocationID;
+  uint sg = gl_LocalInvocationIndex >> 6u;
+  uint mBase = m0 + (sg >> 1u) * 48u;
+  uint nBase = n0 + (sg & 1u) * 64u;
+
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c00;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c01;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c02;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c03;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c10;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c11;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c12;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c13;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c20;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c21;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c22;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c23;
+
+  // Initialise accumulators with bias (coopmat component layout on RDNA4:
+  // lane l component c = element (m = ((l>>4)&1)*8 + (l>>5)*4 + c, n = l%16)).
+  float b0 = 0.0, b1 = 0.0, b2 = 0.0, b3 = 0.0;
+  if (pc.hasBias != 0u) {
+    uint col = lane & 15u;
+    b0 = float(bias[pc.biasBase + nBase + col]);
+    b1 = float(bias[pc.biasBase + nBase + 16u + col]);
+    b2 = float(bias[pc.biasBase + nBase + 32u + col]);
+    b3 = float(bias[pc.biasBase + nBase + 48u + col]);
+  }
+  c00 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b0);
+  c10 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b0);
+  c20 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b0);
+  c01 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b1);
+  c11 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b1);
+  c21 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b1);
+  c02 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b2);
+  c12 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b2);
+  c22 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b2);
+  c03 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
+  c13 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
+  c23 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(b3);
+
+  uint aRow0 = mBase * pc.lda;
+  uint aRow1 = (mBase + 16u) * pc.lda;
+  uint aRow2 = (mBase + 32u) * pc.lda;
+  uint bCol0 = nBase;
+  uint bCol1 = nBase + 16u;
+  uint bCol2 = nBase + 32u;
+  uint bCol3 = nBase + 48u;
+
+  coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A0, A1, A2, D0, D1, D2;
+  coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> B0, B1, B2, B3, E0, E1, E2, E3;
+  coopMatLoad(A0, a, aRow0, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
+  coopMatLoad(A1, a, aRow1, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
+  coopMatLoad(A2, a, aRow2, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
+  coopMatLoad(B0, b, bCol0, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
+  coopMatLoad(B1, b, bCol1, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
+  coopMatLoad(B2, b, bCol2, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
+  coopMatLoad(B3, b, bCol3, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
+
+  for (uint kk = 0u; kk + 32u <= pc.K; kk += 32u) {
+    uint boff1 = (kk + 16u) * pc.ldb;
+    coopMatLoad(D0, a, aRow0 + kk + 16u, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(D1, a, aRow1 + kk + 16u, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(D2, a, aRow2 + kk + 16u, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(E0, b, boff1 + bCol0, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(E1, b, boff1 + bCol1, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(E2, b, boff1 + bCol2, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(E3, b, boff1 + bCol3, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
+    c00 = coopMatMulAdd(A0, B0, c00);
+    c01 = coopMatMulAdd(A0, B1, c01);
+    c02 = coopMatMulAdd(A0, B2, c02);
+    c03 = coopMatMulAdd(A0, B3, c03);
+    c10 = coopMatMulAdd(A1, B0, c10);
+    c11 = coopMatMulAdd(A1, B1, c11);
+    c12 = coopMatMulAdd(A1, B2, c12);
+    c13 = coopMatMulAdd(A1, B3, c13);
+    c20 = coopMatMulAdd(A2, B0, c20);
+    c21 = coopMatMulAdd(A2, B1, c21);
+    c22 = coopMatMulAdd(A2, B2, c22);
+    c23 = coopMatMulAdd(A2, B3, c23);
+    if (kk + 32u < pc.K) {
+      uint boff0 = (kk + 32u) * pc.ldb;
+      coopMatLoad(A0, a, aRow0 + kk + 32u, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(A1, a, aRow1 + kk + 32u, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(A2, a, aRow2 + kk + 32u, pc.lda, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(B0, b, boff0 + bCol0, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(B1, b, boff0 + bCol1, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(B2, b, boff0 + bCol2, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
+      coopMatLoad(B3, b, boff0 + bCol3, pc.ldb, gl_CooperativeMatrixLayoutRowMajor);
+    }
+    c00 = coopMatMulAdd(D0, E0, c00);
+    c01 = coopMatMulAdd(D0, E1, c01);
+    c02 = coopMatMulAdd(D0, E2, c02);
+    c03 = coopMatMulAdd(D0, E3, c03);
+    c10 = coopMatMulAdd(D1, E0, c10);
+    c11 = coopMatMulAdd(D1, E1, c11);
+    c12 = coopMatMulAdd(D1, E2, c12);
+    c13 = coopMatMulAdd(D1, E3, c13);
+    c20 = coopMatMulAdd(D2, E0, c20);
+    c21 = coopMatMulAdd(D2, E1, c21);
+    c22 = coopMatMulAdd(D2, E2, c22);
+    c23 = coopMatMulAdd(D2, E3, c23);
+  }
+  if ((pc.K & 16u) != 0u) {
+    c00 = coopMatMulAdd(A0, B0, c00);
+    c01 = coopMatMulAdd(A0, B1, c01);
+    c02 = coopMatMulAdd(A0, B2, c02);
+    c03 = coopMatMulAdd(A0, B3, c03);
+    c10 = coopMatMulAdd(A1, B0, c10);
+    c11 = coopMatMulAdd(A1, B1, c11);
+    c12 = coopMatMulAdd(A1, B2, c12);
+    c13 = coopMatMulAdd(A1, B3, c13);
+    c20 = coopMatMulAdd(A2, B0, c20);
+    c21 = coopMatMulAdd(A2, B1, c21);
+    c22 = coopMatMulAdd(A2, B2, c22);
+    c23 = coopMatMulAdd(A2, B3, c23);
+  }
+
+  storeTile(c00, lane, mBase, nBase, pc.ldc);
+  storeTile(c01, lane, mBase, nBase + 16u, pc.ldc);
+  storeTile(c02, lane, mBase, nBase + 32u, pc.ldc);
+  storeTile(c03, lane, mBase, nBase + 48u, pc.ldc);
+  storeTile(c10, lane, mBase + 16u, nBase, pc.ldc);
+  storeTile(c11, lane, mBase + 16u, nBase + 16u, pc.ldc);
+  storeTile(c12, lane, mBase + 16u, nBase + 32u, pc.ldc);
+  storeTile(c13, lane, mBase + 16u, nBase + 48u, pc.ldc);
+  storeTile(c20, lane, mBase + 32u, nBase, pc.ldc);
+  storeTile(c21, lane, mBase + 32u, nBase + 16u, pc.ldc);
+  storeTile(c22, lane, mBase + 32u, nBase + 32u, pc.ldc);
+  storeTile(c23, lane, mBase + 32u, nBase + 48u, pc.ldc);
+}

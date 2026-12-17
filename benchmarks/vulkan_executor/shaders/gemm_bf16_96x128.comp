@@ -25,6 +25,7 @@ layout(push_constant) uniform PC {
   uint ldc;
   uint biasBase;
   uint hasBias;
+  uint G;
 } pc;
 
 uint f2bf(float f) {
@@ -58,7 +59,7 @@ void storeTile(coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>
 }
 
 void main() {
-  const uint G = 8u;
+  const uint G = pc.G;
   uint gridM = pc.M / 96u;
   uint gridN = pc.N / 128u;
   uint nGroups = (gridN + G - 1u) / G;

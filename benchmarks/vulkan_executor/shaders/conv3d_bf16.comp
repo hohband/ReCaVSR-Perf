@@ -27,6 +27,8 @@ layout(push_constant) uniform PC {
   uint strideS;   // spatial stride (1 or 2)
   uint strideT;   // temporal stride (2)
   uint hasBias;
+  uint GM;
+  uint GN;
 } pc;
 
 uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
@@ -50,17 +52,18 @@ void storeTile(coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>
 }
 
 void main() {
-  const uint G = 8u;
+  const uint GM = pc.GM;
+  const uint GN = pc.GN;
   uint gridSeg = (pc.nSegs + 5u) / 6u;
   uint gridN = pc.Np / 128u;
-  uint nGroups = (gridN + G - 1u) / G;
+  uint nGroups = (gridN + GN - 1u) / GN;
   uint id = gl_WorkGroupID.x;
-  uint groupIdx = id / (G * G);
-  uint within = id % (G * G);
+  uint groupIdx = id / (GM * GN);
+  uint within = id % (GM * GN);
   uint mg = groupIdx / nGroups;
   uint ng = groupIdx % nGroups;
-  uint segTile = mg * G + (within / G);
-  uint nTile = ng * G + (within % G);
+  uint segTile = mg * GM + (within / GN);
+  uint nTile = ng * GN + (within % GN);
   if (segTile >= gridSeg || nTile >= gridN) return;
 
   uint wgSegBase = segTile * 6u;

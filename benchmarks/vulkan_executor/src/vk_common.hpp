@@ -65,6 +65,13 @@ struct VkRuntime {
   VkDevice dev = VK_NULL_HANDLE;
   VkQueue queue = VK_NULL_HANDLE;
   uint32_t qfi = 0;
+  uint32_t xfer_qfi = 0;
+  bool has_xfer_queue = false;
+  VkQueue xfer_queue = VK_NULL_HANDLE;
+  VkCommandPool xfer_pool = VK_NULL_HANDLE;
+  VkCommandBuffer xfer_cmd = VK_NULL_HANDLE;
+  VkFence xfer_fence = VK_NULL_HANDLE;
+  bool xfer_in_flight = false;
   VkPhysicalDeviceProperties props{};
   VkPhysicalDeviceMemoryProperties memProps{};
   bool has_memory_budget = false;
@@ -158,6 +165,8 @@ struct VkRuntime {
   Buffer make_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool host_visible, bool prefer_cached = true);
   void destroy_buffer(Buffer& b);
   void submit_sync();
+  void xfer_submit_copy(VkBuffer src, VkBuffer dst, uint64_t size);
+  void xfer_wait();
   void record_begin();
   void record_end_submit();
   void barrier_all();
@@ -251,15 +260,29 @@ void VkRuntime::init(const char* spv_dir_) {
   qfi = 0;
   for (uint32_t i = 0; i < nqf; ++i)
     if ((qfs[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && (qfs[i].queueFlags & VK_QUEUE_TRANSFER_BIT)) { qfi = i; break; }
-  float prio = 1.f;
-  VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
-  qci.queueFamilyIndex = qfi; qci.queueCount = 1; qci.pQueuePriorities = &prio;
+  // Prefer a transfer-only queue family for asynchronous weight streaming.
+  has_xfer_queue = false;
+  for (uint32_t i = 0; i < nqf; ++i) {
+    bool t = (qfs[i].queueFlags & VK_QUEUE_TRANSFER_BIT) != 0;
+    bool gc = (qfs[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) != 0;
+    if (t && !gc && qfs[i].queueCount > 0) { xfer_qfi = i; has_xfer_queue = true; break; }
+  }
+  if (!has_xfer_queue) xfer_qfi = qfi;
+  float prio = 1.f, xprio = 1.f;
+  VkDeviceQueueCreateInfo qci[2]{};
+  uint32_t nqci = 0;
+  qci[nqci].sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+  qci[nqci].queueFamilyIndex = qfi; qci[nqci].queueCount = 1; qci[nqci].pQueuePriorities = &prio; nqci++;
+  if (has_xfer_queue) {
+    qci[nqci].sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+    qci[nqci].queueFamilyIndex = xfer_qfi; qci[nqci].queueCount = 1; qci[nqci].pQueuePriorities = &xprio; nqci++;
+  }
   std::vector<const char*> en;
   if (ext_coop) en.push_back(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME);
   if (ext_bf16) en.push_back(VK_KHR_SHADER_BFLOAT16_EXTENSION_NAME);
   if (ext_budget) en.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
   VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
-  dci.pNext = &ef; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
+  dci.pNext = &ef; dci.queueCreateInfoCount = nqci; dci.pQueueCreateInfos = qci;
   dci.enabledExtensionCount = (uint32_t)en.size(); dci.ppEnabledExtensionNames = en.empty() ? nullptr : en.data();
   VK_CHECK(vkCreateDevice(pd, &dci, nullptr, &dev));
 
@@ -324,6 +347,18 @@ void VkRuntime::init(const char* spv_dir_) {
 
   vkGetDeviceQueue(dev, qfi, 0, &queue);
   create_cmd_and_desc();
+  if (has_xfer_queue) {
+    vkGetDeviceQueue(dev, xfer_qfi, 0, &xfer_queue);
+    VkCommandPoolCreateInfo xcpci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    xcpci.queueFamilyIndex = xfer_qfi;
+    xcpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    VK_CHECK(vkCreateCommandPool(dev, &xcpci, nullptr, &xfer_pool));
+    VkCommandBufferAllocateInfo xcbai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    xcbai.commandPool = xfer_pool; xcbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; xcbai.commandBufferCount = 1;
+    VK_CHECK(vkAllocateCommandBuffers(dev, &xcbai, &xfer_cmd));
+    VkFenceCreateInfo xfci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    VK_CHECK(vkCreateFence(dev, &xfci, nullptr, &xfer_fence));
+  }
 }
 
 void VkRuntime::create_device() {}
@@ -419,6 +454,28 @@ void VkRuntime::submit_sync() {
   si.commandBufferCount = 1; si.pCommandBuffers = &cmd;
   VK_CHECK(vkQueueSubmit(queue, 1, &si, fence));
   VK_CHECK(vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX));
+}
+
+void VkRuntime::xfer_submit_copy(VkBuffer src, VkBuffer dst, uint64_t size) {
+  if (!has_xfer_queue) { fprintf(stderr, "no dedicated transfer queue\n"); exit(1); }
+  if (xfer_in_flight) { fprintf(stderr, "xfer queue already busy\n"); exit(1); }
+  VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+  bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+  VK_CHECK(vkBeginCommandBuffer(xfer_cmd, &bi));
+  VkBufferCopy c{0, 0, size};
+  vkCmdCopyBuffer(xfer_cmd, src, dst, 1, &c);
+  VK_CHECK(vkEndCommandBuffer(xfer_cmd));
+  vkResetFences(dev, 1, &xfer_fence);
+  VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+  si.commandBufferCount = 1; si.pCommandBuffers = &xfer_cmd;
+  VK_CHECK(vkQueueSubmit(xfer_queue, 1, &si, xfer_fence));
+  xfer_in_flight = true;
+}
+
+void VkRuntime::xfer_wait() {
+  if (!xfer_in_flight) return;
+  VK_CHECK(vkWaitForFences(dev, 1, &xfer_fence, VK_TRUE, UINT64_MAX));
+  xfer_in_flight = false;
 }
 
 void VkRuntime::record_begin() {

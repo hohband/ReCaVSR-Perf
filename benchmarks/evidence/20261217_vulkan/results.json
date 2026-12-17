@@ -1,0 +1,351 @@
+{
+  "date": "2026-12-17",
+  "phase": "Phase 3 AMD Vulkan executor (B1 complete, optimized pass)",
+  "case": "B1",
+  "input": {
+    "path": "assets/bench/demo_2.mp4",
+    "sha256": "18ec399da9018ef5072975660ba888fd723b67ffd0d87b607a8c4ed8edf00319",
+    "frames": 61,
+    "input_resolution": "320x240",
+    "output_resolution": "1280x960",
+    "scale": 4,
+    "seed": 42,
+    "color_fix": "none",
+    "decoder": "flashdecoder"
+  },
+  "target_environment": {
+    "ssh_alias": "win-6800xt",
+    "hostname": "WIN9600XT",
+    "os": "Windows 10 Pro 10.0.19045",
+    "gpu": "AMD Radeon RX 9060 XT (RDNA4, 8 GB)",
+    "driver": "32.0.32029.2010",
+    "vulkan_api": "1.4.359",
+    "vulkan_loader_dll_version": "1.4.357.0",
+    "cpu": "Intel Xeon E5-2630 v4",
+    "system_ram": "63.8 GiB",
+    "network": "offline (no internet)",
+    "device_memory_heap0_bytes": 8271167488,
+    "device_memory_budget_bytes": 7403888128,
+    "heap2_bytes": 268435456,
+    "heap2_budget_bytes": 240288464
+  },
+  "build": {
+    "compiler": "MSVC cl 19.36 (Visual Studio 2022 Community, toolset 14.36.32532, x64)",
+    "vulkan_headers": "C:/Users/hohba/avc_vk_work/Vulkan-Headers/include (header version 371)",
+    "glslang": "16.7.0 (C:/Users/hohba/avc_vk_work/glslang/bin/glslang.exe), target-env vulkan1.3 -V",
+    "executor_sha256": "967d78b6881151f53681dfde83cb2293a9dbd2ca2e6f8f619ff40448ea05610c",
+    "executor_bytes": 489472,
+    "commands": [
+      "glslang.exe --target-env vulkan1.3 -V benchmarks/vulkan_executor/shaders/<name>.comp -o benchmarks/vulkan_executor/shaders/<name>.spv",
+      "call benchmarks\\vulkan_executor\\scripts\\build_executor.cmd",
+      "scp benchmarks/vulkan_executor/recavsr_vulkan.exe win-6800xt:C:/recavsr_vk_exec/recavsr_vulkan.exe",
+      "scp benchmarks/vulkan_executor/shaders/*.spv win-6800xt:C:/recavsr_vk_exec/spv/",
+      "ssh win-6800xt \"cd C:\\\\recavsr_vk_exec && .\\\\recavsr_vulkan.exe --out-frames C:\\\\recavsr_vk_exec\\\\out61.bin\""
+    ],
+    "runtime_assets": {
+      "data_dir": "C:/recavsr_vk_exec/data",
+      "weights_bin": {
+        "bytes": 10718484480,
+        "sha256": "194434b2a4008a98e4f4758d82829fa6a2d914feaeac12c40f12b4fd8f9233ae"
+      },
+      "assets_bin": {
+        "bytes": 264704512,
+        "sha256": "f429bf716e26fe55c6a5a615711bc58e33dcf7513016700af0eca0dde41cc707"
+      },
+      "spv_dir": "C:/recavsr_vk_exec/spv"
+    },
+    "validated_binary_note": "5-run 7.572 s evidence/logs were produced by the previous rebuild (SHA-256 948a4250e238bc1506e47543e772e4e0886ae056342efde4f1eb5e2436610c81). The deployed rebuild 967d78b6881151f53681dfde83cb2293a9dbd2ca2e6f8f619ff40448ea05610c was compiled from byte-identical sources and SPIR-V hashes (all manifest source/shader hashes match), only PE metadata differs; re-run validation was blocked by an external sm_vk.exe job holding ~4-6 GB of the 8 GB GPU on win-6800xt (repeated vkAllocateMemory OOM / contaminated timings)."
+  },
+  "dependency_audit": {
+    "dumpbin_dependents": [
+      "KERNEL32.dll"
+    ],
+    "runtime_dynamic_loading": [
+      "vulkan-1.dll (LoadLibraryA + vkGetInstanceProcAddr, VK_NO_PROTOTYPES)"
+    ],
+    "external_inference_libs": "none (no PyTorch, ONNX Runtime, TensorRT, DirectML, CUDA, Vulkan SDK runtime DLL imports)",
+    "evidence_files": [
+      "dumpbin_dependents.txt",
+      "dumpbin_imports.txt"
+    ]
+  },
+  "architecture": {
+    "api": "Vulkan 1.3 compute via dynamically loaded vulkan-1.dll",
+    "precision": "BF16 weights (no quantization), FP32 cooperative-matrix accumulators, BF16 activations; FP32 norm/gating boundaries; FlashDecoder BF16 autocast-equivalent path (bit-identical output preserved across all optimizations)",
+    "weights": {
+      "mode": "BF16 hybrid resident + layer-streamed",
+      "resident_blocks": 11,
+      "streamed_blocks": 19,
+      "streaming": "dedicated transfer-only queue family (index 2) with double-buffered 327 MB stream buffers; prefetched overlapped with compute queue via per-block fence; host-resident streamed blocks in system RAM"
+    },
+    "memory": {
+      "arena_mb": 512,
+      "arena_high_water_bytes": 481099776,
+      "arena_high_water_pct": 89.6,
+      "heap0_usage_end_bytes": 7018553344,
+      "heap0_budget_bytes": 7403888128,
+      "heap0_free_budget_bytes": 385334784,
+      "heap0_usage_gib": 6.537,
+      "heap0_usage_gb": 7.019,
+      "heap2_usage_bytes": 0,
+      "note": "unchanged vs initial Phase 3 build; 6.537 GiB usage within 6.895 GiB budget and 8 GB nominal; arena preallocated, no runtime growth"
+    },
+    "kernels": {
+      "gemm": "BF16 cooperative-matrix GEMM 192x128 tile (4 wave64 subgroups, 24 16x16 accumulators, direct-global coopMatLoad, swizzle G=8, G=8 for K>4096); fallback 96x128/128x128 and pipelined 96x128 for tiny-M cases; DiT hidden/ffn buffers padded to 192-row multiples; LQ out_proj kept on 96x128 tile to preserve contiguous lqCond chunk layout",
+      "ffn_down": "GELU output activation row stride padded 14336->14384 (+48 elements; cache-set friendly) via stride-aware bf16_gelu_tanh_strided shader; measured prefix ffn_down 20.0ms -> 12.1ms in 192x128 microbench with padded A stride",
+      "conv3d": "implicit-GEMM causal Conv3d 4x3x3 with 12 output segments (192 pixels) x 128 channels per 256-thread WG (24 accum/subgroup), direct-global coopMatLoad, swizzle GM=GN=8",
+      "dit_self_attn": "paired 32-query tiles per subgroup sharing each K/V key-tile load (dit_self_attn32), window tile skipping, 4 subgroups per WG; bit-identical output",
+      "flash_decoder": "12 backbone + 2 refinement layers streaming KV, local GQA attention, 16 decoder steps; 1.087 s steady"
+    }
+  },
+  "timing_seconds": {
+    "boundary": "model_loop = 6 DiT steps (prefix 6 latent + 5 body 2-latent) + 16 FlashDecoder steps producing 61 raw RGB frames; excludes process start, weight load, one-time conditioning precompute and output file write.",
+    "process_runs": [
+      {
+        "run": 1,
+        "role": "warmup",
+        "vk_init": 0.75,
+        "load_weights": 6.53,
+        "conditioning": 0.52,
+        "model_loop": 7.513,
+        "dit": 6.433,
+        "decoder": 1.079,
+        "fps": 8.12,
+        "wall_powershell": 17.1271267,
+        "output_sha256": "21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72"
+      },
+      {
+        "run": 2,
+        "role": "warmup",
+        "vk_init": 0.15,
+        "load_weights": 6.44,
+        "conditioning": 0.52,
+        "model_loop": 7.523,
+        "dit": 6.44,
+        "decoder": 1.083,
+        "fps": 8.11,
+        "wall_powershell": 17.1072556,
+        "output_sha256": "21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72"
+      },
+      {
+        "run": 3,
+        "role": "steady",
+        "vk_init": 0.14,
+        "load_weights": 6.41,
+        "conditioning": 0.52,
+        "model_loop": 7.541,
+        "dit": 6.455,
+        "decoder": 1.085,
+        "fps": 8.09,
+        "wall_powershell": 17.0088406,
+        "output_sha256": "21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72"
+      },
+      {
+        "run": 4,
+        "role": "steady",
+        "vk_init": 0.14,
+        "load_weights": 6.43,
+        "conditioning": 0.51,
+        "model_loop": 7.608,
+        "dit": 6.521,
+        "decoder": 1.087,
+        "fps": 8.02,
+        "wall_powershell": 16.6463553,
+        "output_sha256": "21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72"
+      },
+      {
+        "run": 5,
+        "role": "steady",
+        "vk_init": 0.14,
+        "load_weights": 6.46,
+        "conditioning": 0.52,
+        "model_loop": 7.572,
+        "dit": 6.484,
+        "decoder": 1.088,
+        "fps": 8.06,
+        "wall_powershell": 16.6335142,
+        "output_sha256": "21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72"
+      }
+    ],
+    "steady_median": {
+      "model_loop": 7.572,
+      "dit": 6.484,
+      "decoder": 1.087,
+      "fps": 8.06,
+      "model_loop_min": 7.541,
+      "model_loop_max": 7.608,
+      "model_loop_plus_conditioning": 8.092,
+      "wall_e2e_median": 16.6463553,
+      "load_weights_median": 6.43,
+      "conditioning_median": 0.52,
+      "note": "2 warmup + 3 steady independent processes; steady median run3-5 = 7.572 s; all-5 median = 7.541 s"
+    },
+    "per_step_run5": [
+      {
+        "step": 0,
+        "kind": "prefix",
+        "latent_frames": 6,
+        "rgb_frames": 21,
+        "dit": 2.315,
+        "decoder": 0.4
+      },
+      {
+        "step": 1,
+        "kind": "body",
+        "latent_frames": 2,
+        "rgb_frames": 10,
+        "dit": 0.829,
+        "decoder": 0.137
+      },
+      {
+        "step": 2,
+        "kind": "body",
+        "latent_frames": 2,
+        "rgb_frames": 10,
+        "dit": 0.834,
+        "decoder": 0.138
+      },
+      {
+        "step": 3,
+        "kind": "body",
+        "latent_frames": 2,
+        "rgb_frames": 10,
+        "dit": 0.832,
+        "decoder": 0.138
+      },
+      {
+        "step": 4,
+        "kind": "body",
+        "latent_frames": 2,
+        "rgb_frames": 10,
+        "dit": 0.835,
+        "decoder": 0.138
+      },
+      {
+        "step": 5,
+        "kind": "body",
+        "latent_frames": 2,
+        "rgb_frames": 10,
+        "dit": 0.839,
+        "decoder": 0.138
+      }
+    ],
+    "comparisons": {
+      "pytorch_bf16_baseline_s": 12.606,
+      "speedup_vs_pytorch": 1.665,
+      "onnxruntime_fp16_s": 15.828,
+      "speedup_vs_ort_fp16": 2.09,
+      "tensorrt_fp16_s": 13.572,
+      "speedup_vs_trt_fp16": 1.792,
+      "tensorrt_fp32_s": 21.863,
+      "speedup_vs_trt_fp32": 2.887,
+      "native_cuda_s": 7.102,
+      "native_cuda_fps": 8.59,
+      "ratio_vs_native_cuda": 1.066,
+      "gap_to_native_cuda_s": 0.47,
+      "note": "Vulkan executor beats PyTorch BF16 (1.66x), TensorRT FP16 (1.79x) and TensorRT FP32 (2.88x); remains 0.470 s (6.6%) slower than NVIDIA native CUDA 7.102 s (8.59 fps) on RTX 5060 Ti. All 5 runs produced identical output SHA-256."
+    }
+  },
+  "quality": {
+    "reference": "benchmarks/reference/B1/frames.npy",
+    "reference_sha256": "914389bc5d512bdb7899311dff70d59b019e7cc41e7ec2c8786d5ca6911b2637",
+    "candidate_sha256": "21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72",
+    "psnr_y_mean": 46.696716270754806,
+    "psnr_y_std": 2.2103165417871247,
+    "psnr_y_min": 38.11480221458729,
+    "psnr_y_worst_frame": 14,
+    "ssim_y_mean": 0.9972481303918528,
+    "ssim_y_min": 0.9873036651682019,
+    "ssim_y_worst_frame": 14,
+    "psnr_rgb_mean": 46.21285293800234,
+    "psnr_rgb_min": 37.92910572790329,
+    "mean_abs_mean": 0.71746337890625,
+    "max_abs_max": 150.0,
+    "gate": {
+      "trt_fp16_baseline": "PSNR-Y 42.99 / SSIM-Y 0.9940 / min frame 37.20 dB",
+      "native_cuda": "PSNR-Y 46.18 / SSIM-Y 0.9970",
+      "vulkan_result": "PSNR-Y 46.70 / SSIM-Y 0.99725 / min frame 38.11 dB",
+      "pass": true
+    },
+    "determinism": "All optimization variants and all 5 final independent full-B1 processes produced bit-identical output SHA-256 21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72",
+    "per_frame_metrics": "quality_B1.json / quality_B1.csv",
+    "samples": "samples/"
+  },
+  "optimization_history": [
+    {
+      "stage": "phase3_initial_sync_streaming",
+      "model_loop_s": 12.646,
+      "dit_s": 11.479,
+      "decoder_s": 1.167,
+      "note": "synchronous streaming, cache_blocks=12, arena 768 MiB, tile96 direct GEMM"
+    },
+    {
+      "stage": "async_transfer_queue_streaming",
+      "model_loop_s": 9.896,
+      "dit_s": 8.725,
+      "decoder_s": 1.171,
+      "change": "dedicated transfer queue + double-buffered 327 MB stream buffers overlapped with compute; cache_blocks=11, arena 512 MiB"
+    },
+    {
+      "stage": "self_attn_window_tile_skip",
+      "model_loop_s": 9.701,
+      "change": "skip key tiles outside query 22-row window union"
+    },
+    {
+      "stage": "gemm_swizzle_G_phase3_close",
+      "model_loop_s": 9.477,
+      "note": "steady median of 5 runs; G configurable; baseline for optimization pass"
+    },
+    {
+      "stage": "gemm_192x128_tile",
+      "model_loop_s": 8.508,
+      "change": "192x128 tile (24 accum/subgroup), DiT hidden/ffn M-padded 192; microbench 42-60 TFLOPS on main shapes (vs 37-42 before)"
+    },
+    {
+      "stage": "conv3d_192pixel_tile",
+      "model_loop_s": 8.419,
+      "change": "conv3d 12-segment (192 pixel) WG tile; profiler conv total 1.68 -> 1.13 s"
+    },
+    {
+      "stage": "dit_self_attn_32query_pair",
+      "model_loop_s": 8.327,
+      "change": "paired 32-query tiles sharing K/V key loads; bit-identical"
+    },
+    {
+      "stage": "ffn_activation_stride_pad",
+      "model_loop_s": 7.572,
+      "change": "FFN GELU output row stride 14336 -> 14384 (+48) + strided GELU shader; ffn_down prefix microbench 20.0 -> 12.1 ms; final 5-run steady median 7.572 s, bit-identical"
+    },
+    {
+      "stage": "final_pass2_trials",
+      "result": "no validated gain below 7.572 s; restored verified configuration",
+      "trials": [
+        "FFN/attention weight B row-stride padding (repacking weights via pad_weights.py; new weights bytes 10,863,974,400 vs 10,718,484,480; output SHA bit-identical; runs 7.716/7.604/7.767 s under concurrent external GPU load) -> not kept, restored original unpadded weights/manifest",
+        "Conv2 padded packed-input channel stride (2048->2096, pack/conv3d shader changes) -> not validated: external sm_vk.exe held 6.1 GB GPU memory causing vkAllocateMemory OOM; changes reverted to verified source/shader hashes"
+      ],
+      "external_note": "External process C:/avc_amd/diffusion1217/r2/full/pf_all_silu_bias/sm_vk.exe was running on win-6800xt during the final pass, holding 3.9-6.1 GB GPU dedicated memory; clean timing requires exclusive GPU."
+    }
+  ],
+  "limitations": [
+    "Only fixed B1 geometry/input (320x240->1280x960, 61 frames, scale 4, seed 42, flashdecoder, color-fix none); B0/B2/B3/arbitrary inputs not implemented.",
+    "Raw RGB frame I/O only; video decode/encode/MP4 container writing are external.",
+    "Best verified steady median 7.572 s is 0.470 s (6.6%) slower than native CUDA 7.102 s on RTX 5060 Ti; beats TRT FP16 by 1.79x. Remaining hotspots: ffn_down weight B stride (3072, needs weight repack to pad), conv2 packed input channel stride (2048; padding could further help like FFN stride), self-attention online softmax/barrier work, FlashDecoder flash_attn (0.54 s), per-block submit/fence synchronization, and CPU descriptor update overhead.",
+    "Vulkan heap0 usage 7.019 GB (6.537 GiB) within 6.895 GiB budget and 8 GB nominal; no external OS/AMD GPU counter peak recorded.",
+    "No quantization (INT8/INT4/FP8) in executor; BF16 no-quant route chosen and output bit-identical across optimizations."
+  ],
+  "reproduce_commands": [
+    "see docs/Vulkan\u6267\u884c\u5668-20261217.md section 3",
+    "scripts/validate_output.py validates candidate vs benchmarks/reference/B1/frames.npy"
+  ],
+  "evidence_files": [
+    "results.json",
+    "manifest.json",
+    "quality_B1.json",
+    "quality_B1.csv",
+    "dumpbin_dependents.txt",
+    "dumpbin_imports.txt",
+    "glslang_version.txt",
+    "logs/bench_1..5.log",
+    "samples/*.png"
+  ]
+}

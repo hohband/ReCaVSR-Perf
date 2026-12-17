@@ -43,9 +43,14 @@ static float bf2f(uint16_t h) {
 
 struct Buf { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkDeviceSize size = 0; void* mapped = nullptr; };
 
+const bool bcol = getenv("GEMM_BCOL") != nullptr;
+static uint32_t tileM = 96u, tileN = 128u;
 int main(int argc, char** argv) {
+  if (const char* e = getenv("GEMM_TILE")) { int tv = atoi(e); if (tv == 128) { tileM = 128u; tileN = 128u; } else if (tv == 192) { tileM = 192u; tileN = 128u; } else if (tv == 64) { tileM = 64u; tileN = 64u; } }
   const char* spv_path = argc > 1 ? argv[1] : "gemm_bf16_96x128.spv";
   int reps = argc > 2 ? atoi(argv[2]) : 5;
+  const int padA = getenv("GEMM_PADA") ? atoi(getenv("GEMM_PADA")) : 0;
+  const int padB = getenv("GEMM_PADB") ? atoi(getenv("GEMM_PADB")) : 0;
   if (reps < 2) reps = 2;
   HMODULE hmod = LoadLibraryA("vulkan-1.dll");
   if (!hmod) { fprintf(stderr, "no vulkan-1.dll\n"); return 1; }
@@ -201,7 +206,7 @@ int main(int argc, char** argv) {
   VkDescriptorSetLayoutCreateInfo dslci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
   dslci.bindingCount = 4; dslci.pBindings = bnd;
   VkDescriptorSetLayout dsl = VK_NULL_HANDLE; cdsl(dev, &dslci, nullptr, &dsl);
-  VkPushConstantRange pcr{VK_SHADER_STAGE_COMPUTE_BIT, 0, 32};
+  VkPushConstantRange pcr{VK_SHADER_STAGE_COMPUTE_BIT, 0, 64};
   VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
   plci.setLayoutCount = 1; plci.pSetLayouts = &dsl; plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
   VkPipelineLayout pl = VK_NULL_HANDLE; cpl(dev, &plci, nullptr, &pl);
@@ -245,7 +250,7 @@ int main(int argc, char** argv) {
     VkBufferCopy bc{0, 0, bytes}; cpy(cb, src.buf, st.buf, 1, &bc); ecb(cb); submit_wait(); didle(dev);
     memcpy(dst, st.mapped, (size_t)bytes); rmbuf(st);
   };
-  struct PC { uint32_t M, N, K, lda, ldb, ldc, biasBase, hasBias; } pc;
+  struct PC { uint32_t M, N, K, lda, ldb, ldc, biasBase, hasBias, G; } pc;
   auto bind_desc = [&](VkBuffer a, VkBuffer b, VkBuffer c, VkBuffer bias) {
     VkDescriptorBufferInfo d[4] = {{a, 0, VK_WHOLE_SIZE}, {b, 0, VK_WHOLE_SIZE}, {c, 0, VK_WHOLE_SIZE}, {bias, 0, VK_WHOLE_SIZE}};
     VkWriteDescriptorSet w[4]{};
@@ -253,10 +258,12 @@ int main(int argc, char** argv) {
     uds(dev, 4, w, 0, nullptr);
   };
   auto run_gemm = [&](uint32_t M, uint32_t N, uint32_t K, uint32_t lda, uint32_t ldb, uint32_t ldc, uint32_t biasBase, uint32_t hasBias, double* gpu_ms, double* wall_ms, bool* ok) {
-    uint32_t gridM = M / 96u, gridN = N / 128u, G = 8u;
+    uint32_t G = K > 4096u ? 4u : 8u;
+    if (const char* ge = getenv("GEMM_G")) { int gv = atoi(ge); if (gv > 0) G = (uint32_t)gv; }
+    uint32_t gridM = M / tileM, gridN = N / tileN;
     uint32_t mGroups = (gridM + G - 1u) / G, nGroups = (gridN + G - 1u) / G;
     uint32_t wgs = mGroups * nGroups * G * G;
-    pc = {M, N, K, lda, ldb, ldc, biasBase, hasBias};
+    pc = {M, N, K, lda, ldb, ldc, biasBase, hasBias, G};
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     rcb(cb, 0); bcb(cb, &bi);
     rqp(cb, qp, 0, 2);
@@ -280,10 +287,10 @@ int main(int argc, char** argv) {
   // Correctness test M=96, N=128, K=64 with bias.
   double verify_err = -1;
   {
-    uint32_t M = 96, N = 128, K = 64;
+    uint32_t M = tileM, N = tileN, K = 64;
     std::vector<uint16_t> Ap((size_t)M * K), Bp((size_t)K * N), bias(N), Cp((size_t)M * N);
     for (size_t i = 0; i < Ap.size(); ++i) Ap[i] = f2bf((float)((int)((i * 7u + 3u) % 9u) - 4) / 8.0f);
-    for (uint32_t n = 0; n < N; ++n) for (uint32_t k = 0; k < K; ++k) Bp[(size_t)k * N + n] = f2bf((float)((int)((n * 5u + k * 3u + 1u) % 9u) - 4) / 8.0f);
+    for (uint32_t n = 0; n < N; ++n) for (uint32_t k = 0; k < K; ++k) Bp[(size_t)(bcol ? (size_t)n * K + k : (size_t)k * N + n)] = f2bf((float)((int)((n * 5u + k * 3u + 1u) % 9u) - 4) / 8.0f);
     for (uint32_t n = 0; n < N; ++n) bias[n] = f2bf((float)((int)(n % 7u) - 3) / 16.0f);
     Buf dA, dB, dC, dBias;
     mk((size_t)M * K * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, &dA);
@@ -299,7 +306,7 @@ int main(int argc, char** argv) {
       double mx = 0;
       for (uint32_t m = 0; m < M; ++m) for (uint32_t n = 0; n < N; ++n) {
         double ref = bf2f(bias[n]);
-        for (uint32_t k = 0; k < K; ++k) ref += (double)bf2f(Ap[(size_t)m * K + k]) * (double)bf2f(Bp[(size_t)k * N + n]);
+        for (uint32_t k = 0; k < K; ++k) ref += (double)bf2f(Ap[(size_t)m * K + k]) * (double)bf2f(Bp[bcol ? (size_t)n * K + k : (size_t)k * N + n]);
         double got = bf2f(Cp[(size_t)m * N + n]);
         double e = fabs(got - ref);
         if (e > mx) {
@@ -314,7 +321,7 @@ int main(int argc, char** argv) {
       fprintf(stderr, "\\nrow0 ref:");
       for (uint32_t n = 0; n < 16; ++n) {
         double ref = bf2f(bias[n]);
-        for (uint32_t k = 0; k < K; ++k) ref += (double)bf2f(Ap[k]) * (double)bf2f(Bp[(size_t)k * N + n]);
+        for (uint32_t k = 0; k < K; ++k) ref += (double)bf2f(Ap[k]) * (double)bf2f(Bp[bcol ? (size_t)n * K + k : (size_t)k * N + n]);
         fprintf(stderr, " %.3f", ref);
       }
       fprintf(stderr, "\\ncol0 got:");
@@ -340,11 +347,15 @@ int main(int argc, char** argv) {
   printf("{\n  \"device\": \"%s\",\n  \"verify_96x128x64_max_abs_err\": %.6g,\n  \"shapes\": [\n", props.deviceName, verify_err);
   for (size_t si = 0; si < shapes.size(); ++si) {
     auto& s = shapes[si];
-    uint32_t Mpad = ((s.M + 95) / 96) * 96;
-    uint32_t Npad = ((s.N + 127) / 128) * 128;
-    std::vector<uint16_t> A((size_t)Mpad * s.K, 0), B((size_t)s.K * Npad, 0), bias(Npad, 0);
-    for (size_t i = 0; i < (size_t)s.M * s.K; ++i) A[i] = f2bf((float)((int)((i * 13u + 7u) % 17u) - 8) / 16.0f);
-    for (uint32_t k = 0; k < s.K; ++k) for (uint32_t n = 0; n < s.N; ++n) B[(size_t)k * Npad + n] = f2bf((float)((int)((k * 3u + n * 5u + 1u) % 17u) - 8) / 16.0f);
+    uint32_t Mpad = ((s.M + tileM - 1) / tileM) * tileM;
+    uint32_t Npad = ((s.N + tileN - 1) / tileN) * tileN;
+    uint32_t ldaS = s.K + (uint32_t)padA, ldbS = Npad + (uint32_t)padB;
+    std::vector<uint16_t> A((size_t)Mpad * ldaS, 0), B((size_t)s.K * ldbS, 0), bias(Npad, 0);
+    for (uint32_t m = 0; m < s.M; ++m) for (uint32_t k = 0; k < s.K; ++k) {
+      size_t i = (size_t)m * s.K + k;
+      A[(size_t)m * ldaS + k] = f2bf((float)((int)((i * 13u + 7u) % 17u) - 8) / 16.0f);
+    }
+    for (uint32_t k = 0; k < s.K; ++k) for (uint32_t n = 0; n < s.N; ++n) B[bcol ? (size_t)n * ldaS + k : (size_t)k * ldbS + n] = f2bf((float)((int)((k * 3u + n * 5u + 1u) % 17u) - 8) / 16.0f);
     for (uint32_t n = 0; n < s.N; ++n) bias[n] = f2bf((float)((int)(n % 9u) - 4) / 32.0f);
     Buf dA, dB, dC, dBias;
     bool ok = mk((size_t)A.size() * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, &dA) &&
@@ -357,7 +368,7 @@ int main(int argc, char** argv) {
       bind_desc(dA.buf, dB.buf, dC.buf, dBias.buf);
       for (int rep = 0; rep < reps; ++rep) {
         double gm = 0, wm = 0; bool dok = false;
-        run_gemm(Mpad, Npad, s.K, s.K, Npad, Npad, 0, 1, &gm, &wm, &dok);
+        run_gemm(Mpad, Npad, s.K, ldaS, ldbS, Npad, 0, 1, &gm, &wm, &dok);
         if (!dok) { ok = false; break; }
         if (rep > 0) { gts.push_back(gm); wts_l.push_back(wm); }
       }

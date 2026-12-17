@@ -102,7 +102,8 @@ struct Executor {
   std::unordered_map<std::string, TensorRef> tref;
   std::unordered_map<std::string, AssetRef> aref;
   std::unordered_map<int, GroupState> groups;
-  Buffer stream_buf;
+  Buffer stream_bufs[2];
+  int n_stream_bufs = 1;
   Buffer const_dev;
   Buffer assets_host;
   VkBuffer kv_cache = VK_NULL_HANDLE;
@@ -118,7 +119,7 @@ struct Executor {
   Buffer out_frames_host;
   Buffer recycle_buf;
   Arena arena;
-  int cache_blocks = 12;
+  int cache_blocks = 11;
   uint64_t assets_frames_off = 0;
   uint64_t const_dev_bytes = 0;
 
@@ -130,6 +131,9 @@ struct Executor {
   bool decode_inline = false;
   bool debug_dumps = false;
   bool want_dump = false;
+  bool profile = false;
+  std::string profLabel;
+  std::unordered_map<std::string, std::pair<double, int>> prof;
   std::string out_frames_file;
   int out_frames_written = 0;
 
@@ -219,7 +223,9 @@ struct Executor {
     }
     fclose(fw);
     if (max_stream_size == 0) max_stream_size = groups[30].info.size;
-    stream_buf = vk.make_buffer(max_stream_size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+    n_stream_bufs = (vk.has_xfer_queue && sync_blocks) ? 2 : 1;
+    for (int i = 0; i < n_stream_bufs; ++i)
+      stream_bufs[i] = vk.make_buffer(max_stream_size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false);
 
     // assets
     std::string apath = (fs::path(data_dir) / "assets.bin").string();
@@ -263,9 +269,15 @@ struct Executor {
     auto& gs = groups[bid];
     if (!gs.streamed || !gs.info.host_buf) { fprintf(stderr, "block %d not streamable\n", bid); exit(1); }
     vk.barrier_all();
-    vk.copy_buf(gs.info.host_buf, stream_buf.buf, 0, 0, gs.info.size);
-    cur_block_buf = stream_buf.buf;
+    vk.copy_buf(gs.info.host_buf, stream_bufs[0].buf, 0, 0, gs.info.size);
+    cur_block_buf = stream_bufs[0].buf;
     cur_block_id = bid;
+  }
+  void stream_async_block(int bid, int slot) {
+    auto& gs = groups[bid];
+    if (!gs.streamed || !gs.info.host_buf) { fprintf(stderr, "block %d not streamable\n", bid); exit(1); }
+    vk.xfer_wait();
+    vk.xfer_submit_copy(gs.info.host_buf, stream_bufs[slot & 1].buf, gs.info.size);
   }
 
   // ------------------------- dispatch helpers ------------------------------
@@ -281,7 +293,14 @@ struct Executor {
   VkRuntime::Desc descA(uint64_t arenaOff) { return {arena.buf, arenaOff, VK_WHOLE_SIZE}; }
   void dispatch(const char* name, uint32_t gx, uint32_t gy, uint32_t gz,
                 const void* pc, uint32_t pcsz, const std::vector<VkRuntime::Desc>& ds) {
+    if (!profile) { vk.dispatch(name, gx, gy, gz, pc, pcsz, ds, true); return; }
+    double t0 = now_s();
     vk.dispatch(name, gx, gy, gz, pc, pcsz, ds, true);
+    vk.record_end_submit();
+    double t1 = now_s();
+    vk.record_begin();
+    auto& e = prof[profLabel.empty() ? std::string(name) : profLabel];
+    e.first += t1 - t0; e.second++;
   }
 
   // arena-allocated temporary helper
@@ -305,13 +324,30 @@ struct Executor {
 
   // GEMM wrapper: A [Mpad, lda] bf16, B_T tensor [K, Npad], bias optional, C [Mpad, ldc] bf16.
   void gemm(VkBuffer aBuf, uint64_t aOff, uint32_t lda, const TLoc& B, const TLoc* bias,
-            VkBuffer cBuf, uint64_t cOff, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K) {
-    uint32_t Mpad = (M + 95u) / 96u * 96u;
+            VkBuffer cBuf, uint64_t cOff, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K,
+            bool allow192 = true) {
+    static int en192 = -1, en128 = -1, enPipe = -1;
+    if (en192 < 0) {
+      const char* e0 = getenv("VK_GEMM_192"); en192 = e0 ? atoi(e0) : 1;
+      const char* e1 = getenv("VK_GEMM_128"); en128 = e1 ? atoi(e1) : 1;
+      const char* e2 = getenv("VK_GEMM_PIPE"); enPipe = e2 ? atoi(e2) : 1;
+    }
+    bool use192 = en192 && allow192 && M >= 192u;
+    bool use128 = !use192 && en128 && (K > 4096u && M >= 1024u);
+    bool usePipe = !use192 && !use128 && enPipe && (K <= 1024u && (K & 15u) == 0u);
+    uint32_t tileM = use192 ? 192u : (use128 ? 128u : 96u);
+    uint32_t Mpad = (M + tileM - 1u) / tileM * tileM;
     uint32_t Npad = (N + 127u) / 128u * 128u;
     // B descriptor offset: tensor pack rows=K, cols=Npad
     if (B.cols != Npad) { fprintf(stderr, "gemm B cols %llu != Npad %u\n", (unsigned long long)B.cols, Npad); exit(1); }
-    struct PC { uint32_t M, N, K, lda, ldb, ldc, biasBase, hasBias; } pc{Mpad, Npad, K, lda, Npad, ldc, 0, bias ? 1u : 0u};
-    uint32_t gridM = Mpad / 96u, gridN = Npad / 128u, G = 8u;
+    uint32_t G = 8u;
+    if (K > 4096u) {
+      static int gOverride = -1;
+      if (gOverride < 0) { const char* e = getenv("VK_GEMM_G"); gOverride = e ? atoi(e) : 0; }
+      G = gOverride > 0 ? (uint32_t)gOverride : 8u;
+    }
+    struct PC { uint32_t M, N, K, lda, ldb, ldc, biasBase, hasBias, G; } pc{Mpad, Npad, K, lda, Npad, ldc, 0, bias ? 1u : 0u, G};
+    uint32_t gridM = Mpad / 96u, gridN = Npad / 128u;
     uint32_t mGroups = (gridM + G - 1u) / G, nGroups = (gridN + G - 1u) / G;
     uint32_t wgs = mGroups * nGroups * G * G;
     std::vector<VkRuntime::Desc> ds;
@@ -319,14 +355,17 @@ struct Executor {
     ds.push_back({B.buf, B.offset, VK_WHOLE_SIZE});
     ds.push_back({cBuf, cOff, VK_WHOLE_SIZE});
     ds.push_back(bias ? VkRuntime::Desc{bias->buf, bias->offset, VK_WHOLE_SIZE} : VkRuntime::Desc{vk.dummy_buf, 0, VK_WHOLE_SIZE});
-    dispatch("gemm_bf16_96x128", wgs, 1, 1, &pc, sizeof(pc), ds);
+    const char* pname = use192 ? "gemm_bf16_192x128" : (use128 ? "gemm_bf16_128x128" : (usePipe ? "gemm_bf16_96x128_pipe" : "gemm_bf16_96x128"));
+    if (profile) profLabel = "gemm " + std::to_string(M) + "x" + std::to_string(N) + "x" + std::to_string(K);
+    dispatch(pname, wgs, 1, 1, &pc, sizeof(pc), ds);
+    profLabel.clear();
   }
   void gemm(const Alloc& A, uint32_t lda, const std::string& Bname, const std::string* biasName,
-            const Alloc& C, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K) {
+            const Alloc& C, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K, bool allow192 = true) {
     TLoc B = getT(Bname);
     TLoc bias; TLoc* bp = nullptr;
     if (biasName) { bias = getT(*biasName); bp = &bias; }
-    gemm(arena.buf, A.off, lda, B, bp, arena.buf, C.off, ldc, M, N, K);
+    gemm(arena.buf, A.off, lda, B, bp, arena.buf, C.off, ldc, M, N, K, allow192);
   }
 
   // elementwise helpers
@@ -426,12 +465,13 @@ int main(int argc, char** argv) {
     else if (a == "--dump-dir" && i + 1 < argc) { ex.dump_dir = argv[++i]; ex.want_dump = true; }
     else if (a == "--arena-mb" && i + 1 < argc) { /* handled after init via global */ }
   }
+  ex.profile = getenv("VK_PROFILE") != nullptr;
   if (ex.data_dir.empty()) ex.data_dir = "C:/recavsr_vk_exec/data";
   if (ex.spv_dir.empty()) ex.spv_dir = "C:/recavsr_vk_exec/spv";
   double tinit0 = now_s();
   ex.vk.init(ex.spv_dir.c_str());
   // parse arena size from args separately (default 768 MiB)
-  int arena_mb = 768;
+  int arena_mb = 512;
   for (int i = 1; i < argc; ++i) if (std::string(argv[i]) == "--arena-mb" && i + 1 < argc) arena_mb = atoi(argv[i + 1]);
   ex.log_budget("after-vk-init");
   ex.parse_manifests();
@@ -494,8 +534,12 @@ int main(int argc, char** argv) {
     stage_dit(ex);
   } else {
     ex.decode_inline = true;
+    double tc0 = now_s();
     stage_conditioning(ex);
+    double tc1 = now_s();
     stage_dit(ex);
+    double tc2 = now_s();
+    printf("[bench] conditioning=%.3fs total_after_load=%.3fs\n", tc1 - tc0, tc2 - tc0);
   }
   if (!ex.out_frames_file.empty() && ex.out_frames_host.mapped) {
     size_t nbytes = (size_t)ex.out_frames_written * 3686400ull;
@@ -504,6 +548,16 @@ int main(int argc, char** argv) {
     size_t wr = fwrite(ex.out_frames_host.mapped, 1, nbytes, fo);
     fclose(fo);
     printf("[out] wrote %zu bytes (%d frames) to %s\n", wr, ex.out_frames_written, ex.out_frames_file.c_str());
+  }
+  if (ex.profile) {
+    std::vector<std::pair<std::string, std::pair<double, int>>> pv(ex.prof.begin(), ex.prof.end());
+    std::sort(pv.begin(), pv.end(), [](auto& a, auto& b) { return a.second.first > b.second.first; });
+    double sum = 0;
+    for (auto& [n, v] : pv) sum += v.first;
+    printf("[prof] total=%.3fs dispatches=%zu\n", sum, pv.size());
+    for (auto& [n, v] : pv)
+      printf("[prof] %-28s calls=%5d wall=%.3fs avg_ms=%.3f\n", n.c_str(), v.second,
+             v.first, 1000.0 * v.first / std::max(1, v.second));
   }
   ex.log_budget("end");
   printf("[arena] high_water=%llu / %llu bytes (%.1f%%)\n",

@@ -1,0 +1,428 @@
+{
+  "generated": "2026-12-17",
+  "scope": "ReCaVSR Vulkan executor Phase 3 evidence (B1, final optimized build)",
+  "files": {
+    "benchmarks/vulkan_executor/recavsr_vulkan.exe": {
+      "bytes": 489472,
+      "sha256": "967d78b6881151f53681dfde83cb2293a9dbd2ca2e6f8f619ff40448ea05610c"
+    },
+    "benchmarks/vulkan_executor/src/gemm_bench.cpp": {
+      "bytes": 24249,
+      "sha256": "320eeda34b17a3e5c433a3fe7bc2e118db27486a0dea1182893cfa708861f832"
+    },
+    "benchmarks/vulkan_executor/src/vk_common.hpp": {
+      "bytes": 25828,
+      "sha256": "6984850ec895b03210dbbf90c25c7ed91e668ecef0783a4fef5acfddfacc080a"
+    },
+    "benchmarks/vulkan_executor/src/vk_decoder.inc": {
+      "bytes": 14660,
+      "sha256": "e39b3423237bdd87112c06354babf03a755a384bff109ad7206c0a3349b58492"
+    },
+    "benchmarks/vulkan_executor/src/vk_executor.cpp": {
+      "bytes": 26828,
+      "sha256": "d970f6e3e177a1778e2d7d99eec709ff3f842637511bc50fbcb9ce97ec459092"
+    },
+    "benchmarks/vulkan_executor/src/vk_stages.inc": {
+      "bytes": 37380,
+      "sha256": "e129d9fe4313ba21886c8927b5537ff73015f331c13174d8c1b580db623ab19b"
+    },
+    "benchmarks/vulkan_executor/scripts/build_executor.cmd": {
+      "bytes": 345,
+      "sha256": "b86d9bc7242969f6f83efa2713e89fe63c00f5b712411acc57b6c998694196c2"
+    },
+    "benchmarks/vulkan_executor/scripts/build_gemm_bench.cmd": {
+      "bytes": 324,
+      "sha256": "186cebb519717ca883dd456cb12cdf682a81838218e0a92832556e9f5f009b3a"
+    },
+    "benchmarks/vulkan_executor/scripts/dump_refs.py": {
+      "bytes": 9975,
+      "sha256": "8b04acb56e9b4c977b372707e35c65a4913a01b107b680d845e98d9b2408952c"
+    },
+    "benchmarks/vulkan_executor/scripts/pack_assets.py": {
+      "bytes": 15793,
+      "sha256": "d404bc8312453bfc91327c5fa725cf6ce081cf7a60e5239cc91ad7dcbd6cab75"
+    },
+    "benchmarks/vulkan_executor/scripts/validate_output.py": {
+      "bytes": 4485,
+      "sha256": "8b69f089adf7e7834d7463c6d2811da9143d49f1343b09b3492a0d93dfa4da71"
+    },
+    "benchmarks/vulkan_executor/shaders/bf16_add.comp": {
+      "bytes": 726,
+      "sha256": "8a2e29fb78a269f529e9646a0c93feb753f7e41791e523b4ef46887847e55999"
+    },
+    "benchmarks/vulkan_executor/shaders/bf16_copy.comp": {
+      "bytes": 335,
+      "sha256": "3beb12b048ac5c6300218b96d8532f3e6e4bf4c95aa576e02a73be896a3dab0d"
+    },
+    "benchmarks/vulkan_executor/shaders/bf16_gelu_tanh.comp": {
+      "bytes": 722,
+      "sha256": "8592fcbf7e490841bd9175847c61545c1e22b1d3527c9b34d575165de37236a0"
+    },
+    "benchmarks/vulkan_executor/shaders/bf16_gelu_tanh_strided.comp": {
+      "bytes": 834,
+      "sha256": "75f529a56e7cc2d159473cd8f29bf2c03142b2a9c323bcb951eee42d9f618925"
+    },
+    "benchmarks/vulkan_executor/shaders/bf16_silu.comp": {
+      "bytes": 670,
+      "sha256": "8a6a3cee50571b3ed1a9c0195b586fd95a2aeb59620b1804abdfb7725e21992f"
+    },
+    "benchmarks/vulkan_executor/shaders/channel_rmsnorm_silu_inplace.comp": {
+      "bytes": 1462,
+      "sha256": "783876140422e881189759e680aa1b7a60d868aede6a63643aaa98447becde75"
+    },
+    "benchmarks/vulkan_executor/shaders/conv2_post_compact.comp": {
+      "bytes": 1715,
+      "sha256": "304e3340996ff4c691b1bde106b8a91320da0e9b332680341201b6cc2336028b"
+    },
+    "benchmarks/vulkan_executor/shaders/conv3d_bf16.comp": {
+      "bytes": 8099,
+      "sha256": "5afc56c1b80f51297e1d84bd0db696fe722f553942c79e17324a1820d7fd9c6b"
+    },
+    "benchmarks/vulkan_executor/shaders/conv3d_bf16_192.comp": {
+      "bytes": 8642,
+      "sha256": "a034ab94732a5d975651db35d7e47e21e41fcff82309d4f9c12d19258cedb024"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_cache_commit.comp": {
+      "bytes": 825,
+      "sha256": "b8cfa63becc776f0ce493f33121518caf55b0577e332d4191fc1bd2710025d1e"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_cross_attn.comp": {
+      "bytes": 9900,
+      "sha256": "b87e3977322949878744f548f7142d7471717394583675e547c66a72910ad936"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_ln_affine.comp": {
+      "bytes": 1718,
+      "sha256": "80f61eaa5aa8c8553f8be1b292f51124b56a6228193ac9bd856eb79d8cbb9259"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_ln_mod.comp": {
+      "bytes": 1725,
+      "sha256": "4f416a9360ac4370c29b43649831059d5a78ed38ff9924ad40b7d7ae3f58dbc1"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_norm_out_mod.comp": {
+      "bytes": 1817,
+      "sha256": "8438a256900e15364ff09bc2a67b247605b2533e1f4a768a1ca71163f5f1dd97"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_qk_norm_rope.comp": {
+      "bytes": 3375,
+      "sha256": "dde7a370e3acdb4c7f412805655a0bf0e96357424d4c73eac3dd42554cc09c25"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_self_attn.comp": {
+      "bytes": 12746,
+      "sha256": "fa383d8c3528a882beb8acc07cff56fcf3d3b137aa4d2fb6eca84b8a2e8cf141"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_self_attn32.comp": {
+      "bytes": 18642,
+      "sha256": "1a09a2e6a9b1a0bdca157a4e42b993d8470e16e93bc45b203437855da0dbd3ea"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_temporal_kv_prep.comp": {
+      "bytes": 1903,
+      "sha256": "c7d1e424a8dfae20ed3508de9a9fba2e1d2b902e7315f170ff490846d52cdc68"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_attn.comp": {
+      "bytes": 10111,
+      "sha256": "f5e8271647b7b40bcdc56812d7de998549775a9e285c8f9194e47846b6e10722"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_group_early.comp": {
+      "bytes": 562,
+      "sha256": "ca675b73e003ec59ae6a57f69bd19272ae2593b39fda5d881d72fcba7ac09754"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_kv_norm.comp": {
+      "bytes": 2005,
+      "sha256": "26e048b67eae9ff3c32c5d9786be15742c4688ae723f4b3a9dd3c0b1c8af0801"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_latent_norm.comp": {
+      "bytes": 1106,
+      "sha256": "433adb3d83be6c5b8d8c05036718887cab7f93585ba6eeefcd2f86e8bde45393"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_pack_lr.comp": {
+      "bytes": 1153,
+      "sha256": "dd4ad9fb83f8afdf9601268ff2f3373e4c0392e8b612cb86cd71a2783fbe7c87"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_pixel_shuffle_u8.comp": {
+      "bytes": 1279,
+      "sha256": "034fd7d17396abed99d59de27d78d57fad059ec54a5361c7f775b34a1afd8c2f"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_rope_kv_vis.comp": {
+      "bytes": 1989,
+      "sha256": "47c11e22fbeaf33544764f5ad46050b721bbd9e3f5836f4b9dea7b3ebf2ad7b3"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_rope_q.comp": {
+      "bytes": 1329,
+      "sha256": "9743cbbb9983c68cab545c0713c89af3c6a32cc3a0e411bc49bb9c605d8403be"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_temporal_perm.comp": {
+      "bytes": 491,
+      "sha256": "8435820ade274f7e89c6d3a71f0a0dba8ae6f287b3e4272ff631c38dd929ca8a"
+    },
+    "benchmarks/vulkan_executor/shaders/gemm_bf16_128x128.comp": {
+      "bytes": 9031,
+      "sha256": "9cdc6e3cfe00b5f2c74695d7468328548412699a2c074f8bee6fd8093f051f9b"
+    },
+    "benchmarks/vulkan_executor/shaders/gemm_bf16_192x128.comp": {
+      "bytes": 11379,
+      "sha256": "c08de163474a31df5a7cbd00abc1b30e2cb0ef7b2e6570f47bff1a1f0252000b"
+    },
+    "benchmarks/vulkan_executor/shaders/gemm_bf16_96x128.comp": {
+      "bytes": 7855,
+      "sha256": "5bece01502f5f54cb6c56f567fb848c7de2f42ffb643be19b62aa2ba474005a0"
+    },
+    "benchmarks/vulkan_executor/shaders/gemm_bf16_96x128_pipe.comp": {
+      "bytes": 9725,
+      "sha256": "98052b175cb58e8dd22d08e0f615c3d243cd826fd86ed6215c75dd46d8280b2a"
+    },
+    "benchmarks/vulkan_executor/shaders/pack_conv1_input.comp": {
+      "bytes": 1451,
+      "sha256": "2ad1cf98b1c6ea04b400a0fb446e5ceb626c8f37c058829e3ae4913d32f3deca"
+    },
+    "benchmarks/vulkan_executor/shaders/pack_conv2_input.comp": {
+      "bytes": 1011,
+      "sha256": "475644861484c3f215fc5d4b9e2119becd84d8b8d9f36007b558f1305382b1f1"
+    },
+    "benchmarks/vulkan_executor/shaders/pack_patch_input.comp": {
+      "bytes": 1501,
+      "sha256": "298978d85dd5b8950880d2e5cb74c5c995f920e1419ebe8757ad77db91f094f5"
+    },
+    "benchmarks/vulkan_executor/shaders/prep_modulation.comp": {
+      "bytes": 624,
+      "sha256": "b41d6bca05a3a7ce31d6db1d810b756bdc239092bb1359288e18511f21660538"
+    },
+    "benchmarks/vulkan_executor/shaders/prep_normout_mod.comp": {
+      "bytes": 822,
+      "sha256": "ff6bd6b2e7a22b89eb6da72066dd7f6c54d2cc1aa604bd6fa44f3fc6360470d2"
+    },
+    "benchmarks/vulkan_executor/shaders/proj_out_scatter.comp": {
+      "bytes": 1456,
+      "sha256": "da3e8246ab2062e1197452a6df16794e7d33b9ce01ccb8d4daf8297264be682c"
+    },
+    "benchmarks/vulkan_executor/shaders/residual_gate.comp": {
+      "bytes": 910,
+      "sha256": "4685fdd531e7ae031739fbe1e880efdacc4546796c517dec16cd09efbdd0a17d"
+    },
+    "benchmarks/vulkan_executor/shaders/rmsnorm64_fp32w.comp": {
+      "bytes": 1364,
+      "sha256": "d87078b877bc647a50986a7f3c7fd3646a2f3cccf610de6f79b6592aae7f7f35"
+    },
+    "benchmarks/vulkan_executor/shaders/rmsnorm_fp32w.comp": {
+      "bytes": 1361,
+      "sha256": "6b9136e1c8cc3e3bc31ee2c35292ba38174237e3b27eea6c9af817f6e0528e17"
+    },
+    "benchmarks/vulkan_executor/shaders/rmsnorm_general.comp": {
+      "bytes": 1356,
+      "sha256": "da87dc88aef12508842b342fc43cc657f88693fcf733c42fc38e20a0626f2618"
+    },
+    "benchmarks/vulkan_executor/shaders/silu_mul.comp": {
+      "bytes": 846,
+      "sha256": "142de514617af35ba7e6d75c099621272dd954ba0f2f47fb2ca3d33947f84e78"
+    },
+    "benchmarks/vulkan_executor/shaders/test_bf16_store.comp": {
+      "bytes": 981,
+      "sha256": "a67e43529a893b0e12e3b98202e0408d50bef769c8d5c6cc98b38a54fbdbe3b4"
+    },
+    "benchmarks/vulkan_executor/shaders/bf16_add.spv": {
+      "bytes": 3028,
+      "sha256": "9eebce12829e362496a207a0e218b1650e8b1ca4693742211fc2c2e71f45af7a"
+    },
+    "benchmarks/vulkan_executor/shaders/bf16_copy.spv": {
+      "bytes": 1336,
+      "sha256": "41f527489b81930f4bef99b817c690a60f23a037a17a597ee9a1ddf66ea8a06d"
+    },
+    "benchmarks/vulkan_executor/shaders/bf16_gelu_tanh.spv": {
+      "bytes": 3040,
+      "sha256": "6eccd60f96fe04188eb0114547f9e0aa7fa66e8500c8885d0f099a8ba944684d"
+    },
+    "benchmarks/vulkan_executor/shaders/bf16_gelu_tanh_strided.spv": {
+      "bytes": 3336,
+      "sha256": "e23b8e61340a6270b3ed46bfedd523a9c9b2121def0505c67297e74e42f352d3"
+    },
+    "benchmarks/vulkan_executor/shaders/bf16_silu.spv": {
+      "bytes": 2840,
+      "sha256": "f6614725fbf3163dfe5efbc54d4c50b7332dbab6ca440f58094c1a7f05a96d49"
+    },
+    "benchmarks/vulkan_executor/shaders/channel_rmsnorm_silu_inplace.spv": {
+      "bytes": 6480,
+      "sha256": "452ec88bbeccbe780ccaf6cc1438eaa61e55d2b3c7e4e37d00b6e48f4e47abc0"
+    },
+    "benchmarks/vulkan_executor/shaders/conv2_post_compact.spv": {
+      "bytes": 7060,
+      "sha256": "9d874478fcf2a63f055c8ce15e221ea96aab79e69746161f07382450c0b187d6"
+    },
+    "benchmarks/vulkan_executor/shaders/conv3d_bf16.spv": {
+      "bytes": 24204,
+      "sha256": "366773f0fb81859f42a664a11786abf44344c22fd0748e5a72c6759c7b3edb97"
+    },
+    "benchmarks/vulkan_executor/shaders/conv3d_bf16_192.spv": {
+      "bytes": 31000,
+      "sha256": "85311d7502f989c1cb37e6315198bd815b2ed2ce0ce44d72a8bc9419dca9b5c7"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_cache_commit.spv": {
+      "bytes": 3072,
+      "sha256": "9a4d016dff018aa5399f62d74ca63e27ff4ec84461f536764efdcca52bf128b9"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_cross_attn.spv": {
+      "bytes": 30524,
+      "sha256": "e47a03b4a4af894b105f746b806f56321e4375ab003aee1c7c8f836130754e40"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_ln_affine.spv": {
+      "bytes": 7240,
+      "sha256": "4a572f55930046bbab925841f59ee034ab9e48bfdd327fa7eca1c7b3fa76a6d2"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_ln_mod.spv": {
+      "bytes": 7308,
+      "sha256": "f6ecc4d35152d82e816b36a8990472ae04514e72fd9c0a00c50c9476688e7786"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_norm_out_mod.spv": {
+      "bytes": 7544,
+      "sha256": "f1e8d77dd1ed9ee9449407ef5478097ada8b29f99625a2dea8bd4f872ecfe2d0"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_qk_norm_rope.spv": {
+      "bytes": 14136,
+      "sha256": "71201a0e69c76732599435ff08277bf020c263cb37144d5574fe59a2f3a8b2b2"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_self_attn.spv": {
+      "bytes": 37096,
+      "sha256": "561d7da3b8f5addb7089239369aa6c85475800bba99776e7c8e773bee581c2b0"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_self_attn32.spv": {
+      "bytes": 59940,
+      "sha256": "e37dbc1adf39be1f6d3d5c4bf4e775f0215c6b413924126c36a2c3f4b32136de"
+    },
+    "benchmarks/vulkan_executor/shaders/dit_temporal_kv_prep.spv": {
+      "bytes": 7496,
+      "sha256": "e6c3d3936aa3f258957458be0b1996d4a4f11f3cd680dcb94970e8fbd26152f3"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_attn.spv": {
+      "bytes": 30364,
+      "sha256": "41a76e16ff2631e83e3944caa2f316b5b2e46bd17a960f584fd7bb162b947b83"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_group_early.spv": {
+      "bytes": 2072,
+      "sha256": "8073d65a924d4c4360270c281c852c5fc8c49cb8b4ec18bbdd66daed8b0642f2"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_kv_norm.spv": {
+      "bytes": 7052,
+      "sha256": "c203bb779f3534398be1feb0730d8288c00fc84c644ed9c83cb3bc22a8af6617"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_latent_norm.spv": {
+      "bytes": 4696,
+      "sha256": "6509643e2c6769dbe63f993e33fae18f3c9f938611163baf2d6f072444e818c3"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_pack_lr.spv": {
+      "bytes": 4320,
+      "sha256": "ff9e8254dd8452c0012d466832b822dc38f4e5b416b011ebab242737456fff09"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_pixel_shuffle_u8.spv": {
+      "bytes": 4484,
+      "sha256": "6e75d6777b0e3aaff423b89deaaf40253be1d382059917beb8344b2c1fac17bb"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_rope_kv_vis.spv": {
+      "bytes": 6664,
+      "sha256": "3c11495837980163e8d2e4823b35f3de7e3c306bd5cf76c132a0b38f3e5baef1"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_rope_q.spv": {
+      "bytes": 4784,
+      "sha256": "650eed99e7c2b95cf846bd3b44ec0022a3fe45ccb5b9add4815d980841756acf"
+    },
+    "benchmarks/vulkan_executor/shaders/flash_temporal_perm.spv": {
+      "bytes": 1800,
+      "sha256": "7d7153efb863f414afab014e9b479d1f776352b0668035ba8140f168fc703ff7"
+    },
+    "benchmarks/vulkan_executor/shaders/gemm_bf16_128x128.spv": {
+      "bytes": 21720,
+      "sha256": "46c95501dd19e2a84f6e9769fd60d3961ac2c363cd8d3c06b254977ef44ad8cb"
+    },
+    "benchmarks/vulkan_executor/shaders/gemm_bf16_192x128.spv": {
+      "bytes": 26880,
+      "sha256": "3f2b9981bc6c4284d497f693d914cc0b8fa4b237d48194ea0198dd96e755bb14"
+    },
+    "benchmarks/vulkan_executor/shaders/gemm_bf16_96x128.spv": {
+      "bytes": 19180,
+      "sha256": "38848f2af77f52b6043627311544270b669018aa3a4109fd43f99dc45c22f256"
+    },
+    "benchmarks/vulkan_executor/shaders/gemm_bf16_96x128_pipe.spv": {
+      "bytes": 24320,
+      "sha256": "0a8edc6e1ab39ac86a7fceced46c010f00f2d63538d640530413453b5bf1fc1c"
+    },
+    "benchmarks/vulkan_executor/shaders/pack_conv1_input.spv": {
+      "bytes": 5484,
+      "sha256": "df1ad812bea803df50e379ec7109ba7d5d23394fd90c6ff9cc8ca0610e2cc30f"
+    },
+    "benchmarks/vulkan_executor/shaders/pack_conv2_input.spv": {
+      "bytes": 3500,
+      "sha256": "7e0781f5b0bc7aa7de805f313f1e263ab8be89808c8df403491f152229d49ad5"
+    },
+    "benchmarks/vulkan_executor/shaders/pack_patch_input.spv": {
+      "bytes": 5300,
+      "sha256": "85d88f62ab65112a6346247706386f6d09bb134fba901bd7e05e7a1bfbf6ce74"
+    },
+    "benchmarks/vulkan_executor/shaders/prep_modulation.spv": {
+      "bytes": 2476,
+      "sha256": "69782c151c4ff903aa8f87bf208031c7b7accb410f82e1d99c95d0d7f5eef6ab"
+    },
+    "benchmarks/vulkan_executor/shaders/prep_normout_mod.spv": {
+      "bytes": 3148,
+      "sha256": "aa1a28bbf069bb2db676c6b773de92819639271b0382d2956f6be08368969dbc"
+    },
+    "benchmarks/vulkan_executor/shaders/proj_out_scatter.spv": {
+      "bytes": 5428,
+      "sha256": "4d52f83c1a1958ebdd5f33ecf4c007b3b2a40b4ad970bece12ad01c43c59ac9c"
+    },
+    "benchmarks/vulkan_executor/shaders/residual_gate.spv": {
+      "bytes": 3808,
+      "sha256": "c31f9a6f827c721dd2b94c5a3b1c04fb18e5a9034542ba953f133d8f852d6367"
+    },
+    "benchmarks/vulkan_executor/shaders/rmsnorm64_fp32w.spv": {
+      "bytes": 4800,
+      "sha256": "51994ba62ac2dbbb53c97a6afe6478817b62ac39d18f0f1e9eaa50faa2340009"
+    },
+    "benchmarks/vulkan_executor/shaders/rmsnorm_fp32w.spv": {
+      "bytes": 5772,
+      "sha256": "6da1121a013186b005d8c32685789127ab3398d8cfc94b5447d77ba028e52bfc"
+    },
+    "benchmarks/vulkan_executor/shaders/rmsnorm_general.spv": {
+      "bytes": 5768,
+      "sha256": "b28971cc55e752440bbdb4b41aa01d7bf8cc13ffcd0346d734100656ef7bc142"
+    },
+    "benchmarks/vulkan_executor/shaders/silu_mul.spv": {
+      "bytes": 3752,
+      "sha256": "05899d13f7a165689c4aab9fb68a3b529df036aa3fb12bf9caab35a66d2ea520"
+    },
+    "benchmarks/reference/B1/frames.npy": {
+      "bytes": 224870528,
+      "sha256": "914389bc5d512bdb7899311dff70d59b019e7cc41e7ec2c8786d5ca6911b2637"
+    },
+    "assets/bench/demo_2.mp4": {
+      "bytes": 783852,
+      "sha256": "18ec399da9018ef5072975660ba888fd723b67ffd0d87b607a8c4ed8edf00319"
+    },
+    "benchmarks/vulkan_executor/_work/out/out61.bin": {
+      "bytes": 224870400,
+      "sha256": "21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72"
+    }
+  },
+  "remote_target_files": {
+    "C:/recavsr_vk_exec/recavsr_vulkan.exe": {
+      "bytes": 489472,
+      "sha256": "967d78b6881151f53681dfde83cb2293a9dbd2ca2e6f8f619ff40448ea05610c"
+    },
+    "C:/recavsr_vk_exec/data/weights.bin": {
+      "bytes": 10718484480,
+      "sha256": "194434b2a4008a98e4f4758d82829fa6a2d914feaeac12c40f12b4fd8f9233ae"
+    },
+    "C:/recavsr_vk_exec/data/assets.bin": {
+      "bytes": 264704512,
+      "sha256": "f429bf716e26fe55c6a5a615711bc58e33dcf7513016700af0eca0dde41cc707"
+    }
+  },
+  "remote_data_files": {
+    "weights.bin": {
+      "bytes": 10718484480,
+      "sha256": "194434b2a4008a98e4f4758d82829fa6a2d914feaeac12c40f12b4fd8f9233ae"
+    },
+    "assets.bin": {
+      "bytes": 264704512,
+      "sha256": "f429bf716e26fe55c6a5a615711bc58e33dcf7513016700af0eca0dde41cc707"
+    }
+  },
+  "remote_spv_note": "Canonical SPIR-V deployed from benchmarks/vulkan_executor/shaders/*.spv to C:/recavsr_vk_exec/spv; local hashes above match the deployed set.",
+  "note": "5-run 7.572 s evidence/logs were produced by the previous rebuild (SHA-256 948a4250e238bc1506e47543e772e4e0886ae056342efde4f1eb5e2436610c81). The deployed rebuild 967d78b6881151f53681dfde83cb2293a9dbd2ca2e6f8f619ff40448ea05610c was compiled from byte-identical sources and SPIR-V hashes (all manifest source/shader hashes match), only PE metadata differs; re-run validation was blocked by an external sm_vk.exe job holding ~4-6 GB of the 8 GB GPU on win-6800xt (repeated vkAllocateMemory OOM / contaminated timings)."
+}
