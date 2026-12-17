@@ -1,0 +1,11 @@
+{
+  "onnx": "benchmarks\\export\\b1\\flashdecoder_fp16.onnx",
+  "engine": "benchmarks\\export\\b1\\flashdecoder_fp16.engine",
+  "engine_bytes": 167576764,
+  "parse_s": 0.17939349985681474,
+  "build_s": 98.34041489986703,
+  "workspace_mib": 1024,
+  "weight_streaming": false,
+  "trt_version": "11.1.0.106",
+  "timestamp": "2026-12-17T14:40:42+0800"
+}

@@ -1,0 +1,13 @@
+W1217 15:50:33.721000 24024 site-packages\torch\onnx\_internal\exporter\_schemas.py:455] Missing annotation for parameter 'input' from (input, rois, spatial_scale: 'float', pooled_height: 'int', pooled_width: 'int', sampling_ratio: 'int' = -1, aligned: 'bool' = False). Treating as an Input.
+W1217 15:50:33.723000 24024 site-packages\torch\onnx\_internal\exporter\_schemas.py:455] Missing annotation for parameter 'rois' from (input, rois, spatial_scale: 'float', pooled_height: 'int', pooled_width: 'int', sampling_ratio: 'int' = -1, aligned: 'bool' = False). Treating as an Input.
+W1217 15:50:33.724000 24024 site-packages\torch\onnx\_internal\exporter\_schemas.py:455] Missing annotation for parameter 'input' from (input, boxes, output_size: 'Sequence[int]', spatial_scale: 'float' = 1.0). Treating as an Input.
+W1217 15:50:33.725000 24024 site-packages\torch\onnx\_internal\exporter\_schemas.py:455] Missing annotation for parameter 'boxes' from (input, boxes, output_size: 'Sequence[int]', spatial_scale: 'float' = 1.0). Treating as an Input.
+[torch.onnx] Obtain model graph for `ExportDiTStep([...]` with `torch.export.export(..., strict=False)`...
+[torch.onnx] Obtain model graph for `ExportDiTStep([...]` with `torch.export.export(..., strict=False)`... ✅
+[torch.onnx] Run decomposition...
+C:\Users\hohba\anaconda3\envs\video\Lib\copyreg.py:105: FutureWarning: `isinstance(treespec, LeafSpec)` is deprecated, use `isinstance(treespec, TreeSpec) and treespec.is_leaf()` instead.
+  return cls.__new__(cls, *args)
+[torch.onnx] Run decomposition... ✅
+[torch.onnx] Translate the graph into ONNX...
+[torch.onnx] Translate the graph into ONNX... ✅
+[export diT] wrote benchmarks\export\b1\dit_prefix_fp32.onnx (12610426 B) in 105.0s

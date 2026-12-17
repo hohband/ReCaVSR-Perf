@@ -1,0 +1,1058 @@
+{
+  "kind": "dit_step",
+  "case": "B1",
+  "prefix": true,
+  "dtype": "float16",
+  "height": 960,
+  "width": 1280,
+  "token_grid": [
+    30,
+    40
+  ],
+  "latent_grid": [
+    60,
+    80
+  ],
+  "t_latent": 6,
+  "window": [
+    22,
+    40
+  ],
+  "actions": [
+    "none",
+    "none",
+    "recent_1",
+    "none",
+    "recent_2",
+    "none",
+    "recent_2",
+    "recent_4",
+    "none",
+    "recent_2_anchor",
+    "recent_4",
+    "recent_4_anchor",
+    "recent_2",
+    "recent_4_anchor",
+    "anchor",
+    "recent_4_anchor",
+    "recent_2",
+    "recent_4_anchor",
+    "recent_2_anchor",
+    "recent_4",
+    "recent_2",
+    "none",
+    "recent_2_anchor",
+    "recent_2",
+    "none",
+    "recent_2",
+    "none",
+    "recent_1",
+    "none",
+    "none"
+  ],
+  "inputs": [
+    {
+      "name": "lq_c1_in",
+      "shape": [
+        1,
+        3,
+        24,
+        960,
+        1280
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "conv2_prev2",
+      "shape": [
+        1,
+        2048,
+        2,
+        60,
+        80
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "noise",
+      "shape": [
+        1,
+        48,
+        6,
+        60,
+        80
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "recycle",
+      "shape": [
+        1,
+        48,
+        6,
+        60,
+        80
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "query_positions",
+      "shape": [
+        6
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "meta_anchor_valid",
+      "shape": [
+        2
+      ],
+      "dtype": "bool"
+    },
+    {
+      "name": "meta_anchor_positions",
+      "shape": [
+        2
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "meta_anchor_src",
+      "shape": [
+        2
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "meta_recent_1_valid",
+      "shape": [
+        1
+      ],
+      "dtype": "bool"
+    },
+    {
+      "name": "meta_recent_1_positions",
+      "shape": [
+        1
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "meta_recent_1_src",
+      "shape": [
+        1
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "meta_recent_2_valid",
+      "shape": [
+        2
+      ],
+      "dtype": "bool"
+    },
+    {
+      "name": "meta_recent_2_positions",
+      "shape": [
+        2
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "meta_recent_2_src",
+      "shape": [
+        2
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "meta_recent_2_anchor_valid",
+      "shape": [
+        4
+      ],
+      "dtype": "bool"
+    },
+    {
+      "name": "meta_recent_2_anchor_positions",
+      "shape": [
+        4
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "meta_recent_2_anchor_src",
+      "shape": [
+        4
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "meta_recent_4_valid",
+      "shape": [
+        4
+      ],
+      "dtype": "bool"
+    },
+    {
+      "name": "meta_recent_4_positions",
+      "shape": [
+        4
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "meta_recent_4_src",
+      "shape": [
+        4
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "meta_recent_4_anchor_valid",
+      "shape": [
+        6
+      ],
+      "dtype": "bool"
+    },
+    {
+      "name": "meta_recent_4_anchor_positions",
+      "shape": [
+        6
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "meta_recent_4_anchor_src",
+      "shape": [
+        6
+      ],
+      "dtype": "int64"
+    },
+    {
+      "name": "layer02_key",
+      "shape": [
+        1,
+        1200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer02_value",
+      "shape": [
+        1,
+        1200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer04_key",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer04_value",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer06_key",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer06_value",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer07_key",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer07_value",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer09_key",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer09_value",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer10_key",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer10_value",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer11_key",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer11_value",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer12_key",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer12_value",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer13_key",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer13_value",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer14_key",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer14_value",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer15_key",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer15_value",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer16_key",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer16_value",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer17_key",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer17_value",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer18_key",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer18_value",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer19_key",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer19_value",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer20_key",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer20_value",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer22_key",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer22_value",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer23_key",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer23_value",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer25_key",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer25_value",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer27_key",
+      "shape": [
+        1,
+        1200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer27_value",
+      "shape": [
+        1,
+        1200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "result",
+      "shape": [
+        1,
+        48,
+        6,
+        60,
+        80
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "conv2_prev2_next",
+      "shape": [
+        1,
+        2048,
+        2,
+        60,
+        80
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer02_key_out",
+      "shape": [
+        1,
+        1200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer02_value_out",
+      "shape": [
+        1,
+        1200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer04_key_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer04_value_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer06_key_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer06_value_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer07_key_out",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer07_value_out",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer09_key_out",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer09_value_out",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer10_key_out",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer10_value_out",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer11_key_out",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer11_value_out",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer12_key_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer12_value_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer13_key_out",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer13_value_out",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer14_key_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer14_value_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer15_key_out",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer15_value_out",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer16_key_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer16_value_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer17_key_out",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer17_value_out",
+      "shape": [
+        1,
+        7200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer18_key_out",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer18_value_out",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer19_key_out",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer19_value_out",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer20_key_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer20_value_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer22_key_out",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer22_value_out",
+      "shape": [
+        1,
+        4800,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer23_key_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer23_value_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer25_key_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer25_value_out",
+      "shape": [
+        1,
+        2400,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer27_key_out",
+      "shape": [
+        1,
+        1200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "layer27_value_out",
+      "shape": [
+        1,
+        1200,
+        24,
+        128
+      ],
+      "dtype": "float16"
+    }
+  ],
+  "onnx_path": "benchmarks\\export\\b1\\dit_prefix_fp16.onnx",
+  "export_s": 84.92400300013833
+}

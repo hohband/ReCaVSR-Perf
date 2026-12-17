@@ -1,0 +1,644 @@
+{
+  "kind": "flashdecoder_step",
+  "case": "B1",
+  "dtype": "float16",
+  "height": 960,
+  "width": 1280,
+  "latent_grid": [
+    60,
+    80
+  ],
+  "inputs": [
+    {
+      "name": "latent_norm",
+      "shape": [
+        1,
+        48,
+        60,
+        80
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "lr_up4",
+      "shape": [
+        1,
+        3,
+        4,
+        960,
+        1280
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "cache_valid",
+      "shape": [
+        1
+      ],
+      "dtype": "bool"
+    },
+    {
+      "name": "bb_key_tpos",
+      "shape": [
+        2
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "bb_query_tpos",
+      "shape": [
+        1
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "rf_key_tpos",
+      "shape": [
+        8
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "rf_query_tpos",
+      "shape": [
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "bb00_key",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb00_value",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb01_key",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb01_value",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb02_key",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb02_value",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb03_key",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb03_value",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb04_key",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb04_value",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb05_key",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb05_value",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb06_key",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb06_value",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb07_key",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb07_value",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb08_key",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb08_value",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb09_key",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb09_value",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb10_key",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb10_value",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb11_key",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb11_value",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "rf00_key",
+      "shape": [
+        1,
+        2,
+        19200,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "rf00_value",
+      "shape": [
+        1,
+        2,
+        19200,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "rf01_key",
+      "shape": [
+        1,
+        2,
+        19200,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "rf01_value",
+      "shape": [
+        1,
+        2,
+        19200,
+        64
+      ],
+      "dtype": "float16"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "rgb",
+      "shape": [
+        1,
+        3,
+        4,
+        960,
+        1280
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb00_key_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb00_value_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb01_key_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb01_value_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb02_key_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb02_value_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb03_key_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb03_value_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb04_key_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb04_value_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb05_key_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb05_value_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb06_key_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb06_value_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb07_key_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb07_value_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb08_key_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb08_value_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb09_key_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb09_value_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb10_key_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb10_value_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb11_key_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "bb11_value_out",
+      "shape": [
+        1,
+        2,
+        4800,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "rf00_key_out",
+      "shape": [
+        1,
+        2,
+        19200,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "rf00_value_out",
+      "shape": [
+        1,
+        2,
+        19200,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "rf01_key_out",
+      "shape": [
+        1,
+        2,
+        19200,
+        64
+      ],
+      "dtype": "float16"
+    },
+    {
+      "name": "rf01_value_out",
+      "shape": [
+        1,
+        2,
+        19200,
+        64
+      ],
+      "dtype": "float16"
+    }
+  ],
+  "onnx_path": "benchmarks\\export\\b1\\flashdecoder_fp16.onnx",
+  "export_s": 19.77080319984816
+}

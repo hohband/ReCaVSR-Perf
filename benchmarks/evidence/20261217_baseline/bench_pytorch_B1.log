@@ -1,0 +1,77 @@
+[bench] loaded model=10.91s decoder+prompt=0.71s
+[bench] warmup 1/2 session_init=0.54s
+C:\Users\hohba\anaconda3\envs\video\Lib\site-packages\torch\nn\functional.py:2954: UserWarning: Mismatch dtype between input and weight: input dtype = struct c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\pytorch\aten\src\ATen\native\layer_norm.cpp:347.)
+  return torch.rms_norm(input, normalized_shape, weight, eps)
+[bench] warmup 1: loop=14.52s dit=11.19s dec=2.38s peak_alloc=12.54GiB peak_res=13.77GiB
+[bench] warmup 2/2 session_init=0.04s
+[bench] warmup 2: loop=12.59s dit=9.93s dec=1.89s peak_alloc=12.54GiB peak_res=13.77GiB
+[bench] steady run 1/3 session_init=0.03s
+E:\PycharmProjects\SR_Deblur_DeNoise\ReCaVSR\.venv\Lib\site-packages\numpy\_core\_methods.py:191: RuntimeWarning: invalid value encountered in subtract
+  x = asanyarray(arr - arrmean)
+[bench] run 1: loop=12.79s dit=9.86s dec=2.25s peak_alloc=12.54GiB peak_res=13.77GiB
+[bench] steady run 2/3 session_init=0.23s
+[bench] run 2: loop=12.60s dit=10.15s dec=1.91s peak_alloc=12.54GiB peak_res=13.77GiB
+[bench] steady run 3/3 session_init=0.17s
+[bench] run 3: loop=12.61s dit=9.98s dec=1.87s peak_alloc=12.54GiB peak_res=13.77GiB
+[bench] wrote benchmarks\results\pytorch_B1.json
+{
+  "runs": 3,
+  "loop_s": {
+    "median": 12.606217700056732,
+    "min": 12.595432499889284,
+    "max": 12.792103400221094,
+    "mean": 12.664584533389037,
+    "values": [
+      12.792103400221094,
+      12.595432499889284,
+      12.606217700056732
+    ]
+  },
+  "dit_sum_s": {
+    "median": 9.976550659179688,
+    "min": 9.861714599609375,
+    "max": 10.147504272460937,
+    "values": [
+      9.861714599609375,
+      10.147504272460937,
+      9.976550659179688
+    ]
+  },
+  "decoder_sum_s": {
+    "median": 1.907005599975586,
+    "min": 1.8712913055419922,
+    "max": 2.2529788665771484,
+    "values": [
+      2.2529788665771484,
+      1.907005599975586,
+      1.8712913055419922
+    ]
+  },
+  "fps": 4.838882006593102,
+  "peak_allocated_gib": {
+    "median": 12.538291454315186,
+    "max": 12.538291454315186,
+    "values": [
+      12.538291454315186,
+      12.538291454315186,
+      12.538291454315186
+    ]
+  },
+  "peak_reserved_gib": {
+    "median": 13.771484375,
+    "max": 13.771484375,
+    "values": [
+      13.771484375,
+      13.771484375,
+      13.771484375
+    ]
+  },
+  "external_peak_total_mib": {
+    "median": 15284.64453125,
+    "max": 15284.64453125
+  },
+  "external_peak_delta_mib": {
+    "median": 3538.08203125,
+    "max": 3538.08203125
+  }
+}

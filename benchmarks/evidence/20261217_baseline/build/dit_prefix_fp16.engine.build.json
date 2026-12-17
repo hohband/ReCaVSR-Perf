@@ -1,0 +1,15 @@
+{
+  "onnx": "benchmarks\\export\\b1\\dit_prefix_fp16.onnx",
+  "engine": "benchmarks\\export\\b1\\dit_prefix_fp16.engine",
+  "engine_bytes": 9492065028,
+  "parse_s": 0.519978899974376,
+  "build_s": 356.5201248000376,
+  "workspace_mib": 2048,
+  "builder_optimization_level": 0,
+  "max_num_tactics": 1,
+  "strongly_typed": true,
+  "fp16_flag": false,
+  "weight_streaming": false,
+  "trt_version": "11.1.0.106",
+  "timestamp": "2026-12-17T15:41:15+0800"
+}
