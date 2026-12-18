@@ -1,0 +1,22 @@
+Microsoft (R) COFF/PE Dumper Version 14.36.32535.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file bin\recavsr_native.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    KERNEL32.dll
+
+  Summary
+
+        6000 .data
+        1000 .nvFatBi
+       E8000 .nv_fatb
+        5000 .pdata
+       2F000 .rdata
+        2000 .reloc
+       80000 .text
+        1000 _RDATA

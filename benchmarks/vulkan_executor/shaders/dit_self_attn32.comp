@@ -3,6 +3,7 @@
 #extension GL_KHR_memory_scope_semantics : require
 #extension GL_KHR_shader_subgroup_basic : require
 #extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_vote : require
 #extension GL_EXT_bfloat16 : require
 #extension GL_EXT_shader_explicit_arithmetic_types_float32 : require
 
@@ -97,6 +98,8 @@ void main() {
   float rmaxB0 = -1e30, rmaxB1 = -1e30, rmaxB2 = -1e30, rmaxB3 = -1e30;
   float rsumB0 = 0.0, rsumB1 = 0.0, rsumB2 = 0.0, rsumB3 = 0.0;
   const float SCALE = inversesqrt(128.0) * 1.4426950408889634;
+  // rmax is an upper-bound shift kept 32 (log2 units) above the running row max.
+  // Accumulator rescales only happen when a later score exceeds the bound.
 
   uint ktStart = 0u, ktEnd = 75u;
   uint t0mod = token0A % 1200u;
@@ -144,46 +147,78 @@ void main() {
       float sB1 = (kRow >= topB1 && kRow < topB1 + 22u) ? float(SB[1]) * SCALE : -1e30;
       float sB2 = (kRow >= topB2 && kRow < topB2 + 22u) ? float(SB[2]) * SCALE : -1e30;
       float sB3 = (kRow >= topB3 && kRow < topB3 + 22u) ? float(SB[3]) * SCALE : -1e30;
-
-      float mxA0 = max(rmaxA0, sA0), mxA1 = max(rmaxA1, sA1), mxA2 = max(rmaxA2, sA2), mxA3 = max(rmaxA3, sA3);
-      float mxB0 = max(rmaxB0, sB0), mxB1 = max(rmaxB1, sB1), mxB2 = max(rmaxB2, sB2), mxB3 = max(rmaxB3, sB3);
-      mxA0 = max(mxA0, subgroupShuffleXor(mxA0, 1u)); mxA0 = max(mxA0, subgroupShuffleXor(mxA0, 2u));
-      mxA0 = max(mxA0, subgroupShuffleXor(mxA0, 4u)); mxA0 = max(mxA0, subgroupShuffleXor(mxA0, 8u));
-      mxA1 = max(mxA1, subgroupShuffleXor(mxA1, 1u)); mxA1 = max(mxA1, subgroupShuffleXor(mxA1, 2u));
-      mxA1 = max(mxA1, subgroupShuffleXor(mxA1, 4u)); mxA1 = max(mxA1, subgroupShuffleXor(mxA1, 8u));
-      mxA2 = max(mxA2, subgroupShuffleXor(mxA2, 1u)); mxA2 = max(mxA2, subgroupShuffleXor(mxA2, 2u));
-      mxA2 = max(mxA2, subgroupShuffleXor(mxA2, 4u)); mxA2 = max(mxA2, subgroupShuffleXor(mxA2, 8u));
-      mxA3 = max(mxA3, subgroupShuffleXor(mxA3, 1u)); mxA3 = max(mxA3, subgroupShuffleXor(mxA3, 2u));
-      mxA3 = max(mxA3, subgroupShuffleXor(mxA3, 4u)); mxA3 = max(mxA3, subgroupShuffleXor(mxA3, 8u));
-      mxB0 = max(mxB0, subgroupShuffleXor(mxB0, 1u)); mxB0 = max(mxB0, subgroupShuffleXor(mxB0, 2u));
-      mxB0 = max(mxB0, subgroupShuffleXor(mxB0, 4u)); mxB0 = max(mxB0, subgroupShuffleXor(mxB0, 8u));
-      mxB1 = max(mxB1, subgroupShuffleXor(mxB1, 1u)); mxB1 = max(mxB1, subgroupShuffleXor(mxB1, 2u));
-      mxB1 = max(mxB1, subgroupShuffleXor(mxB1, 4u)); mxB1 = max(mxB1, subgroupShuffleXor(mxB1, 8u));
-      mxB2 = max(mxB2, subgroupShuffleXor(mxB2, 1u)); mxB2 = max(mxB2, subgroupShuffleXor(mxB2, 2u));
-      mxB2 = max(mxB2, subgroupShuffleXor(mxB2, 4u)); mxB2 = max(mxB2, subgroupShuffleXor(mxB2, 8u));
-      mxB3 = max(mxB3, subgroupShuffleXor(mxB3, 1u)); mxB3 = max(mxB3, subgroupShuffleXor(mxB3, 2u));
-      mxB3 = max(mxB3, subgroupShuffleXor(mxB3, 4u)); mxB3 = max(mxB3, subgroupShuffleXor(mxB3, 8u));
-
-      bool fA0 = mxA0 > -1e29, fA1 = mxA1 > -1e29, fA2 = mxA2 > -1e29, fA3 = mxA3 > -1e29;
-      bool fB0 = mxB0 > -1e29, fB1 = mxB1 > -1e29, fB2 = mxB2 > -1e29, fB3 = mxB3 > -1e29;
-      float sfA0 = fA0 ? mxA0 : 0.0, sfA1 = fA1 ? mxA1 : 0.0, sfA2 = fA2 ? mxA2 : 0.0, sfA3 = fA3 ? mxA3 : 0.0;
-      float sfB0 = fB0 ? mxB0 : 0.0, sfB1 = fB1 ? mxB1 : 0.0, sfB2 = fB2 ? mxB2 : 0.0, sfB3 = fB3 ? mxB3 : 0.0;
-      float corrA0 = (rmaxA0 > -1e29) ? exp2(rmaxA0 - sfA0) : 0.0;
-      float corrA1 = (rmaxA1 > -1e29) ? exp2(rmaxA1 - sfA1) : 0.0;
-      float corrA2 = (rmaxA2 > -1e29) ? exp2(rmaxA2 - sfA2) : 0.0;
-      float corrA3 = (rmaxA3 > -1e29) ? exp2(rmaxA3 - sfA3) : 0.0;
-      float corrB0 = (rmaxB0 > -1e29) ? exp2(rmaxB0 - sfB0) : 0.0;
-      float corrB1 = (rmaxB1 > -1e29) ? exp2(rmaxB1 - sfB1) : 0.0;
-      float corrB2 = (rmaxB2 > -1e29) ? exp2(rmaxB2 - sfB2) : 0.0;
-      float corrB3 = (rmaxB3 > -1e29) ? exp2(rmaxB3 - sfB3) : 0.0;
-      float pA0 = (sA0 > -1e29 && fA0) ? exp2(sA0 - sfA0) : 0.0;
-      float pA1 = (sA1 > -1e29 && fA1) ? exp2(sA1 - sfA1) : 0.0;
-      float pA2 = (sA2 > -1e29 && fA2) ? exp2(sA2 - sfA2) : 0.0;
-      float pA3 = (sA3 > -1e29 && fA3) ? exp2(sA3 - sfA3) : 0.0;
-      float pB0 = (sB0 > -1e29 && fB0) ? exp2(sB0 - sfB0) : 0.0;
-      float pB1 = (sB1 > -1e29 && fB1) ? exp2(sB1 - sfB1) : 0.0;
-      float pB2 = (sB2 > -1e29 && fB2) ? exp2(sB2 - sfB2) : 0.0;
-      float pB3 = (sB3 > -1e29 && fB3) ? exp2(sB3 - sfB3) : 0.0;
+      bool over = (sA0 > rmaxA0) || (sA1 > rmaxA1) || (sA2 > rmaxA2) || (sA3 > rmaxA3) ||
+                  (sB0 > rmaxB0) || (sB1 > rmaxB1) || (sB2 > rmaxB2) || (sB3 > rmaxB3);
+      if (subgroupAny(over)) {
+        float m0 = max(sA0, subgroupShuffleXor(sA0, 1u)); m0 = max(m0, subgroupShuffleXor(m0, 2u));
+        m0 = max(m0, subgroupShuffleXor(m0, 4u)); m0 = max(m0, subgroupShuffleXor(m0, 8u));
+        float m1 = max(sA1, subgroupShuffleXor(sA1, 1u)); m1 = max(m1, subgroupShuffleXor(m1, 2u));
+        m1 = max(m1, subgroupShuffleXor(m1, 4u)); m1 = max(m1, subgroupShuffleXor(m1, 8u));
+        float m2 = max(sA2, subgroupShuffleXor(sA2, 1u)); m2 = max(m2, subgroupShuffleXor(m2, 2u));
+        m2 = max(m2, subgroupShuffleXor(m2, 4u)); m2 = max(m2, subgroupShuffleXor(m2, 8u));
+        float m3 = max(sA3, subgroupShuffleXor(sA3, 1u)); m3 = max(m3, subgroupShuffleXor(m3, 2u));
+        m3 = max(m3, subgroupShuffleXor(m3, 4u)); m3 = max(m3, subgroupShuffleXor(m3, 8u));
+        float n0 = max(sB0, subgroupShuffleXor(sB0, 1u)); n0 = max(n0, subgroupShuffleXor(n0, 2u));
+        n0 = max(n0, subgroupShuffleXor(n0, 4u)); n0 = max(n0, subgroupShuffleXor(n0, 8u));
+        float n1 = max(sB1, subgroupShuffleXor(sB1, 1u)); n1 = max(n1, subgroupShuffleXor(n1, 2u));
+        n1 = max(n1, subgroupShuffleXor(n1, 4u)); n1 = max(n1, subgroupShuffleXor(n1, 8u));
+        float n2 = max(sB2, subgroupShuffleXor(sB2, 1u)); n2 = max(n2, subgroupShuffleXor(n2, 2u));
+        n2 = max(n2, subgroupShuffleXor(n2, 4u)); n2 = max(n2, subgroupShuffleXor(n2, 8u));
+        float n3 = max(sB3, subgroupShuffleXor(sB3, 1u)); n3 = max(n3, subgroupShuffleXor(n3, 2u));
+        n3 = max(n3, subgroupShuffleXor(n3, 4u)); n3 = max(n3, subgroupShuffleXor(n3, 8u));
+        float cA0 = 1.0, cA1 = 1.0, cA2 = 1.0, cA3 = 1.0;
+        float cB0 = 1.0, cB1 = 1.0, cB2 = 1.0, cB3 = 1.0;
+        if (m0 > -1e29) {
+          if (rmaxA0 < -1e29) rmaxA0 = m0 + 32.0;
+          else if (m0 > rmaxA0) { float nr = m0 + 32.0; cA0 = exp2(rmaxA0 - nr); rmaxA0 = nr; }
+        }
+        if (m1 > -1e29) {
+          if (rmaxA1 < -1e29) rmaxA1 = m1 + 32.0;
+          else if (m1 > rmaxA1) { float nr = m1 + 32.0; cA1 = exp2(rmaxA1 - nr); rmaxA1 = nr; }
+        }
+        if (m2 > -1e29) {
+          if (rmaxA2 < -1e29) rmaxA2 = m2 + 32.0;
+          else if (m2 > rmaxA2) { float nr = m2 + 32.0; cA2 = exp2(rmaxA2 - nr); rmaxA2 = nr; }
+        }
+        if (m3 > -1e29) {
+          if (rmaxA3 < -1e29) rmaxA3 = m3 + 32.0;
+          else if (m3 > rmaxA3) { float nr = m3 + 32.0; cA3 = exp2(rmaxA3 - nr); rmaxA3 = nr; }
+        }
+        if (n0 > -1e29) {
+          if (rmaxB0 < -1e29) rmaxB0 = n0 + 32.0;
+          else if (n0 > rmaxB0) { float nr = n0 + 32.0; cB0 = exp2(rmaxB0 - nr); rmaxB0 = nr; }
+        }
+        if (n1 > -1e29) {
+          if (rmaxB1 < -1e29) rmaxB1 = n1 + 32.0;
+          else if (n1 > rmaxB1) { float nr = n1 + 32.0; cB1 = exp2(rmaxB1 - nr); rmaxB1 = nr; }
+        }
+        if (n2 > -1e29) {
+          if (rmaxB2 < -1e29) rmaxB2 = n2 + 32.0;
+          else if (n2 > rmaxB2) { float nr = n2 + 32.0; cB2 = exp2(rmaxB2 - nr); rmaxB2 = nr; }
+        }
+        if (n3 > -1e29) {
+          if (rmaxB3 < -1e29) rmaxB3 = n3 + 32.0;
+          else if (n3 > rmaxB3) { float nr = n3 + 32.0; cB3 = exp2(rmaxB3 - nr); rmaxB3 = nr; }
+        }
+        rsumA0 *= cA0; rsumA1 *= cA1; rsumA2 *= cA2; rsumA3 *= cA3;
+        rsumB0 *= cB0; rsumB1 *= cB1; rsumB2 *= cB2; rsumB3 *= cB3;
+        aA0 = scaleAcc(aA0, cA0, cA1, cA2, cA3); aA1 = scaleAcc(aA1, cA0, cA1, cA2, cA3);
+        aA2 = scaleAcc(aA2, cA0, cA1, cA2, cA3); aA3 = scaleAcc(aA3, cA0, cA1, cA2, cA3);
+        aA4 = scaleAcc(aA4, cA0, cA1, cA2, cA3); aA5 = scaleAcc(aA5, cA0, cA1, cA2, cA3);
+        aA6 = scaleAcc(aA6, cA0, cA1, cA2, cA3); aA7 = scaleAcc(aA7, cA0, cA1, cA2, cA3);
+        aB0 = scaleAcc(aB0, cB0, cB1, cB2, cB3); aB1 = scaleAcc(aB1, cB0, cB1, cB2, cB3);
+        aB2 = scaleAcc(aB2, cB0, cB1, cB2, cB3); aB3 = scaleAcc(aB3, cB0, cB1, cB2, cB3);
+        aB4 = scaleAcc(aB4, cB0, cB1, cB2, cB3); aB5 = scaleAcc(aB5, cB0, cB1, cB2, cB3);
+        aB6 = scaleAcc(aB6, cB0, cB1, cB2, cB3); aB7 = scaleAcc(aB7, cB0, cB1, cB2, cB3);
+      }
+      float pA0 = (sA0 > -1e29) ? exp2(sA0 - rmaxA0) : 0.0;
+      float pA1 = (sA1 > -1e29) ? exp2(sA1 - rmaxA1) : 0.0;
+      float pA2 = (sA2 > -1e29) ? exp2(sA2 - rmaxA2) : 0.0;
+      float pA3 = (sA3 > -1e29) ? exp2(sA3 - rmaxA3) : 0.0;
+      float pB0 = (sB0 > -1e29) ? exp2(sB0 - rmaxB0) : 0.0;
+      float pB1 = (sB1 > -1e29) ? exp2(sB1 - rmaxB1) : 0.0;
+      float pB2 = (sB2 > -1e29) ? exp2(sB2 - rmaxB2) : 0.0;
+      float pB3 = (sB3 > -1e29) ? exp2(sB3 - rmaxB3) : 0.0;
       float psA0 = pA0, psA1 = pA1, psA2 = pA2, psA3 = pA3;
       float psB0 = pB0, psB1 = pB1, psB2 = pB2, psB3 = pB3;
       psA0 += subgroupShuffleXor(psA0, 1u); psA0 += subgroupShuffleXor(psA0, 2u); psA0 += subgroupShuffleXor(psA0, 4u); psA0 += subgroupShuffleXor(psA0, 8u);
@@ -194,28 +229,8 @@ void main() {
       psB1 += subgroupShuffleXor(psB1, 1u); psB1 += subgroupShuffleXor(psB1, 2u); psB1 += subgroupShuffleXor(psB1, 4u); psB1 += subgroupShuffleXor(psB1, 8u);
       psB2 += subgroupShuffleXor(psB2, 1u); psB2 += subgroupShuffleXor(psB2, 2u); psB2 += subgroupShuffleXor(psB2, 4u); psB2 += subgroupShuffleXor(psB2, 8u);
       psB3 += subgroupShuffleXor(psB3, 1u); psB3 += subgroupShuffleXor(psB3, 2u); psB3 += subgroupShuffleXor(psB3, 4u); psB3 += subgroupShuffleXor(psB3, 8u);
-      rsumA0 = rsumA0 * corrA0 + psA0; rsumA1 = rsumA1 * corrA1 + psA1;
-      rsumA2 = rsumA2 * corrA2 + psA2; rsumA3 = rsumA3 * corrA3 + psA3;
-      rsumB0 = rsumB0 * corrB0 + psB0; rsumB1 = rsumB1 * corrB1 + psB1;
-      rsumB2 = rsumB2 * corrB2 + psB2; rsumB3 = rsumB3 * corrB3 + psB3;
-      if (fA0) rmaxA0 = mxA0; if (fA1) rmaxA1 = mxA1; if (fA2) rmaxA2 = mxA2; if (fA3) rmaxA3 = mxA3;
-      if (fB0) rmaxB0 = mxB0; if (fB1) rmaxB1 = mxB1; if (fB2) rmaxB2 = mxB2; if (fB3) rmaxB3 = mxB3;
-      aA0 = scaleAcc(aA0, corrA0, corrA1, corrA2, corrA3);
-      aA1 = scaleAcc(aA1, corrA0, corrA1, corrA2, corrA3);
-      aA2 = scaleAcc(aA2, corrA0, corrA1, corrA2, corrA3);
-      aA3 = scaleAcc(aA3, corrA0, corrA1, corrA2, corrA3);
-      aA4 = scaleAcc(aA4, corrA0, corrA1, corrA2, corrA3);
-      aA5 = scaleAcc(aA5, corrA0, corrA1, corrA2, corrA3);
-      aA6 = scaleAcc(aA6, corrA0, corrA1, corrA2, corrA3);
-      aA7 = scaleAcc(aA7, corrA0, corrA1, corrA2, corrA3);
-      aB0 = scaleAcc(aB0, corrB0, corrB1, corrB2, corrB3);
-      aB1 = scaleAcc(aB1, corrB0, corrB1, corrB2, corrB3);
-      aB2 = scaleAcc(aB2, corrB0, corrB1, corrB2, corrB3);
-      aB3 = scaleAcc(aB3, corrB0, corrB1, corrB2, corrB3);
-      aB4 = scaleAcc(aB4, corrB0, corrB1, corrB2, corrB3);
-      aB5 = scaleAcc(aB5, corrB0, corrB1, corrB2, corrB3);
-      aB6 = scaleAcc(aB6, corrB0, corrB1, corrB2, corrB3);
-      aB7 = scaleAcc(aB7, corrB0, corrB1, corrB2, corrB3);
+      rsumA0 += psA0; rsumA1 += psA1; rsumA2 += psA2; rsumA3 += psA3;
+      rsumB0 += psB0; rsumB1 += psB1; rsumB2 += psB2; rsumB3 += psB3;
       sP[sg][0][(baseRow + 0u) * 16u + colN] = bfloat16_t(pA0);
       sP[sg][0][(baseRow + 1u) * 16u + colN] = bfloat16_t(pA1);
       sP[sg][0][(baseRow + 2u) * 16u + colN] = bfloat16_t(pA2);

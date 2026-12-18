@@ -1,0 +1,19 @@
+C:\Users\hohba\anaconda3\envs\video\Lib\site-packages\torch\nn\functional.py:2954: UserWarning: Mismatch dtype between input and weight: input dtype = struct c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\pytorch\aten\src\ATen\native\layer_norm.cpp:347.)
+  return torch.rms_norm(input, normalized_shape, weight, eps)
+{
+  "variant": "w8a8_attn",
+  "mode": "w8a8_per_token",
+  "scope": "attn",
+  "load_model_s": 12.13,
+  "loop_s": [
+    15.85
+  ],
+  "psnr_y_mean": 41.450995444329976,
+  "psnr_y_min": 36.77587908102776,
+  "ssim_y_mean": 0.9924986963314226,
+  "ssim_y_min": 0.983315684808633,
+  "psnr_rgb_mean": 41.24716359189704,
+  "mean_abs": 1.2717742708689093,
+  "max_abs": 117.0,
+  "worst_psnr_frame": 14
+}

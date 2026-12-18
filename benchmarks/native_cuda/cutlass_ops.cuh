@@ -54,6 +54,9 @@ inline void cutlass_gemm_bias(cudaStream_t stream,
                               const bf16* W, const bf16* bias,
                               bf16* C, int N) {
     if (M <= 0 || N <= 0 || K <= 0) return;
+    std::string prof_tag;
+    if (g_prof) prof_tag = "gemm_M" + std::to_string(M) + "_N" + std::to_string(N) + "_K" + std::to_string(K);
+    ProfScope pscope(g_prof ? prof_tag.c_str() : "", stream);
     auto gemm = std::make_unique<BiasGemm>();
     BiasGemm::Arguments args(
         cutlass::gemm::GemmUniversalMode::kGemm,
@@ -74,6 +77,9 @@ inline void cutlass_conv3x3_bias(cudaStream_t stream,
                                  const bf16* X, int H, int W, int C,
                                  const bf16* Wt, const bf16* bias,
                                  bf16* Y, int Kout, int stride, int padding) {
+    std::string prof_tag;
+    if (g_prof) prof_tag = "conv_C" + std::to_string(C) + "_K" + std::to_string(Kout) + "_s" + std::to_string(stride);
+    ProfScope pscope(g_prof ? prof_tag.c_str() : "", stream);
     int P = (H + 2 * padding - 3) / stride + 1;
     int Q = (W + 2 * padding - 3) / stride + 1;
     cutlass::conv::Conv2dProblemSize problem(

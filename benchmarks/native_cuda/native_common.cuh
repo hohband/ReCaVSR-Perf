@@ -15,6 +15,8 @@
 #include <stdexcept>
 #include <algorithm>
 #include <memory>
+#include <map>
+#include <functional>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -384,6 +386,60 @@ inline std::vector<float> json_number_array(const std::string& path, const std::
 }
 
 inline std::string g_dump_dir;
+
+// Optional lightweight CUDA-event profiling (enabled with --profile).
+inline bool g_prof = false;
+struct ProfAgg { int calls = 0; double ms = 0.0; };
+inline std::map<std::string, ProfAgg> g_prof_agg;
+struct ProfSpan { cudaEvent_t a, b; std::string tag; };
+inline std::vector<ProfSpan> g_prof_spans;
+struct ProfScope {
+    bool on;
+    cudaEvent_t a = nullptr, b = nullptr;
+    cudaStream_t s = nullptr;
+    std::string tag;
+    ProfScope(const char* t, cudaStream_t stream) : on(g_prof), s(stream), tag(t) {
+        if (on) {
+            cudaEventCreate(&a);
+            cudaEventCreate(&b);
+            cudaEventRecord(a, stream);
+        }
+    }
+    ~ProfScope() {
+        if (on) {
+            cudaEventRecord(b, s);
+            g_prof_spans.push_back(ProfSpan{a, b, tag});
+        }
+    }
+};
+inline void prof_reset() {
+    for (auto& sp : g_prof_spans) { cudaEventDestroy(sp.a); cudaEventDestroy(sp.b); }
+    g_prof_spans.clear();
+    g_prof_agg.clear();
+}
+inline void prof_harvest() {
+    for (auto& sp : g_prof_spans) {
+        float ms = 0.f;
+        if (cudaEventSynchronize(sp.b) == cudaSuccess && cudaEventElapsedTime(&ms, sp.a, sp.b) == cudaSuccess) {
+            auto& ag = g_prof_agg[sp.tag];
+            ag.calls++;
+            ag.ms += ms;
+        }
+        cudaEventDestroy(sp.a);
+        cudaEventDestroy(sp.b);
+    }
+    g_prof_spans.clear();
+}
+inline void prof_print(FILE* f) {
+    fprintf(f, "[native] profile buckets:\n");
+    std::vector<std::pair<std::string, ProfAgg>> v(g_prof_agg.begin(), g_prof_agg.end());
+    std::sort(v.begin(), v.end(), [](const auto& x, const auto& y) { return x.second.ms > y.second.ms; });
+    for (auto& kv : v) {
+        fprintf(f, "[native]   %-34s calls=%5d total=%8.2f ms avg=%7.3f ms\n",
+                kv.first.c_str(), kv.second.calls, kv.second.ms,
+                kv.second.ms / (kv.second.calls ? kv.second.calls : 1));
+    }
+}
 inline void dump_gpu(const std::string& name, const void* ptr, size_t bytes) {
     if (g_dump_dir.empty()) return;
     std::vector<uint8_t> tmp(bytes);

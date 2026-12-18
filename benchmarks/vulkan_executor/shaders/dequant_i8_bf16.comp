@@ -1,0 +1,46 @@
+#version 450
+// Dequantize INT8 weight matrix B_T [K, ldb] (with per-group per-column f32 scales
+// [ceil(K/qGroup), ldb]) to BF16 [K, ldb]. Each thread handles 8 consecutive columns.
+// Input: uvec2 = 8 int8 bytes; Scales: 2 x vec4 = 8 f32; Output: uvec4 = 8 bf16 (16 B).
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer Bi { uvec2 in2[]; };
+layout(set = 0, binding = 1) readonly buffer Sc { vec4 sc4[]; };
+layout(set = 0, binding = 2) writeonly buffer Out { uvec4 o4[]; };
+layout(push_constant) uniform PC { uint K; uint ldb; uint qGroup; uint nBlocks; } pc;
+
+uint f2bf(float f) {
+  uint b = floatBitsToUint(f);
+  uint lsb = (b >> 16u) & 1u;
+  b += 0x7fffu + lsb;
+  return b >> 16u;
+}
+uint pack2(float a, float b) {
+  return (f2bf(a) & 0xffffu) | (f2bf(b) << 16u);
+}
+
+void main() {
+  uint gid = gl_GlobalInvocationID.x;
+  if (gid >= pc.nBlocks) return;
+  uint cols8 = pc.ldb >> 3u;
+  uint row = gid / cols8;
+  uint col = (gid % cols8) << 3u;
+  uint g = row / pc.qGroup;
+  uvec2 w = in2[gid];
+  uint sbase = (g * pc.ldb + col) >> 2u;
+  vec4 s0 = sc4[sbase];
+  vec4 s1 = sc4[sbase + 1u];
+  int v0 = (int(w.x) << 24) >> 24;
+  int v1 = (int(w.x) << 16) >> 24;
+  int v2 = (int(w.x) << 8) >> 24;
+  int v3 = int(w.x) >> 24;
+  int v4 = (int(w.y) << 24) >> 24;
+  int v5 = (int(w.y) << 16) >> 24;
+  int v6 = (int(w.y) << 8) >> 24;
+  int v7 = int(w.y) >> 24;
+  uvec4 o;
+  o.x = pack2(float(v0) * s0.x, float(v1) * s0.y);
+  o.y = pack2(float(v2) * s0.z, float(v3) * s0.w);
+  o.z = pack2(float(v4) * s1.x, float(v5) * s1.y);
+  o.w = pack2(float(v6) * s1.z, float(v7) * s1.w);
+  o4[gid] = o;
+}

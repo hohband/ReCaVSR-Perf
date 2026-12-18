@@ -82,6 +82,42 @@ def add_linear_weight(gb: GroupBuilder, name: str, w: torch.Tensor):
     gb.add_bytes(name, arr, "bf16", k, n_pad)
 
 
+def add_quant_linear_weight(gb: GroupBuilder, name: str, w: torch.Tensor, group: int, per_channel: bool):
+    """Weight-only INT8: B_T [K, Npad] i8 + scales [ngroups, Npad] f32.
+    group>0: symmetric per-group along K (per output channel, group size).
+    per_channel=True: single scale per output channel over all K (ngroups=1)."""
+    n, k = int(w.shape[0]), int(w.shape[1])
+    n_pad = npad(n)
+    wf = w.detach().float()
+    if per_channel:
+        g = k
+        ng = 1
+        flat = wf.reshape(n, k)
+        amax = flat.abs().amax(dim=1, keepdim=True).clamp_min(1e-12)
+        scale = amax / 127.0
+        q = torch.round(flat / scale).clamp(-127, 127).to(torch.int8)
+        sc = scale.squeeze(1).to(torch.float32).cpu().numpy()  # [n]
+        arr_s = np.zeros((ng, n_pad), dtype=np.float32)
+        arr_s[0, :n] = sc
+    else:
+        g = group
+        ng = (k + g - 1) // g
+        pad = ng * g - k
+        if pad:
+            wf = torch.nn.functional.pad(wf, (0, pad))
+        blocks = wf.reshape(n, ng, g)
+        amax = blocks.abs().amax(dim=2, keepdim=True).clamp_min(1e-12)
+        scale = amax / 127.0
+        q = torch.round(blocks / scale).clamp(-127, 127).to(torch.int8).reshape(n, ng * g)[:, :k]
+        sc = scale.squeeze(2).to(torch.float32).cpu().numpy()  # [n, ng]
+        arr_s = np.zeros((ng, n_pad), dtype=np.float32)
+        arr_s[:, :n] = sc.transpose(1, 0)
+    arr_q = np.zeros((k, n_pad), dtype=np.int8)
+    arr_q[:, :n] = q.t().contiguous().cpu().numpy()
+    gb.add_bytes(name, arr_q, "i8", k, n_pad)
+    gb.add_bytes(name + ".qscale", arr_s, "f32", ng, n_pad)
+
+
 def add_bias(gb: GroupBuilder, name: str, b: torch.Tensor, n_pad: int):
     arr = np.zeros(n_pad, dtype=np.uint16)
     arr[: b.numel()] = torch_to_u16(b.reshape(-1))
@@ -116,7 +152,16 @@ def is_flash_rmsnorm(name: str) -> bool:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=ROOT / "benchmarks" / "vulkan_executor" / "_work" / "pack")
+    ap.add_argument("--weights-name", default="weights.bin")
+    ap.add_argument("--manifest-name", default="weights_manifest.txt")
+    ap.add_argument("--skip-assets", action="store_true")
+    ap.add_argument("--quant-mode", choices=["none", "w8a16", "w8a8"], default="none")
+    ap.add_argument("--quant-group", type=int, default=128)
+    ap.add_argument("--quant-blocks", action="store_true")
+    ap.add_argument("--quant-decoder", action="store_true")
     args = ap.parse_args()
+    qmode = args.quant_mode
+    assert qmode != "none" or not (args.quant_blocks or args.quant_decoder), "quant flags require --quant-mode"
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
 
@@ -145,7 +190,7 @@ def main():
                 d[k].sort()
         lq_keys.sort(); cond_keys.sort(); misc_keys.sort()
 
-        with open(out / "weights.bin", "wb") as fw:
+        with open(out / args.weights_name, "wb") as fw:
             group_id = 0
             # blocks 0..29
             for bi in range(30):
@@ -153,7 +198,10 @@ def main():
                 for k in keys_by_group[bi]:
                     t = sf.get_tensor(k)
                     if k.endswith(".weight") and t.ndim == 2:
-                        add_linear_weight(gb, k, t)
+                        if qmode != "none" and args.quant_blocks:
+                            add_quant_linear_weight(gb, k, t, args.quant_group, per_channel=(qmode == "w8a8"))
+                        else:
+                            add_linear_weight(gb, k, t)
                     elif k.endswith(".bias") and t.ndim == 1:
                         # Npad of associated linear is multiple of 128 for all block linears
                         if k.startswith("blocks.") and (".to_" in k or ".ffn.net." in k):
@@ -204,7 +252,10 @@ def main():
                     if is_flash_rmsnorm(k):
                         add_vector_f32(gb, k, t)
                     elif k.endswith(".weight") and t.ndim == 2:
-                        add_linear_weight(gb, k, t)
+                        if qmode != "none" and args.quant_decoder and t.shape[0] * t.shape[1] >= 1_000_000:
+                            add_quant_linear_weight(gb, k, t, args.quant_group, per_channel=(qmode == "w8a8"))
+                        else:
+                            add_linear_weight(gb, k, t)
                     elif k.endswith(".bias") and t.ndim == 1:
                         base = k[:-5] + ".weight"
                         n = shapes[base][0] if base in shapes else t.numel()
@@ -265,13 +316,19 @@ def main():
             group_id += 1
 
     # write manifest
-    with open(out / "weights_manifest.txt", "w", encoding="utf-8") as f:
+    with open(out / args.manifest_name, "w", encoding="utf-8") as f:
         f.write(f"GROUPS {len(groups_meta)}\n")
         for g in groups_meta:
             f.write(f"G {g['id']} {g['name']} {g['file_offset']} {g['size']}\n")
         f.write(f"TENSORS {len(manifest)}\n")
         for t in manifest:
             f.write(f"T {t['name']} {t['group']} {t['offset']} {t['numel']} {t['dtype']} {t['rows']} {t['cols']}\n")
+        f.write(f"QMODE {qmode}\n")
+        f.write(f"QGROUP {args.quant_group}\n")
+
+    if args.skip_assets:
+        print("wrote", out, "weights", (out / args.weights_name).stat().st_size)
+        return
 
     # ------------------------------ assets ---------------------------------
     assets = []  # (name, rel_offset, nbytes, dtype, rows, cols, extra)
@@ -348,7 +405,7 @@ def main():
 
     print("wrote", out)
     print("groups", len(groups_meta), "tensors", len(manifest), "assets", len(assets))
-    print("weights bytes", (out / "weights.bin").stat().st_size)
+    print("weights bytes", (out / args.weights_name).stat().st_size)
     print("assets bytes", (out / "assets.bin").stat().st_size)
 
 

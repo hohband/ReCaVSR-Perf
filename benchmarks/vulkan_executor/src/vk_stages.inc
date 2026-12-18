@@ -38,7 +38,7 @@ static std::vector<uint8_t> read_weight_file_bytes(Executor& ex, const std::stri
   uint64_t off = git->second.info.file_offset + t.offset;
   uint64_t bytes = 0;
   if (t.dtype == "bf16") bytes = t.numel * 2; else if (t.dtype == "f32") bytes = t.numel * 4; else bytes = t.numel;
-  std::string path = (fs::path(ex.data_dir) / "weights.bin").string();
+  std::string path = (fs::path(ex.data_dir) / ex.weights_file).string();
   FILE* f = fopen(path.c_str(), "rb");
   if (!f) { fprintf(stderr, "cannot open weights.bin\n"); exit(1); }
   _fseeki64(f, (int64_t)off, SEEK_SET);

@@ -130,32 +130,43 @@ struct FlashWorkspace {
     void init() {
         AllocCatScope cat(CAT_FLASH_WORKSPACE);
         size_t bb = (size_t)LAT_SPAN, rf = (size_t)4 * LAT_SPAN;
-        raw = gpu_alloc<bf16>(bb * 48);
-        lr_feat = gpu_alloc<bf16>(rf * 48);
-        lr_grouped = gpu_alloc<bf16>(bb * 192);
-        early = gpu_alloc<bf16>(bb * 512);
-        late = gpu_alloc<bf16>(rf * 512);
-        bb_hidden = gpu_alloc<bf16>(bb * 512);
-        bb_norm = gpu_alloc<bf16>(bb * 512);
-        bb_q = gpu_alloc<bf16>(bb * 512);
-        bb_k = gpu_alloc<bf16>(bb * 128);
-        bb_v = gpu_alloc<bf16>(bb * 128);
-        bb_attn = gpu_alloc<bf16>(bb * 512);
-        bb_out = gpu_alloc<bf16>(bb * 512);
-        bb_gate = gpu_alloc<bf16>(bb * 2048);
-        bb_up = gpu_alloc<bf16>(bb * 2048);
-        tp_tmp = gpu_alloc<bf16>(bb * 2048);
-        hidden = gpu_alloc<bf16>(rf * 512);
-        norm = gpu_alloc<bf16>(rf * 512);
-        q = gpu_alloc<bf16>(rf * 512);
-        k = gpu_alloc<bf16>(rf * 128);
-        v = gpu_alloc<bf16>(rf * 128);
-        attn = gpu_alloc<bf16>(rf * 512);
-        out = gpu_alloc<bf16>(rf * 512);
-        ffn_gate = gpu_alloc<bf16>(rf * 2048);
-        ffn_up = gpu_alloc<bf16>(rf * 2048);
-        sp_mid = gpu_alloc<bf16>(rf * 2048);
-        pixels = gpu_alloc<bf16>(rf * 768);
+        // Single aliased arena: 3 x [rf][512] + 2 x [rf][2048] bf16 (~206.25 MiB).
+        // Phases are strictly sequential (prelude/backbone -> refine -> spatial), so buffers
+        // with disjoint lifetimes share regions. Saves ~259 MiB vs separate allocations.
+        const size_t R512 = rf * 512;
+        const size_t R2048 = rf * 2048;
+        bf16* pool = gpu_alloc<bf16>(3 * R512 + 2 * R2048);
+        // Region 0 (R512): prelude buffers, then hidden [rf][512].
+        raw = pool;
+        lr_feat = raw + bb * 48;
+        lr_grouped = lr_feat + rf * 48;
+        early = lr_grouped + bb * 192;
+        hidden = pool;
+        // Region 1 (R512): norm / attn alias; backbone hidden/norm/q/attn.
+        norm = pool + R512;
+        attn = norm;
+        bb_hidden = pool + R512;
+        bb_norm = bb_hidden + bb * 512;
+        bb_q = bb_norm + bb * 512;
+        bb_attn = bb_q + bb * 512;
+        // Region 2 (R512): q / out alias.
+        q = pool + 2 * R512;
+        out = q;
+        // Region 3 (R2048): ffn_gate / pixels / refine k,v; backbone late/bb_out/bb_k/bb_v.
+        ffn_gate = pool + 3 * R512;
+        k = ffn_gate;
+        v = k + rf * 128;
+        pixels = ffn_gate;
+        late = pool + 3 * R512;
+        bb_out = late + rf * 512;
+        bb_k = bb_out + bb * 512;
+        bb_v = bb_k + bb * 128;
+        // Region 4 (R2048): ffn_up / sp_mid; backbone gate/up/tp_tmp.
+        ffn_up = pool + 3 * R512 + R2048;
+        sp_mid = ffn_up;
+        bb_gate = pool + 3 * R512 + R2048;
+        bb_up = bb_gate + bb * 2048;
+        tp_tmp = bb_up + bb * 2048;
         u8_staging = gpu_alloc<uint8_t>((size_t)4 * 3 * OUT_H * OUT_W);
     }
 };
@@ -204,7 +215,10 @@ inline int flash_step(FlashModelWeights& m, FlashWorkspace& w, int frame_index,
         flash_norm_scatter_kernel<<<(LAT_SPAN * 2 + 255) / 256, 256, 0, stream>>>(
             w.bb_v, LAT_SPAN, prev_bb, 2, L.v_norm_w, 1e-5f, L.cache_v);
         FlashAttnParams ap{w.bb_q, w.bb_attn, L.cache_k, L.cache_v, m.rope, 1, nf_bb, 2, prev_bb};
-        flash_attn_kernel<<<dim3(300, 2, 1), 128, 0, stream>>>(ap);
+        {
+            ProfScope pscope(g_prof ? "flash_attn_bb" : "", stream);
+            flash_attn_kernel<<<dim3(300, 2, 1), 128, 0, stream>>>(ap);
+        }
         if (do_dump && li == 0) dump_gpu(ftag + "bb_attn0_out.bin", w.bb_attn, (size_t)LAT_SPAN * 512 * 2);
         cutlass_gemm_bias(stream, w.bb_attn, LAT_SPAN, 512, L.o.W, L.o.b, w.bb_out, 512);
         if (do_dump && li == 0) dump_gpu(ftag + "bb_out0.bin", w.bb_out, (size_t)LAT_SPAN * 512 * 2);
@@ -245,7 +259,10 @@ inline int flash_step(FlashModelWeights& m, FlashWorkspace& w, int frame_index,
         flash_norm_scatter_kernel<<<(4 * LAT_SPAN * 2 + 255) / 256, 256, 0, stream>>>(
             w.v, 4 * LAT_SPAN, prev_rf, 8, L.v_norm_w, 1e-5f, L.cache_v);
         FlashAttnParams ap{w.q, w.attn, L.cache_k, L.cache_v, m.rope, 4, nf_rf, 8, prev_rf};
-        flash_attn_kernel<<<dim3(300, 8, 1), 128, 0, stream>>>(ap);
+        {
+            ProfScope pscope(g_prof ? "flash_attn_rf" : "", stream);
+            flash_attn_kernel<<<dim3(300, 8, 1), 128, 0, stream>>>(ap);
+        }
         if (do_dump && li == 1) dump_gpu(ftag + "rf_attn1_out.bin", w.attn, (size_t)4 * LAT_SPAN * 512 * 2);
         cutlass_gemm_bias(stream, w.attn, 4 * LAT_SPAN, 512, L.o.W, L.o.b, w.out, 512);
         if (do_dump && li == 1) dump_gpu(ftag + "rf_out1.bin", w.out, (size_t)4 * LAT_SPAN * 512 * 2);

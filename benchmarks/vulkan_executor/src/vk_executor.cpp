@@ -93,6 +93,9 @@ struct TLoc {
   VkBuffer buf = VK_NULL_HANDLE;
   uint64_t offset = 0;
   uint64_t rows = 0, cols = 0, numel = 0;
+  bool i8 = false;
+  VkBuffer qsBuf = VK_NULL_HANDLE;
+  uint64_t qsOff = 0, qsRows = 0, qsCols = 0;
   bool valid() const { return buf != VK_NULL_HANDLE; }
 };
 
@@ -102,6 +105,11 @@ struct Executor {
   std::unordered_map<std::string, TensorRef> tref;
   std::unordered_map<std::string, AssetRef> aref;
   std::unordered_map<int, GroupState> groups;
+  std::string weights_file = "weights_q8.bin";
+  std::string manifest_file = "weights_q8_manifest.txt";
+  std::string qmode = "none";
+  uint32_t qgroup = 128;
+  Buffer deq_buf;
   Buffer stream_bufs[2];
   int n_stream_bufs = 1;
   Buffer pinned_buf;
@@ -123,7 +131,7 @@ struct Executor {
   Buffer out_frames_host;
   Buffer recycle_buf;
   Arena arena;
-  int cache_blocks = 11;
+  int cache_blocks = 1;
   uint64_t assets_frames_off = 0;
   uint64_t const_dev_bytes = 0;
 
@@ -159,7 +167,7 @@ struct Executor {
 
   void parse_manifests() {
     {
-      std::ifstream f(fs::path(data_dir) / "weights_manifest.txt");
+      std::ifstream f(fs::path(data_dir) / manifest_file);
       if (!f) { fprintf(stderr, "cannot open weights_manifest.txt\n"); exit(1); }
       std::string tag; int ng = 0;
       f >> tag >> ng;
@@ -178,6 +186,11 @@ struct Executor {
         f >> T >> t.name >> t.group >> t.offset >> t.numel >> t.dtype >> t.rows >> t.cols;
         tref[t.name] = t;
       }
+      std::string qtag;
+      while (f >> qtag) {
+        if (qtag == "QMODE") f >> qmode;
+        else if (qtag == "QGROUP") f >> qgroup;
+      }
     }
     {
       std::ifstream f(fs::path(data_dir) / "assets_manifest.txt");
@@ -195,7 +208,7 @@ struct Executor {
   }
 
   void load_weights_and_assets() {
-    std::string wpath = (fs::path(data_dir) / "weights.bin").string();
+    std::string wpath = (fs::path(data_dir) / weights_file).string();
     FILE* fw = fopen(wpath.c_str(), "rb");
     if (!fw) { fprintf(stderr, "cannot open %s\n", wpath.c_str()); exit(1); }
     // resident groups: blocks < cache_blocks, lq_proj, flashdecoder, condition_embedder, misc
@@ -278,6 +291,18 @@ struct Executor {
     }
     fclose(fw);
     if (max_stream_size == 0) max_stream_size = groups[30].info.size;
+    // INT8 weight dequant scratch (largest quantized B tensor in BF16)
+    uint64_t max_deq = 0;
+    for (auto& kv : tref) {
+      if (kv.second.dtype == "i8") {
+        uint64_t b = kv.second.rows * kv.second.cols * 2ull;
+        if (b > max_deq) max_deq = b;
+      }
+    }
+    if (max_deq > 0) {
+      deq_buf = vk.make_buffer(max_deq, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+      fprintf(stderr, "[quant] mode=%s group=%u deq_scratch=%llu\n", qmode.c_str(), qgroup, (unsigned long long)max_deq);
+    }
     n_stream_bufs = (vk.has_xfer_queue && sync_blocks) ? 2 : 1;
     for (int i = 0; i < n_stream_bufs; ++i)
       stream_bufs[i] = vk.make_buffer(max_stream_size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false);
@@ -300,11 +325,7 @@ struct Executor {
     vk.record_end_submit();
   }
 
-  // find tensor descriptor (requires block loaded if in streamed block)
-  TLoc getT(const std::string& name) {
-    auto it = tref.find(name);
-    if (it == tref.end()) { fprintf(stderr, "missing tensor %s\n", name.c_str()); exit(1); }
-    auto& t = it->second;
+  TLoc resolve_ref(const TensorRef& t) {
     auto git = groups.find(t.group);
     if (git == groups.end()) { fprintf(stderr, "missing group %d\n", t.group); exit(1); }
     GroupState& gs = git->second;
@@ -316,11 +337,26 @@ struct Executor {
         if (t.offset == sp.src) { l.buf = pinned_buf.buf; l.offset = sp.dst; pinned = true; break; }
       }
       if (!pinned) {
-        if (cur_block_buf == VK_NULL_HANDLE) { fprintf(stderr, "streamed tensor %s accessed without loaded block\n", name.c_str()); exit(1); }
+        if (cur_block_buf == VK_NULL_HANDLE) { fprintf(stderr, "streamed tensor %s accessed without loaded block\n", t.name.c_str()); exit(1); }
         l.buf = cur_block_buf;
       }
     } else {
       l.buf = gs.info.dev_buf;
+    }
+    return l;
+  }
+  // find tensor descriptor (requires block loaded if in streamed block)
+  TLoc getT(const std::string& name) {
+    auto it = tref.find(name);
+    if (it == tref.end()) { fprintf(stderr, "missing tensor %s\n", name.c_str()); exit(1); }
+    auto& t = it->second;
+    TLoc l = resolve_ref(t);
+    if (t.dtype == "i8") {
+      auto sit = tref.find(name + ".qscale");
+      if (sit == tref.end()) { fprintf(stderr, "missing qscale for %s\n", name.c_str()); exit(1); }
+      TLoc s = resolve_ref(sit->second);
+      l.i8 = true;
+      l.qsBuf = s.buf; l.qsOff = s.offset; l.qsRows = s.rows; l.qsCols = s.cols;
     }
     return l;
   }
@@ -345,7 +381,8 @@ struct Executor {
     if (pin_count > 0) return;
     const char* env = getenv("VK_PIN");
     if (env && atoi(env) == 0) return;
-    std::string list = (env && *env) ? env : "attn1.to_q.weight,attn2.to_q.weight";
+    std::string list = (env && *env) ? env : (qmode != "none" ? "" : "attn1.to_q.weight,attn2.to_q.weight");
+    if (list.empty()) return;
     std::vector<std::string> suffixes;
     {
       size_t p = 0;
@@ -492,6 +529,8 @@ struct Executor {
     uint32_t Npad = (N + 127u) / 128u * 128u;
     // B descriptor offset: tensor pack rows=K, cols=Npad
     if (B.cols != Npad) { fprintf(stderr, "gemm B cols %llu != Npad %u\n", (unsigned long long)B.cols, Npad); exit(1); }
+    VkBuffer bBuf = B.buf;
+    uint64_t bOff = B.offset;
     uint32_t gridM = Mpad / tileM, gridN = Npad / 128u;
     uint32_t G = 8u;
     if (K > 4096u) G = (gridM <= 16u) ? 1u : 2u;
@@ -500,12 +539,44 @@ struct Executor {
     static int gOverride = -1;
     if (gOverride < 0) { const char* e = getenv("VK_GEMM_G"); gOverride = e ? atoi(e) : 0; }
     if (gOverride > 0) G = (uint32_t)gOverride;
+    if (B.i8) {
+      static int qgemm = -1;
+      if (qgemm < 0) {
+        const char* e = getenv("VK_QGEMM");
+        qgemm = (e && !strcmp(e, "inkernel")) ? 1 : 0;
+      }
+      if (qgemm == 1) {
+        if (!use192) { fprintf(stderr, "quant inkernel gemm requires 192 tile (M=%u)\n", M); exit(1); }
+        struct QPC { uint32_t M, N, K, lda, ldb, ldc, biasBase, hasBias, G, qGroup; } qpc{Mpad, Npad, K, lda, Npad, ldc, 0, bias ? 1u : 0u, G, qgroup};
+        uint32_t mGroups = (gridM + G - 1u) / G, nGroups = (gridN + G - 1u) / G;
+        uint32_t wgs = mGroups * nGroups * G * G;
+        std::vector<VkRuntime::Desc> ds;
+        ds.push_back({aBuf, aOff, VK_WHOLE_SIZE});
+        ds.push_back({B.buf, B.offset, VK_WHOLE_SIZE});
+        ds.push_back({cBuf, cOff, VK_WHOLE_SIZE});
+        ds.push_back(bias ? VkRuntime::Desc{bias->buf, bias->offset, VK_WHOLE_SIZE} : VkRuntime::Desc{vk.dummy_buf, 0, VK_WHOLE_SIZE});
+        ds.push_back({B.qsBuf, B.qsOff, VK_WHOLE_SIZE});
+        if (profile) profLabel = "gemm " + std::to_string(M) + "x" + std::to_string(N) + "x" + std::to_string(K);
+        dispatch(applyGelu ? "gemm_i8w_192x128_gelu" : "gemm_i8w_192x128", wgs, 1, 1, &qpc, sizeof(qpc), ds);
+        profLabel.clear();
+        return;
+      }
+      // Dequantize B into BF16 scratch, then run the normal BF16 kernel.
+      uint32_t nBlocks = (uint32_t)((uint64_t)K * (Npad >> 3u));
+      struct DPC { uint32_t K, ldb, qGroup, nBlocks; } dpc{K, Npad, qgroup, nBlocks};
+      if (profile) profLabel = "dequant_i8";
+      dispatch("dequant_i8_bf16", (nBlocks + 255u) / 256u, 1, 1, &dpc, sizeof(dpc),
+               {desc(B), {B.qsBuf, B.qsOff, VK_WHOLE_SIZE}, {deq_buf.buf, 0, VK_WHOLE_SIZE}});
+      profLabel.clear();
+      bBuf = deq_buf.buf;
+      bOff = 0;
+    }
     struct PC { uint32_t M, N, K, lda, ldb, ldc, biasBase, hasBias, G; } pc{Mpad, Npad, K, lda, Npad, ldc, 0, bias ? 1u : 0u, G};
     uint32_t mGroups = (gridM + G - 1u) / G, nGroups = (gridN + G - 1u) / G;
     uint32_t wgs = mGroups * nGroups * G * G;
     std::vector<VkRuntime::Desc> ds;
     ds.push_back({aBuf, aOff, VK_WHOLE_SIZE});
-    ds.push_back({B.buf, B.offset, VK_WHOLE_SIZE});
+    ds.push_back({bBuf, bOff, VK_WHOLE_SIZE});
     ds.push_back({cBuf, cOff, VK_WHOLE_SIZE});
     ds.push_back(bias ? VkRuntime::Desc{bias->buf, bias->offset, VK_WHOLE_SIZE} : VkRuntime::Desc{vk.dummy_buf, 0, VK_WHOLE_SIZE});
     const char* pname = use192 ? (applyGelu ? "gemm_bf16_192x128_gelu" : "gemm_bf16_192x128") : (use128 ? "gemm_bf16_128x128" : (usePipe ? "gemm_bf16_96x128_pipe" : "gemm_bf16_96x128"));
@@ -616,11 +687,15 @@ int main(int argc, char** argv) {
     else if (a == "--out-frames" && i + 1 < argc) { ex.out_frames_file = argv[++i]; ex.decode_inline = true; }
     else if (a == "--cache-blocks" && i + 1 < argc) ex.cache_blocks = atoi(argv[++i]);
     else if (a == "--dump-dir" && i + 1 < argc) { ex.dump_dir = argv[++i]; ex.want_dump = true; }
+    else if (a == "--weights-file" && i + 1 < argc) ex.weights_file = argv[++i];
+    else if (a == "--manifest-file" && i + 1 < argc) ex.manifest_file = argv[++i];
     else if (a == "--arena-mb" && i + 1 < argc) { /* handled after init via global */ }
   }
   ex.profile = getenv("VK_PROFILE") != nullptr;
   if (ex.data_dir.empty()) ex.data_dir = "C:/recavsr_vk_exec/data";
   if (ex.spv_dir.empty()) ex.spv_dir = "C:/recavsr_vk_exec/spv";
+  // Defaults: INT8 weight-only quantized data (weights_q8.bin) with lowest-memory async
+  // streaming profile (cache_blocks=1). Override --weights-file/--manifest-file/--cache-blocks.
   double tinit0 = now_s();
   ex.vk.init(ex.spv_dir.c_str());
   // parse arena size from args separately (default 768 MiB)

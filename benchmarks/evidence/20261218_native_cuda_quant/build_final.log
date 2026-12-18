@@ -1,0 +1,69 @@
+E:\PycharmProjects\SR_Deblur_DeNoise\ReCaVSR\benchmarks\native_cuda\native_common.cuh(150): warning #177-D: variable "parse_int" was declared but never referenced
+          auto parse_int = [&]() -> int64_t {
+               ^
+
+Remark: The warnings can be suppressed with "-diag-suppress <warning-number>"
+
+E:/tmp/AVCCutlass_20261104/vendor/cutlass-3.9.2/include\cutlass/conv/conv3d_problem_size.h(215): warning #20013-D: calling a constexpr __host__ function("get") from a __host__ __device__ function("Conv3dProblemSize") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
+        {std::get<0>(padding)[1], std::get<1>(padding)[1],
+         ^
+
+E:/tmp/AVCCutlass_20261104/vendor/cutlass-3.9.2/include\cutlass/conv/conv3d_problem_size.h(215): warning #20013-D: calling a constexpr __host__ function("get") from a __host__ __device__ function("Conv3dProblemSize") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
+        {std::get<0>(padding)[1], std::get<1>(padding)[1],
+                                  ^
+
+E:/tmp/AVCCutlass_20261104/vendor/cutlass-3.9.2/include\cutlass/conv/conv3d_problem_size.h(216): warning #20013-D: calling a constexpr __host__ function("get") from a __host__ __device__ function("Conv3dProblemSize") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
+         std::get<0>(padding)[2], std::get<1>(padding)[2]},
+         ^
+
+E:/tmp/AVCCutlass_20261104/vendor/cutlass-3.9.2/include\cutlass/conv/conv3d_problem_size.h(216): warning #20013-D: calling a constexpr __host__ function("get") from a __host__ __device__ function("Conv3dProblemSize") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
+         std::get<0>(padding)[2], std::get<1>(padding)[2]},
+                                  ^
+
+E:/tmp/AVCCutlass_20261104/vendor/cutlass-3.9.2/include\cutlass/conv/conv3d_problem_size.h(221): warning #20013-D: calling a constexpr __host__ function("get") from a __host__ __device__ function("Conv3dProblemSize") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
+      pad_d(std::get<0>(padding)[0]), stride_d(stride[0]), dilation_d(dilation[0])
+            ^
+
+E:/tmp/AVCCutlass_20261104/vendor/cutlass-3.9.2/include\cutlass/conv/conv3d_problem_size.h(224): warning #20013-D: calling a constexpr __host__ function("get") from a __host__ __device__ function("Conv3dProblemSize") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
+        Z = ((D + pad_d + std::get<1>(padding)[0] - T * dilation_d) / stride_d) + 1;
+                          ^
+
+E:/tmp/AVCCutlass_20261104/vendor/cutlass-3.9.2/include\cutlass/conv/conv3d_problem_size.h(215): warning #20015-D: calling a constexpr __host__ function from a __host__ __device__ function is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
+        {std::get<0>(padding)[1], std::get<1>(padding)[1],
+                    ^
+
+E:/tmp/AVCCutlass_20261104/vendor/cutlass-3.9.2/include\cutlass/conv/conv3d_problem_size.h(215): warning #20015-D: calling a constexpr __host__ function from a __host__ __device__ function is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
+        {std::get<0>(padding)[1], std::get<1>(padding)[1],
+                                             ^
+
+E:/tmp/AVCCutlass_20261104/vendor/cutlass-3.9.2/include\cutlass/conv/conv3d_problem_size.h(216): warning #20015-D: calling a constexpr __host__ function from a __host__ __device__ function is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
+         std::get<0>(padding)[2], std::get<1>(padding)[2]},
+                    ^
+
+E:/tmp/AVCCutlass_20261104/vendor/cutlass-3.9.2/include\cutlass/conv/conv3d_problem_size.h(216): warning #20015-D: calling a constexpr __host__ function from a __host__ __device__ function is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
+         std::get<0>(padding)[2], std::get<1>(padding)[2]},
+                                             ^
+
+E:/tmp/AVCCutlass_20261104/vendor/cutlass-3.9.2/include\cutlass/conv/conv3d_problem_size.h(221): warning #20015-D: calling a constexpr __host__ function from a __host__ __device__ function is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
+      pad_d(std::get<0>(padding)[0]), stride_d(stride[0]), dilation_d(dilation[0])
+                       ^
+
+E:/tmp/AVCCutlass_20261104/vendor/cutlass-3.9.2/include\cutlass/conv/conv3d_problem_size.h(224): warning #20015-D: calling a constexpr __host__ function from a __host__ __device__ function is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.
+        Z = ((D + pad_d + std::get<1>(padding)[0] - T * dilation_d) / stride_d) + 1;
+                                     ^
+
+E:\PycharmProjects\SR_Deblur_DeNoise\ReCaVSR\benchmarks\native_cuda\attn.cuh(490): warning #177-D: variable "WH" was declared but never referenced
+      constexpr int WH = 24, WW = 24, BSH = 4, BSW = 4, KS = 72, VS = 72;
+                    ^
+
+E:\PycharmProjects\SR_Deblur_DeNoise\ReCaVSR\benchmarks\native_cuda\attn.cuh(490): warning #177-D: variable "WW" was declared but never referenced
+      constexpr int WH = 24, WW = 24, BSH = 4, BSW = 4, KS = 72, VS = 72;
+                             ^
+
+recavsr_native.cu(277): warning #550-D: variable "c" was set but never used
+              float a = 0, bb = 0, c = 0;
+                                   ^
+
+recavsr_native.cu
+tmpxft_000025f0_00000000-7_recavsr_native.cudafe1.cpp
+  正在创建库 bin\recavsr_native.lib 和对象 bin\recavsr_native.exp

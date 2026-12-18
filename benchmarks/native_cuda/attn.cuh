@@ -20,6 +20,13 @@ __device__ __forceinline__ uint32_t rot_pair(uint32_t raw, float c, float s) {
     return pack2f(a * c - b * s, a * s + b * c);
 }
 
+// Shared-memory V transpose swizzle: pair index of key column XOR'd with (dim>>3)&15.
+// Eliminates the 16-way bank conflict on transposed bf16 stores while keeping uint32 pair
+// loads conflict-free for the PV mma fragments.
+__device__ __forceinline__ int shv_pair_swz(int dim, int pair) {
+    return pair ^ ((dim >> 3) & 15);
+}
+
 struct DitAttnPlane {
     const bf16* k;
     const bf16* v;
@@ -161,7 +168,10 @@ __global__ __launch_bounds__(128) void dit_self_attn_kernel(DitSelfAttnParams p)
                 *reinterpret_cast<uint4*>(&shK[key_idx * KS + dim0]) = kv;
                 const bf16* vels = reinterpret_cast<const bf16*>(&vv);
 #pragma unroll
-                for (int q = 0; q < 8; ++q) shV[(dim0 + q) * VS + key_idx] = vels[q];
+                for (int q = 0; q < 8; ++q) {
+                    int dm = dim0 + q;
+                    shV[dm * VS + (shv_pair_swz(dm, key_idx >> 1) << 1) + (key_idx & 1)] = vels[q];
+                }
             }
             if (threadIdx.x < 64) {
                 int pk = p0 + threadIdx.x;
@@ -250,8 +260,11 @@ __global__ __launch_bounds__(128) void dit_self_attn_kernel(DitSelfAttnParams p)
 #pragma unroll
                 for (int nt2 = 0; nt2 < 16; ++nt2) {
                     int dim = nt2 * 8 + group;
-                    uint32_t b0 = *reinterpret_cast<const uint32_t*>(&shV[dim * VS + kb + 2 * tid]);
-                    uint32_t b1 = *reinterpret_cast<const uint32_t*>(&shV[dim * VS + kb + 2 * tid + 8]);
+                    int sw = (dim >> 3) & 15;
+                    int p0 = (kb / 2 + tid) ^ sw;
+                    int p1 = (kb / 2 + tid + 4) ^ sw;
+                    uint32_t b0 = *reinterpret_cast<const uint32_t*>(&shV[dim * VS + 2 * p0]);
+                    uint32_t b1 = *reinterpret_cast<const uint32_t*>(&shV[dim * VS + 2 * p1]);
                     mma_m16n8k16(acc[nt2], pa0, pa1, pa2, pa3, b0, b1);
                 }
             }
@@ -344,7 +357,10 @@ __global__ __launch_bounds__(128) void dit_cross_attn_kernel(DitCrossAttnParams 
             *reinterpret_cast<uint4*>(&shK[key_idx * KS + dim0]) = kv;
             const bf16* vels = reinterpret_cast<const bf16*>(&vv);
 #pragma unroll
-            for (int q = 0; q < 8; ++q) shV[(dim0 + q) * VS + key_idx] = vels[q];
+            for (int q = 0; q < 8; ++q) {
+                int dm = dim0 + q;
+                shV[dm * VS + (shv_pair_swz(dm, key_idx >> 1) << 1) + (key_idx & 1)] = vels[q];
+            }
         }
         __syncthreads();
         float sc[8][4];
@@ -402,8 +418,11 @@ __global__ __launch_bounds__(128) void dit_cross_attn_kernel(DitCrossAttnParams 
 #pragma unroll
             for (int nt2 = 0; nt2 < 16; ++nt2) {
                 int dim = nt2 * 8 + group;
-                uint32_t b0 = *reinterpret_cast<const uint32_t*>(&shV[dim * VS + kb + 2 * tid]);
-                uint32_t b1 = *reinterpret_cast<const uint32_t*>(&shV[dim * VS + kb + 2 * tid + 8]);
+                int sw = (dim >> 3) & 15;
+                int p0 = (kb / 2 + tid) ^ sw;
+                int p1 = (kb / 2 + tid + 4) ^ sw;
+                uint32_t b0 = *reinterpret_cast<const uint32_t*>(&shV[dim * VS + 2 * p0]);
+                uint32_t b1 = *reinterpret_cast<const uint32_t*>(&shV[dim * VS + 2 * p1]);
                 mma_m16n8k16(acc[nt2], pa0, pa1, pa2, pa3, b0, b1);
             }
         }
@@ -466,7 +485,7 @@ __device__ __forceinline__ void flash_rope_cs(const float* rope, int t, int y, i
     }
 }
 
-__global__ __launch_bounds__(128) void flash_attn_kernel(FlashAttnParams p) {
+__global__ __launch_bounds__(128, 4) void flash_attn_kernel(FlashAttnParams p) {
     constexpr int D = 64, H = 60, W = 80, SPAN = 4800, TSTRIDE = 512;
     constexpr int WH = 24, WW = 24, BSH = 4, BSW = 4, KS = 72, VS = 72;
     constexpr float SCALE = 0.125f * 1.4426950408889634f;
@@ -584,7 +603,10 @@ __global__ __launch_bounds__(128) void flash_attn_kernel(FlashAttnParams p) {
                 *reinterpret_cast<uint4*>(&shK[key_idx * KS + dim0]) = kv;
                 const bf16* vels = reinterpret_cast<const bf16*>(&vv);
 #pragma unroll
-                for (int q = 0; q < 8; ++q) shV[(dim0 + q) * VS + key_idx] = vels[q];
+                for (int q = 0; q < 8; ++q) {
+                    int dm = dim0 + q;
+                    shV[dm * VS + (shv_pair_swz(dm, key_idx >> 1) << 1) + (key_idx & 1)] = vels[q];
+                }
             }
             if (threadIdx.x < 64) {
                 int pk = p0 + threadIdx.x;
@@ -666,8 +688,11 @@ __global__ __launch_bounds__(128) void flash_attn_kernel(FlashAttnParams p) {
 #pragma unroll
                 for (int nt2 = 0; nt2 < 8; ++nt2) {
                     int dim = nt2 * 8 + group;
-                    uint32_t b0 = *reinterpret_cast<const uint32_t*>(&shV[dim * VS + kb + 2 * tid]);
-                    uint32_t b1 = *reinterpret_cast<const uint32_t*>(&shV[dim * VS + kb + 2 * tid + 8]);
+                    int sw = (dim >> 3) & 15;
+                    int p0 = (kb / 2 + tid) ^ sw;
+                    int p1 = (kb / 2 + tid + 4) ^ sw;
+                    uint32_t b0 = *reinterpret_cast<const uint32_t*>(&shV[dim * VS + 2 * p0]);
+                    uint32_t b1 = *reinterpret_cast<const uint32_t*>(&shV[dim * VS + 2 * p1]);
                     mma_m16n8k16(acc[nt2], pa0, pa1, pa2, pa3, b0, b1);
                 }
             }

@@ -1,0 +1,1759 @@
+{
+  "date": "2026-12-18",
+  "target": "win-6800xt RX 9060 XT 8GB RDNA4, driver 32.0.32029.2010, Vulkan 1.4.359",
+  "baseline_20261218_vulkan": {
+    "model_loop_steady_median_s": 7.044,
+    "dit_s": 6.041,
+    "dec_s": 1.003,
+    "fps": 8.66,
+    "heap_end_bytes": 7364059136,
+    "heap_end_gib": 6.858314514160156,
+    "budget_bytes": 7403888128,
+    "budget_gib": 6.8954081535339355,
+    "psnr_y_mean": 46.6967,
+    "ssim_y_mean": 0.997248,
+    "output_sha256": "21be703b212b65a426ffe4313bdf8a92084863c06ac099b0990ac9f63928ac72",
+    "weights": "BF16 no quantization, cache_blocks=11, pinned spans, arena 477 MiB"
+  },
+  "profiles": {
+    "default_lowmem_allint8_C1": {
+      "tag": "default_lowmem_allint8_C1",
+      "command": "recavsr_vulkan.exe --out-frames out_final_def_N.bin  (defaults: --weights-file weights_q8.bin --manifest-file weights_q8_manifest.txt --cache-blocks 1)",
+      "runs": [
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_def_1.log",
+          "vk_init_s": 0.71,
+          "load_weights_s": 3.98,
+          "conditioning_s": 0.416,
+          "total_after_load_s": 7.054,
+          "model_loop_s": 6.603,
+          "dit_s": 5.605,
+          "dec_s": 0.998,
+          "frames": 61,
+          "fps": 9.24,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.091,
+              "dec_s": 0.366,
+              "total_s": 2.457
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.704,
+              "dec_s": 0.126,
+              "total_s": 0.83
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.7,
+              "dec_s": 0.126,
+              "total_s": 0.826
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.699,
+              "dec_s": 0.126,
+              "total_s": 0.826
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.7,
+              "dec_s": 0.127,
+              "total_s": 0.827
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.71,
+              "dec_s": 0.127,
+              "total_s": 0.837
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 1569353728,
+              "free_budget": 5834534400
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3333595136,
+              "free_budget": 4070292992
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3155599360,
+              "free_budget": 4248288768
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3155599360,
+              "free_budget": 4248288768
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        },
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_def_2.log",
+          "vk_init_s": 0.15,
+          "load_weights_s": 3.96,
+          "conditioning_s": 0.414,
+          "total_after_load_s": 7.044,
+          "model_loop_s": 6.594,
+          "dit_s": 5.595,
+          "dec_s": 0.999,
+          "frames": 61,
+          "fps": 9.25,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.089,
+              "dec_s": 0.366,
+              "total_s": 2.455
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.697,
+              "dec_s": 0.126,
+              "total_s": 0.824
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.695,
+              "dec_s": 0.127,
+              "total_s": 0.822
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.702,
+              "dec_s": 0.127,
+              "total_s": 0.829
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.706,
+              "dec_s": 0.127,
+              "total_s": 0.833
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.705,
+              "dec_s": 0.127,
+              "total_s": 0.831
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 1569353728,
+              "free_budget": 5834534400
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3333595136,
+              "free_budget": 4070292992
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3155599360,
+              "free_budget": 4248288768
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3155599360,
+              "free_budget": 4248288768
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        },
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_def_3.log",
+          "vk_init_s": 0.13,
+          "load_weights_s": 3.98,
+          "conditioning_s": 0.417,
+          "total_after_load_s": 7.06,
+          "model_loop_s": 6.61,
+          "dit_s": 5.609,
+          "dec_s": 1.0,
+          "frames": 61,
+          "fps": 9.23,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.095,
+              "dec_s": 0.366,
+              "total_s": 2.461
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.7,
+              "dec_s": 0.127,
+              "total_s": 0.826
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.698,
+              "dec_s": 0.127,
+              "total_s": 0.825
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.708,
+              "dec_s": 0.127,
+              "total_s": 0.835
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.704,
+              "dec_s": 0.127,
+              "total_s": 0.832
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.705,
+              "dec_s": 0.127,
+              "total_s": 0.831
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 1569353728,
+              "free_budget": 5834534400
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3333595136,
+              "free_budget": 4070292992
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3155599360,
+              "free_budget": 4248288768
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3155599360,
+              "free_budget": 4248288768
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        },
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_def_4.log",
+          "vk_init_s": 0.13,
+          "load_weights_s": 3.94,
+          "conditioning_s": 0.417,
+          "total_after_load_s": 7.078,
+          "model_loop_s": 6.634,
+          "dit_s": 5.631,
+          "dec_s": 1.002,
+          "frames": 61,
+          "fps": 9.2,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.089,
+              "dec_s": 0.366,
+              "total_s": 2.455
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.703,
+              "dec_s": 0.127,
+              "total_s": 0.83
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.703,
+              "dec_s": 0.127,
+              "total_s": 0.83
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.71,
+              "dec_s": 0.127,
+              "total_s": 0.837
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.714,
+              "dec_s": 0.127,
+              "total_s": 0.841
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.713,
+              "dec_s": 0.127,
+              "total_s": 0.84
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 1569353728,
+              "free_budget": 5834534400
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3333595136,
+              "free_budget": 4070292992
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3155599360,
+              "free_budget": 4248288768
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3155599360,
+              "free_budget": 4248288768
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        },
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_def_5.log",
+          "vk_init_s": 0.12,
+          "load_weights_s": 3.86,
+          "conditioning_s": 0.415,
+          "total_after_load_s": 7.058,
+          "model_loop_s": 6.606,
+          "dit_s": 5.603,
+          "dec_s": 1.003,
+          "frames": 61,
+          "fps": 9.23,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.079,
+              "dec_s": 0.367,
+              "total_s": 2.446
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.704,
+              "dec_s": 0.127,
+              "total_s": 0.831
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.701,
+              "dec_s": 0.127,
+              "total_s": 0.829
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.703,
+              "dec_s": 0.127,
+              "total_s": 0.83
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.707,
+              "dec_s": 0.127,
+              "total_s": 0.834
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.709,
+              "dec_s": 0.127,
+              "total_s": 0.836
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 1569353728,
+              "free_budget": 5834534400
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3333595136,
+              "free_budget": 4070292992
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3155599360,
+              "free_budget": 4248288768
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 3155599360,
+              "free_budget": 4248288768
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        }
+      ],
+      "warm_model_loop_s": [
+        6.603,
+        6.594
+      ],
+      "steady_model_loop_s": [
+        6.61,
+        6.634,
+        6.606
+      ],
+      "steady_median_model_loop_s": 6.61,
+      "steady_median_dit_s": 5.609,
+      "steady_median_dec_s": 1.002,
+      "steady_median_fps": 9.23,
+      "heap_end_bytes": 3155599360,
+      "heap_end_gib": 2.9388809204101562,
+      "heap_peak_bytes": 3333595136,
+      "heap_peak_gib": 3.1046524047851562,
+      "budget_bytes": 7403888128,
+      "budget_gib": 6.8954081535339355,
+      "free_budget_end_bytes": 4248288768,
+      "arena": {
+        "high_water": 496717824,
+        "size": 500170752,
+        "pct": 99.3
+      },
+      "load_weights_s_median": 3.94,
+      "conditioning_s_median": 0.417
+    },
+    "balanced_allint8_C8": {
+      "tag": "balanced_allint8_C8",
+      "command": "recavsr_vulkan.exe --cache-blocks 8 --out-frames out_final_c8_N.bin",
+      "runs": [
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_c8_1.log",
+          "vk_init_s": 0.15,
+          "load_weights_s": 4.08,
+          "conditioning_s": 0.326,
+          "total_after_load_s": 7.007,
+          "model_loop_s": 6.645,
+          "dit_s": 5.64,
+          "dec_s": 1.006,
+          "frames": 61,
+          "fps": 9.18,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.102,
+              "dec_s": 0.368,
+              "total_s": 2.47
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.7,
+              "dec_s": 0.128,
+              "total_s": 0.828
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.704,
+              "dec_s": 0.128,
+              "total_s": 0.831
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.711,
+              "dec_s": 0.127,
+              "total_s": 0.838
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.709,
+              "dec_s": 0.128,
+              "total_s": 0.837
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.714,
+              "dec_s": 0.128,
+              "total_s": 0.842
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 2752933888,
+              "free_budget": 4650954240
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4517175296,
+              "free_budget": 2886712832
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4339179520,
+              "free_budget": 3064708608
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4339179520,
+              "free_budget": 3064708608
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        },
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_c8_2.log",
+          "vk_init_s": 0.13,
+          "load_weights_s": 4.29,
+          "conditioning_s": 0.331,
+          "total_after_load_s": 7.009,
+          "model_loop_s": 6.645,
+          "dit_s": 5.638,
+          "dec_s": 1.007,
+          "frames": 61,
+          "fps": 9.18,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.096,
+              "dec_s": 0.369,
+              "total_s": 2.465
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.707,
+              "dec_s": 0.128,
+              "total_s": 0.835
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.704,
+              "dec_s": 0.128,
+              "total_s": 0.831
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.714,
+              "dec_s": 0.128,
+              "total_s": 0.842
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.709,
+              "dec_s": 0.127,
+              "total_s": 0.837
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.707,
+              "dec_s": 0.128,
+              "total_s": 0.835
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 2752933888,
+              "free_budget": 4650954240
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4517175296,
+              "free_budget": 2886712832
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4339179520,
+              "free_budget": 3064708608
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4339179520,
+              "free_budget": 3064708608
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        },
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_c8_3.log",
+          "vk_init_s": 0.12,
+          "load_weights_s": 4.04,
+          "conditioning_s": 0.334,
+          "total_after_load_s": 7.02,
+          "model_loop_s": 6.654,
+          "dit_s": 5.645,
+          "dec_s": 1.009,
+          "frames": 61,
+          "fps": 9.17,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.098,
+              "dec_s": 0.37,
+              "total_s": 2.467
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.704,
+              "dec_s": 0.128,
+              "total_s": 0.832
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.703,
+              "dec_s": 0.128,
+              "total_s": 0.831
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.713,
+              "dec_s": 0.128,
+              "total_s": 0.841
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.71,
+              "dec_s": 0.128,
+              "total_s": 0.838
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.717,
+              "dec_s": 0.128,
+              "total_s": 0.845
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 2752933888,
+              "free_budget": 4650954240
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4517175296,
+              "free_budget": 2886712832
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4339179520,
+              "free_budget": 3064708608
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4339179520,
+              "free_budget": 3064708608
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        },
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_c8_4.log",
+          "vk_init_s": 0.13,
+          "load_weights_s": 4.11,
+          "conditioning_s": 0.326,
+          "total_after_load_s": 7.029,
+          "model_loop_s": 6.66,
+          "dit_s": 5.654,
+          "dec_s": 1.007,
+          "frames": 61,
+          "fps": 9.16,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.113,
+              "dec_s": 0.368,
+              "total_s": 2.482
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.705,
+              "dec_s": 0.128,
+              "total_s": 0.832
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.709,
+              "dec_s": 0.128,
+              "total_s": 0.836
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.707,
+              "dec_s": 0.127,
+              "total_s": 0.834
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.709,
+              "dec_s": 0.128,
+              "total_s": 0.837
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.711,
+              "dec_s": 0.128,
+              "total_s": 0.838
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 2752933888,
+              "free_budget": 4650954240
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4517175296,
+              "free_budget": 2886712832
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4339179520,
+              "free_budget": 3064708608
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4339179520,
+              "free_budget": 3064708608
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        },
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_c8_5.log",
+          "vk_init_s": 0.15,
+          "load_weights_s": 4.28,
+          "conditioning_s": 0.324,
+          "total_after_load_s": 7.017,
+          "model_loop_s": 6.662,
+          "dit_s": 5.657,
+          "dec_s": 1.005,
+          "frames": 61,
+          "fps": 9.16,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.132,
+              "dec_s": 0.368,
+              "total_s": 2.5
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.698,
+              "dec_s": 0.127,
+              "total_s": 0.825
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.705,
+              "dec_s": 0.128,
+              "total_s": 0.833
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.706,
+              "dec_s": 0.127,
+              "total_s": 0.834
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.709,
+              "dec_s": 0.127,
+              "total_s": 0.836
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.706,
+              "dec_s": 0.128,
+              "total_s": 0.834
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 2752933888,
+              "free_budget": 4650954240
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4517175296,
+              "free_budget": 2886712832
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4339179520,
+              "free_budget": 3064708608
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 4339179520,
+              "free_budget": 3064708608
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        }
+      ],
+      "warm_model_loop_s": [
+        6.645,
+        6.645
+      ],
+      "steady_model_loop_s": [
+        6.654,
+        6.66,
+        6.662
+      ],
+      "steady_median_model_loop_s": 6.66,
+      "steady_median_dit_s": 5.654,
+      "steady_median_dec_s": 1.007,
+      "steady_median_fps": 9.16,
+      "heap_end_bytes": 4339179520,
+      "heap_end_gib": 4.041175842285156,
+      "heap_peak_bytes": 4517175296,
+      "heap_peak_gib": 4.206947326660156,
+      "budget_bytes": 7403888128,
+      "budget_gib": 6.8954081535339355,
+      "free_budget_end_bytes": 3064708608,
+      "arena": {
+        "high_water": 496717824,
+        "size": 500170752,
+        "pct": 99.3
+      },
+      "load_weights_s_median": 4.11,
+      "conditioning_s_median": 0.326
+    },
+    "fastest_hybrid_B12": {
+      "tag": "fastest_hybrid_B12",
+      "command": "recavsr_vulkan.exe --weights-file weights_hyb12.bin --manifest-file weights_hyb12_manifest.txt --cache-blocks 12 --out-frames out_final_hyb_N.bin",
+      "runs": [
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_hyb_1.log",
+          "vk_init_s": 0.14,
+          "load_weights_s": 5.67,
+          "conditioning_s": 0.283,
+          "total_after_load_s": 6.89,
+          "model_loop_s": 6.572,
+          "dit_s": 5.569,
+          "dec_s": 1.003,
+          "frames": 61,
+          "fps": 9.28,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.111,
+              "dec_s": 0.367,
+              "total_s": 2.478
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.69,
+              "dec_s": 0.127,
+              "total_s": 0.817
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.69,
+              "dec_s": 0.127,
+              "total_s": 0.817
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.688,
+              "dec_s": 0.127,
+              "total_s": 0.815
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.692,
+              "dec_s": 0.127,
+              "total_s": 0.819
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.699,
+              "dec_s": 0.127,
+              "total_s": 0.826
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 5329285120,
+              "free_budget": 2074603008
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 7093526528,
+              "free_budget": 310361600
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 6915530752,
+              "free_budget": 488357376
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 6915530752,
+              "free_budget": 488357376
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        },
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_hyb_2.log",
+          "vk_init_s": 0.14,
+          "load_weights_s": 5.83,
+          "conditioning_s": 0.271,
+          "total_after_load_s": 6.865,
+          "model_loop_s": 6.558,
+          "dit_s": 5.555,
+          "dec_s": 1.004,
+          "frames": 61,
+          "fps": 9.3,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.099,
+              "dec_s": 0.368,
+              "total_s": 2.467
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.689,
+              "dec_s": 0.127,
+              "total_s": 0.816
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.689,
+              "dec_s": 0.127,
+              "total_s": 0.816
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.695,
+              "dec_s": 0.128,
+              "total_s": 0.822
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.69,
+              "dec_s": 0.127,
+              "total_s": 0.817
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.692,
+              "dec_s": 0.127,
+              "total_s": 0.82
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 5329285120,
+              "free_budget": 2074603008
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 7093526528,
+              "free_budget": 310361600
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 6915530752,
+              "free_budget": 488357376
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 6915530752,
+              "free_budget": 488357376
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        },
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_hyb_3.log",
+          "vk_init_s": 0.12,
+          "load_weights_s": 5.56,
+          "conditioning_s": 0.28,
+          "total_after_load_s": 6.872,
+          "model_loop_s": 6.559,
+          "dit_s": 5.553,
+          "dec_s": 1.006,
+          "frames": 61,
+          "fps": 9.3,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.1,
+              "dec_s": 0.368,
+              "total_s": 2.469
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.688,
+              "dec_s": 0.128,
+              "total_s": 0.816
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.687,
+              "dec_s": 0.128,
+              "total_s": 0.815
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.693,
+              "dec_s": 0.127,
+              "total_s": 0.82
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.687,
+              "dec_s": 0.127,
+              "total_s": 0.815
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.698,
+              "dec_s": 0.127,
+              "total_s": 0.826
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 5329285120,
+              "free_budget": 2074603008
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 7093526528,
+              "free_budget": 310361600
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 6915530752,
+              "free_budget": 488357376
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 6915530752,
+              "free_budget": 488357376
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        },
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_hyb_4.log",
+          "vk_init_s": 0.12,
+          "load_weights_s": 5.56,
+          "conditioning_s": 0.284,
+          "total_after_load_s": 6.882,
+          "model_loop_s": 6.566,
+          "dit_s": 5.561,
+          "dec_s": 1.005,
+          "frames": 61,
+          "fps": 9.29,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.107,
+              "dec_s": 0.368,
+              "total_s": 2.475
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.688,
+              "dec_s": 0.128,
+              "total_s": 0.816
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.689,
+              "dec_s": 0.127,
+              "total_s": 0.816
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.69,
+              "dec_s": 0.128,
+              "total_s": 0.817
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.693,
+              "dec_s": 0.127,
+              "total_s": 0.821
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.694,
+              "dec_s": 0.127,
+              "total_s": 0.821
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 5329285120,
+              "free_budget": 2074603008
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 7093526528,
+              "free_budget": 310361600
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 6915530752,
+              "free_budget": 488357376
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 6915530752,
+              "free_budget": 488357376
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        },
+        {
+          "file": "benchmarks/evidence/20261218_vulkan_quant/logs/final_hyb_5.log",
+          "vk_init_s": 0.14,
+          "load_weights_s": 6.01,
+          "conditioning_s": 0.273,
+          "total_after_load_s": 6.852,
+          "model_loop_s": 6.547,
+          "dit_s": 5.542,
+          "dec_s": 1.005,
+          "frames": 61,
+          "fps": 9.32,
+          "steps": [
+            {
+              "step": 0,
+              "frames": 6,
+              "dit_s": 2.088,
+              "dec_s": 0.368,
+              "total_s": 2.455
+            },
+            {
+              "step": 1,
+              "frames": 2,
+              "dit_s": 0.686,
+              "dec_s": 0.127,
+              "total_s": 0.813
+            },
+            {
+              "step": 2,
+              "frames": 2,
+              "dit_s": 0.692,
+              "dec_s": 0.128,
+              "total_s": 0.82
+            },
+            {
+              "step": 3,
+              "frames": 2,
+              "dit_s": 0.691,
+              "dec_s": 0.127,
+              "total_s": 0.818
+            },
+            {
+              "step": 4,
+              "frames": 2,
+              "dit_s": 0.691,
+              "dec_s": 0.128,
+              "total_s": 0.819
+            },
+            {
+              "step": 5,
+              "frames": 2,
+              "dit_s": 0.695,
+              "dec_s": 0.127,
+              "total_s": 0.822
+            }
+          ],
+          "heap0": {
+            "after-load-weights": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 5329285120,
+              "free_budget": 2074603008
+            },
+            "after-persistent-alloc": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 7093526528,
+              "free_budget": 310361600
+            },
+            "after-pinned": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 6915530752,
+              "free_budget": 488357376
+            },
+            "end": {
+              "size": 8271167488,
+              "budget": 7403888128,
+              "usage": 6915530752,
+              "free_budget": 488357376
+            }
+          },
+          "arena": {
+            "high_water": 496717824,
+            "size": 500170752,
+            "pct": 99.3
+          },
+          "quant": {
+            "mode": "w8a16",
+            "group": 128,
+            "deq_scratch_bytes": 88080384
+          }
+        }
+      ],
+      "warm_model_loop_s": [
+        6.572,
+        6.558
+      ],
+      "steady_model_loop_s": [
+        6.559,
+        6.566,
+        6.547
+      ],
+      "steady_median_model_loop_s": 6.559,
+      "steady_median_dit_s": 5.553,
+      "steady_median_dec_s": 1.005,
+      "steady_median_fps": 9.3,
+      "heap_end_bytes": 6915530752,
+      "heap_end_gib": 6.440589904785156,
+      "heap_peak_bytes": 7093526528,
+      "heap_peak_gib": 6.606361389160156,
+      "budget_bytes": 7403888128,
+      "budget_gib": 6.8954081535339355,
+      "free_budget_end_bytes": 488357376,
+      "arena": {
+        "high_water": 496717824,
+        "size": 500170752,
+        "pct": 99.3
+      },
+      "load_weights_s_median": 5.56,
+      "conditioning_s_median": 0.28
+    }
+  },
+  "quality": {
+    "default_allint8_C1": {
+      "file": "quality_default_C1.json",
+      "candidate_sha256": "63d2045eeae46667690cfac01db7be42510ead89a08c9b31e28c0bcd36ae1c1e",
+      "psnr_y_mean": 45.42330668157728,
+      "psnr_y_std": 1.9695826518977846,
+      "psnr_y_min": 37.86893794419826,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.996615886236969,
+      "ssim_y_min": 0.9868588349548698,
+      "psnr_rgb_mean": 45.03036647066085,
+      "mean_abs_mean": 0.8259664366675206,
+      "max_abs_max": 140.0
+    },
+    "balanced_allint8_C8_same_weights": {
+      "file": "quality_default_C1.json",
+      "candidate_sha256": "63d2045eeae46667690cfac01db7be42510ead89a08c9b31e28c0bcd36ae1c1e",
+      "psnr_y_mean": 45.42330668157728,
+      "psnr_y_std": 1.9695826518977846,
+      "psnr_y_min": 37.86893794419826,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.996615886236969,
+      "ssim_y_min": 0.9868588349548698,
+      "psnr_rgb_mean": 45.03036647066085,
+      "mean_abs_mean": 0.8259664366675206,
+      "max_abs_max": 140.0
+    },
+    "fastest_hybrid_B12": {
+      "file": "quality_fastest_hybrid12.json",
+      "candidate_sha256": "e8663542845e91d6c97f8fe7f56095fadd2e71627dacd4b940da670b57eff189",
+      "psnr_y_mean": 45.6568225032655,
+      "psnr_y_std": 1.9795264299417443,
+      "psnr_y_min": 38.03600504497052,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.9967344715732847,
+      "ssim_y_min": 0.9870280606925711,
+      "psnr_rgb_mean": 45.245544433607364,
+      "mean_abs_mean": 0.8031340763390824,
+      "max_abs_max": 128.0
+    },
+    "earlier_allint8_C24_lazy_vs_orig_selfattn": {
+      "file": "quality_lazy_C24.json",
+      "candidate_sha256": "63d2045eeae46667690cfac01db7be42510ead89a08c9b31e28c0bcd36ae1c1e",
+      "psnr_y_mean": 45.42330668157728,
+      "psnr_y_std": 1.9695826518977846,
+      "psnr_y_min": 37.86893794419826,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.996615886236969,
+      "ssim_y_min": 0.9868588349548698,
+      "psnr_rgb_mean": 45.03036647066085,
+      "mean_abs_mean": 0.8259664366675206,
+      "max_abs_max": 140.0
+    }
+  },
+  "pareto_note": "all-int8 C=1 (default) = 3.156 GB heap / 6.610 s; all-int8 C=8 = 4.339 GB / 6.660 s; hybrid B=12 (12 BF16 resident blocks + 18 INT8 streamed) = 6.916 GB / 6.559 s; baseline BF16 = 7.364 GB / 7.044 s.",
+  "cache_blocks_sweep_allint8_single_run": {
+    "24": {
+      "model_loop_s": 6.838,
+      "dit_s": 5.852,
+      "dec_s": 0.986,
+      "fps": 8.92,
+      "heap_end_bytes": 7044505600,
+      "heap_end_gib": 6.560707092285156,
+      "heap_peak_bytes": 7222501376,
+      "heap_peak_gib": 6.726478576660156,
+      "arena_high_water": 496717824
+    },
+    "16": {
+      "model_loop_s": 6.873,
+      "dit_s": 5.883,
+      "dec_s": 0.99,
+      "fps": 8.88,
+      "heap_end_bytes": 5691842560,
+      "heap_end_gib": 5.300941467285156,
+      "heap_peak_bytes": 5869838336,
+      "heap_peak_gib": 5.466712951660156,
+      "arena_high_water": 496717824
+    },
+    "8": {
+      "model_loop_s": 6.921,
+      "dit_s": 5.927,
+      "dec_s": 0.994,
+      "fps": 8.81,
+      "heap_end_bytes": 4339179520,
+      "heap_end_gib": 4.041175842285156,
+      "heap_peak_bytes": 4517175296,
+      "heap_peak_gib": 4.206947326660156,
+      "arena_high_water": 496717824
+    },
+    "4": {
+      "model_loop_s": 6.944,
+      "dit_s": 5.946,
+      "dec_s": 0.998,
+      "fps": 8.78,
+      "heap_end_bytes": 3662848000,
+      "heap_end_gib": 3.4112930297851562,
+      "heap_peak_bytes": 3840843776,
+      "heap_peak_gib": 3.5770645141601562,
+      "arena_high_water": 496717824
+    },
+    "1": {
+      "model_loop_s": 6.963,
+      "dit_s": 5.964,
+      "dec_s": 0.999,
+      "fps": 8.76,
+      "heap_end_bytes": 3155599360,
+      "heap_end_gib": 2.9388809204101562,
+      "heap_peak_bytes": 3333595136,
+      "heap_peak_gib": 3.1046524047851562,
+      "arena_high_water": 496717824
+    },
+    "_note": "single runs collected with original online-softmax self-attn, before lazy-max optimization; relative heap scaling with cache_blocks is the relevant trend"
+  },
+  "microbench_quant": {
+    "notes": "quant_bench.exe (benchmarks/vulkan_executor/src/quant_bench.cpp) on RX 9060 XT with gemm_i8w_192x128 variants (INT8 weights, group128 f32 scales, BF16 activations).",
+    "verify_max_abs_err_vs_fp32_ref": 0.00753784,
+    "bf16_baseline_192x128_TFLOPS_from_microbench_g4_json": {
+      "square": 58.7,
+      "prefix_ffn_down": 50.6,
+      "prefix_ffn_up": 62.2,
+      "body_ffn_up": 55.1,
+      "body_ffn_down": 42.7,
+      "prefix_attn": 57.2
+    },
+    "w8a16_inkernel_scalar_bf16_shared": {
+      "square": 40.8,
+      "prefix_ffn_down": 41.6,
+      "prefix_ffn_up": 44.0,
+      "body_ffn_up": 40.8,
+      "body_ffn_down": 38.9,
+      "prefix_attn": 41.5
+    },
+    "w8a16_inkernel_shared_uint64_padded": {
+      "square": 47.4,
+      "prefix_ffn_down": 46.9,
+      "prefix_ffn_up": 51.4,
+      "body_ffn_up": 48.4
+    },
+    "w8a16_inkernel_shared_uint_fast_bfe_halfup": {
+      "square": 48.0,
+      "prefix_ffn_down": 47.1,
+      "prefix_ffn_up": 52.5,
+      "body_ffn_up": 49.4,
+      "body_ffn_down": 45.0,
+      "prefix_attn": 49.5
+    },
+    "dequant_scratch_kernel": "dequant_i8_bf16 (uvec2 8 int8 + 2xvec4 f32 scales -> uvec4 8 bf16), ~260 GB/s effective; 1500 calls / ~0.30 s real across B1"
+  },
+  "offline_quant_eval": {
+    "int8_g128_blocks_lq": {
+      "mode": "int8_g128",
+      "scope": "blocks_lq",
+      "psnr_y_mean": 45.54097227187533,
+      "psnr_y_min": 37.691748144006986,
+      "ssim_y_mean": 0.9966631594181908,
+      "psnr_rgb_mean": 45.14254370488838,
+      "worst_frame": 14,
+      "note": "fake-quant PyTorch B1 loop on local RTX 5060 Ti vs frozen reference"
+    },
+    "w8a8_blocks_lq": {
+      "mode": "w8a8_per_token",
+      "scope": "blocks_lq",
+      "psnr_y_mean": 40.2073963959843,
+      "psnr_y_min": 36.46426961663732,
+      "ssim_y_mean": 0.9904251553705339,
+      "psnr_rgb_mean": 40.02014834714775,
+      "worst_frame": 14,
+      "note": "fake-quant PyTorch B1 loop on local RTX 5060 Ti vs frozen reference"
+    },
+    "w8a8_attn": {
+      "mode": "w8a8_per_token",
+      "scope": "attn",
+      "psnr_y_mean": 41.450995444329976,
+      "psnr_y_min": 36.77587908102776,
+      "ssim_y_mean": 0.9924986963314226,
+      "psnr_rgb_mean": 41.24716359189704,
+      "worst_frame": 14,
+      "note": "fake-quant PyTorch B1 loop on local RTX 5060 Ti vs frozen reference"
+    },
+    "w8a8_ffn": {
+      "mode": "w8a8_per_token",
+      "scope": "ffn",
+      "psnr_y_mean": 42.737913388864044,
+      "psnr_y_min": 37.26870078429516,
+      "ssim_y_mean": 0.9942847250540999,
+      "psnr_rgb_mean": 42.479901851240285,
+      "worst_frame": 14,
+      "note": "fake-quant PyTorch B1 loop on local RTX 5060 Ti vs frozen reference"
+    }
+  },
+  "rejected_or_nondefault": [
+    {
+      "try": "W8A8 per-token dynamic activation INT8 + per-output-channel weight INT8 (full blocks_lq)",
+      "result": "PSNR-Y 40.21 dB / SSIM-Y 0.9904 -> below gate (42.99/0.994)",
+      "decision": "rejected"
+    },
+    {
+      "try": "W8A8 attention-only blocks",
+      "result": "PSNR-Y 41.45 dB / SSIM-Y 0.9925 -> below gate",
+      "decision": "rejected"
+    },
+    {
+      "try": "W8A8 FFN-only blocks",
+      "result": "PSNR-Y 42.74 dB / SSIM-Y 0.99428 -> PSNR below 42.99 gate",
+      "decision": "rejected"
+    },
+    {
+      "try": "W8A16 in-kernel dequant in LDS (scalar bf16 shared; shared-uint packed; fast half-up packing)",
+      "result": "correct (max_abs_err 0.0075 vs fp32 ref); 40-52 TF vs 50-62 TF BF16 in microbench; full-model in-kernel slower than dequant-to-scratch",
+      "decision": "optional shader kept (VK_QGEMM=inkernel), not default"
+    },
+    {
+      "try": "Self-attention softmax with no max subtraction / fixed first-tile max / fixed global shift 80",
+      "result": "NaN latent (logit*scale can exceed FP32/BF16 exp2 range; some heads have large norm weights)",
+      "decision": "rejected; replaced with lazy upper-bound margin=32 log2 that only rescales when exceeded"
+    },
+    {
+      "try": "Self-attention sum-via-MMA (P*Ones) + double-buffered sP",
+      "result": "slower (extra coopmat registers/accumulators; larger LDS), reverted",
+      "decision": "rejected"
+    },
+    {
+      "try": "FlashDecoder flash_attn no-max / fixed-max / sum-MMA / double-buffer sP",
+      "result": "decoder slowed (+0.10-0.16 s), reverted to original online softmax",
+      "decision": "rejected"
+    },
+    {
+      "try": "INT4 / mixed INT4 (prior spike, group 64/128)",
+      "result": "PSNR-Y 29.7-32.2 dB (prior evidence) -> fails gate",
+      "decision": "rejected"
+    },
+    {
+      "try": "B-padding, GEMM 256x128, K-loop register double buffer (prior round)",
+      "result": "slower or no reproducible gain (prior docs)",
+      "decision": "rejected"
+    }
+  ],
+  "commands": {
+    "build_shaders": "glslang.exe --target-env vulkan1.3 -V <name>.comp -o <name>.spv  (new: dequant_i8_bf16, gemm_i8w_192x128, gemm_i8w_192x128_gelu, modified dit_self_attn32)",
+    "build_executor": "call benchmarks\\vulkan_executor\\scripts\\build_executor.cmd",
+    "pack_weights_local": "python benchmarks/vulkan_executor/scripts/pack_assets.py --out benchmarks/vulkan_executor/_work/pack_q8 --skip-assets --quant-mode w8a16 --quant-group 128 --quant-blocks --weights-name weights_q8.bin --manifest-name weights_q8_manifest.txt",
+    "pack_weights_remote": "quantize_weights.exe C:\\recavsr_vk_exec\\data C:\\recavsr_vk_exec\\data 128 weights_q8.bin weights_q8_manifest.txt 0   (and 12 for weights_hyb12.bin)",
+    "deploy": "scp recavsr_vulkan.exe quantize_weights.exe quant_bench.exe win-6800xt:C:/recavsr_vk_exec/ ; scp shaders/*.spv win-6800xt:C:/recavsr_vk_exec/spv/ ; scp pack_q8/weights_q8*.{bin,txt} win-6800xt:C:/recavsr_vk_exec/data/",
+    "default_run": "recavsr_vulkan.exe --out-frames out_final_def_N.bin",
+    "fastest_run": "recavsr_vulkan.exe --weights-file weights_hyb12.bin --manifest-file weights_hyb12_manifest.txt --cache-blocks 12 --out-frames out_final_hyb_N.bin",
+    "balanced_run": "recavsr_vulkan.exe --cache-blocks 8 --out-frames out_final_c8_N.bin",
+    "validate": "python benchmarks/vulkan_executor/scripts/validate_output.py --candidate <out.bin> --reference benchmarks/reference/B1/frames.npy --report benchmarks/evidence/20261218_vulkan_quant/quality_*.json --samples-dir benchmarks/evidence/20261218_vulkan_quant/samples_*"
+  },
+  "determinism": {
+    "default_allint8_sha256_all_runs": "63d2045eeae46667690cfac01db7be42510ead89a08c9b31e28c0bcd36ae1c1e (out_final_def_1/5, out_final_c8_3, out_v24_1, out_ml2 all identical)",
+    "fastest_hybrid12_sha256_all_runs": "e8663542845e91d6c97f8fe7f56095fadd2e71627dacd4b940da670b57eff189 (out_final_hyb_1/5 identical)",
+    "quality_gate": "PSNR-Y >= 42.99 dB, SSIM-Y >= 0.994 (vs frozen PyTorch B1 frames.npy); both profiles pass; quantized output is no longer bit-identical to BF16 baseline 21be703b..."
+  },
+  "limitations": [
+    "Fixed B1 geometry/input only (320x240 -> 1280x960, 61 frames, scale 4, seed 42, FlashDecoder, color-fix none); B0/B2/B3 untested.",
+    "INT8 weight-only (W8A16 dequant to BF16 scratch in BF16 GEMM); quality is not bit-identical to BF16 baseline (PSNR-Y 45.42 dB default / 45.66 dB hybrid vs 46.70 dB BF16 baseline).",
+    "Conv3d/LQ conv weights, decoder, condition_embedder and misc remain BF16. Arena high-water remains 496.7 MB (477 MiB).",
+    "W8A8 direct INT8 tensor-core path rejected by quality gate; INT4 rejected by prior evidence.",
+    "Single GPU target; no external GPU jobs during final steady runs (verified tasklist before runs except Windows tasklist access)."
+  ]
+}

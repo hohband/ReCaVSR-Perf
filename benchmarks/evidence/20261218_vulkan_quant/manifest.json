@@ -1,0 +1,1538 @@
+{
+  "generated": "2026-12-18",
+  "local_files": [
+    {
+      "path": "benchmarks/vulkan_executor/src/conv_bench.cpp",
+      "sha256": "0bfdf289369119f2dd579abf214d3fb005f4273c62b88fab911035fd05f505e6",
+      "size": 22061,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/src/gemm_bench.cpp",
+      "sha256": "6d2f4f9b427eba42eb26f726d47b43883f832248e5699239cb035cd8c8a4d2dc",
+      "size": 24447,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/src/quant_bench.cpp",
+      "sha256": "e678010a661949a09721720e3c85c317b36fb7ba165ebe7c47dacdf93160dbae",
+      "size": 25061,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/src/quantize_weights.cpp",
+      "sha256": "31cd1d0a79031796358b57ad7ba43d739627d9c21292ca3fbdff6d5903c41f83",
+      "size": 9493,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/src/vk_common.hpp",
+      "sha256": "d4f062d98c243557af53fb1ab5c1126c177d518a4fd9b4f377bedbcc11815aaf",
+      "size": 29169,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/src/vk_decoder.inc",
+      "sha256": "6c0eaabbfccb9f7bf63b1b06745826e1e3a2ba574c3c3beffaff0a0e8f7ca769",
+      "size": 14566,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/src/vk_executor.cpp",
+      "sha256": "e0d759d253ba2b9c13645e89696d5e29cd5fd20468e43dfa4382ffdfec0cf05f",
+      "size": 37838,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/src/vk_stages.inc",
+      "sha256": "830f89ed6fb8f25d95ab15226f8511102fb580af23068f65392ab7780241362e",
+      "size": 38408,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/scripts/audit_exe.cmd",
+      "sha256": "3198d0e8354495d08e9e38dae733de8ebf6829bf7dbe9429c19955e12eb465e8",
+      "size": 214,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/scripts/build_conv_bench.cmd",
+      "sha256": "5958bf103b9ab879264c04215190b0365b77e636ba8624bd9c890c7b829b25be",
+      "size": 324,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/scripts/build_executor.cmd",
+      "sha256": "b86d9bc7242969f6f83efa2713e89fe63c00f5b712411acc57b6c998694196c2",
+      "size": 345,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/scripts/build_gemm_bench.cmd",
+      "sha256": "186cebb519717ca883dd456cb12cdf682a81838218e0a92832556e9f5f009b3a",
+      "size": 324,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/scripts/build_quant_bench.cmd",
+      "sha256": "cdd3fdfbe7ce807cd250fd991b89e360ca5b6199b963db8587950c3668e6b706",
+      "size": 327,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/scripts/build_quantize_weights.cmd",
+      "sha256": "08c6a3a1200c68aac672cf395643f6efe552a8a05bf51521498d3247fe5370e9",
+      "size": 274,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/scripts/dump_refs.py",
+      "sha256": "8b04acb56e9b4c977b372707e35c65a4913a01b107b680d845e98d9b2408952c",
+      "size": 9975,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/scripts/pack_assets.py",
+      "sha256": "bf7b9ef1e252b0c7b7ef770fc9e66ab765c2186d52d5529e3c09dcf4ee839897",
+      "size": 19071,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/scripts/quant_eval.py",
+      "sha256": "849b61aa5f5a53d087401b18f37786a93b2656a9ce01f25be6bc7d57701e0077",
+      "size": 13090,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/scripts/validate_output.py",
+      "sha256": "8b69f089adf7e7834d7463c6d2811da9143d49f1343b09b3492a0d93dfa4da71",
+      "size": 4485,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/bf16_add.comp",
+      "sha256": "8a2e29fb78a269f529e9646a0c93feb753f7e41791e523b4ef46887847e55999",
+      "size": 726,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/bf16_add.spv",
+      "sha256": "9eebce12829e362496a207a0e218b1650e8b1ca4693742211fc2c2e71f45af7a",
+      "size": 3028,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/bf16_copy.comp",
+      "sha256": "3beb12b048ac5c6300218b96d8532f3e6e4bf4c95aa576e02a73be896a3dab0d",
+      "size": 335,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/bf16_copy.spv",
+      "sha256": "41f527489b81930f4bef99b817c690a60f23a037a17a597ee9a1ddf66ea8a06d",
+      "size": 1336,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/bf16_gelu_tanh.comp",
+      "sha256": "8592fcbf7e490841bd9175847c61545c1e22b1d3527c9b34d575165de37236a0",
+      "size": 722,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/bf16_gelu_tanh.spv",
+      "sha256": "6eccd60f96fe04188eb0114547f9e0aa7fa66e8500c8885d0f099a8ba944684d",
+      "size": 3040,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/bf16_gelu_tanh_strided.comp",
+      "sha256": "75f529a56e7cc2d159473cd8f29bf2c03142b2a9c323bcb951eee42d9f618925",
+      "size": 834,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/bf16_gelu_tanh_strided.spv",
+      "sha256": "e23b8e61340a6270b3ed46bfedd523a9c9b2121def0505c67297e74e42f352d3",
+      "size": 3336,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/bf16_silu.comp",
+      "sha256": "8a6a3cee50571b3ed1a9c0195b586fd95a2aeb59620b1804abdfb7725e21992f",
+      "size": 670,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/bf16_silu.spv",
+      "sha256": "f6614725fbf3163dfe5efbc54d4c50b7332dbab6ca440f58094c1a7f05a96d49",
+      "size": 2840,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/channel_rmsnorm_silu_inplace.comp",
+      "sha256": "783876140422e881189759e680aa1b7a60d868aede6a63643aaa98447becde75",
+      "size": 1462,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/channel_rmsnorm_silu_inplace.spv",
+      "sha256": "452ec88bbeccbe780ccaf6cc1438eaa61e55d2b3c7e4e37d00b6e48f4e47abc0",
+      "size": 6480,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/conv2_post_compact.comp",
+      "sha256": "304e3340996ff4c691b1bde106b8a91320da0e9b332680341201b6cc2336028b",
+      "size": 1715,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/conv2_post_compact.spv",
+      "sha256": "9d874478fcf2a63f055c8ce15e221ea96aab79e69746161f07382450c0b187d6",
+      "size": 7060,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/conv3d_bf16.comp",
+      "sha256": "5ef79526174ea740e29ade8422ff028799cc762f6734c20beb8bc60458fcdfb5",
+      "size": 8139,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/conv3d_bf16.spv",
+      "sha256": "f1d614c13c8a474cb6881b1fac80b74ff848c632d73ee70a9b52ac1cd09a951f",
+      "size": 24320,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/conv3d_bf16_192.comp",
+      "sha256": "a959fb57520800fdb9fcbce7a73254e8f53206e8c50f576277915dcd5e0a1a35",
+      "size": 8691,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/conv3d_bf16_192.spv",
+      "sha256": "197055f46a51f734e27826eb437f10bff6a7483a14298ab244b1c4e1ce3b879f",
+      "size": 31116,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dequant_i8_bf16.comp",
+      "sha256": "68ce62754d3ca8acf875e37714bf489bcde7fdcab06143a03dbf6cbc9d2add10",
+      "size": 1609,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dequant_i8_bf16.spv",
+      "sha256": "b9250d9d50c24f0fd12171a99da6e7bf06d600a39a6d79ef461dd19ad7d0e637",
+      "size": 5928,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_cache_commit.comp",
+      "sha256": "b8cfa63becc776f0ce493f33121518caf55b0577e332d4191fc1bd2710025d1e",
+      "size": 825,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_cache_commit.spv",
+      "sha256": "9a4d016dff018aa5399f62d74ca63e27ff4ec84461f536764efdcca52bf128b9",
+      "size": 3072,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_cross_attn.comp",
+      "sha256": "b87e3977322949878744f548f7142d7471717394583675e547c66a72910ad936",
+      "size": 9900,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_cross_attn.spv",
+      "sha256": "e47a03b4a4af894b105f746b806f56321e4375ab003aee1c7c8f836130754e40",
+      "size": 30524,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_ln_affine.comp",
+      "sha256": "80f61eaa5aa8c8553f8be1b292f51124b56a6228193ac9bd856eb79d8cbb9259",
+      "size": 1718,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_ln_affine.spv",
+      "sha256": "4a572f55930046bbab925841f59ee034ab9e48bfdd327fa7eca1c7b3fa76a6d2",
+      "size": 7240,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_ln_mod.comp",
+      "sha256": "4f416a9360ac4370c29b43649831059d5a78ed38ff9924ad40b7d7ae3f58dbc1",
+      "size": 1725,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_ln_mod.spv",
+      "sha256": "f6ecc4d35152d82e816b36a8990472ae04514e72fd9c0a00c50c9476688e7786",
+      "size": 7308,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_norm_out_mod.comp",
+      "sha256": "8438a256900e15364ff09bc2a67b247605b2533e1f4a768a1ca71163f5f1dd97",
+      "size": 1817,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_norm_out_mod.spv",
+      "sha256": "f1e8d77dd1ed9ee9449407ef5478097ada8b29f99625a2dea8bd4f872ecfe2d0",
+      "size": 7544,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_qk_norm_rope.comp",
+      "sha256": "dde7a370e3acdb4c7f412805655a0bf0e96357424d4c73eac3dd42554cc09c25",
+      "size": 3375,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_qk_norm_rope.spv",
+      "sha256": "71201a0e69c76732599435ff08277bf020c263cb37144d5574fe59a2f3a8b2b2",
+      "size": 14136,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_self_attn.comp",
+      "sha256": "fa383d8c3528a882beb8acc07cff56fcf3d3b137aa4d2fb6eca84b8a2e8cf141",
+      "size": 12746,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_self_attn.spv",
+      "sha256": "561d7da3b8f5addb7089239369aa6c85475800bba99776e7c8e773bee581c2b0",
+      "size": 37096,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_self_attn32.comp",
+      "sha256": "fdd1d873e35ae9b4f0f89dcae1cb52deb357d2ca0c78d3f80161998961ea1da6",
+      "size": 18894,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_self_attn32.spv",
+      "sha256": "2a3e32080a8869fb1a53ae7a4e65fe083f5eec2071e815f64437de37140c9731",
+      "size": 60204,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_temporal_kv_prep.comp",
+      "sha256": "c7d1e424a8dfae20ed3508de9a9fba2e1d2b902e7315f170ff490846d52cdc68",
+      "size": 1903,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/dit_temporal_kv_prep.spv",
+      "sha256": "e6c3d3936aa3f258957458be0b1996d4a4f11f3cd680dcb94970e8fbd26152f3",
+      "size": 7496,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_attn.comp",
+      "sha256": "f5e8271647b7b40bcdc56812d7de998549775a9e285c8f9194e47846b6e10722",
+      "size": 10111,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_attn.spv",
+      "sha256": "41a76e16ff2631e83e3944caa2f316b5b2e46bd17a960f584fd7bb162b947b83",
+      "size": 30364,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_group_early.comp",
+      "sha256": "ca675b73e003ec59ae6a57f69bd19272ae2593b39fda5d881d72fcba7ac09754",
+      "size": 562,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_group_early.spv",
+      "sha256": "8073d65a924d4c4360270c281c852c5fc8c49cb8b4ec18bbdd66daed8b0642f2",
+      "size": 2072,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_kv_norm.comp",
+      "sha256": "26e048b67eae9ff3c32c5d9786be15742c4688ae723f4b3a9dd3c0b1c8af0801",
+      "size": 2005,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_kv_norm.spv",
+      "sha256": "c203bb779f3534398be1feb0730d8288c00fc84c644ed9c83cb3bc22a8af6617",
+      "size": 7052,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_latent_norm.comp",
+      "sha256": "433adb3d83be6c5b8d8c05036718887cab7f93585ba6eeefcd2f86e8bde45393",
+      "size": 1106,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_latent_norm.spv",
+      "sha256": "6509643e2c6769dbe63f993e33fae18f3c9f938611163baf2d6f072444e818c3",
+      "size": 4696,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_pack_lr.comp",
+      "sha256": "dd4ad9fb83f8afdf9601268ff2f3373e4c0392e8b612cb86cd71a2783fbe7c87",
+      "size": 1153,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_pack_lr.spv",
+      "sha256": "ff9e8254dd8452c0012d466832b822dc38f4e5b416b011ebab242737456fff09",
+      "size": 4320,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_pixel_shuffle_u8.comp",
+      "sha256": "034fd7d17396abed99d59de27d78d57fad059ec54a5361c7f775b34a1afd8c2f",
+      "size": 1279,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_pixel_shuffle_u8.spv",
+      "sha256": "6e75d6777b0e3aaff423b89deaaf40253be1d382059917beb8344b2c1fac17bb",
+      "size": 4484,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_rope_kv_vis.comp",
+      "sha256": "47c11e22fbeaf33544764f5ad46050b721bbd9e3f5836f4b9dea7b3ebf2ad7b3",
+      "size": 1989,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_rope_kv_vis.spv",
+      "sha256": "3c11495837980163e8d2e4823b35f3de7e3c306bd5cf76c132a0b38f3e5baef1",
+      "size": 6664,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_rope_q.comp",
+      "sha256": "9743cbbb9983c68cab545c0713c89af3c6a32cc3a0e411bc49bb9c605d8403be",
+      "size": 1329,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_rope_q.spv",
+      "sha256": "650eed99e7c2b95cf846bd3b44ec0022a3fe45ccb5b9add4815d980841756acf",
+      "size": 4784,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_temporal_perm.comp",
+      "sha256": "8435820ade274f7e89c6d3a71f0a0dba8ae6f287b3e4272ff631c38dd929ca8a",
+      "size": 491,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/flash_temporal_perm.spv",
+      "sha256": "7d7153efb863f414afab014e9b479d1f776352b0668035ba8140f168fc703ff7",
+      "size": 1800,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_bf16_128x128.comp",
+      "sha256": "9cdc6e3cfe00b5f2c74695d7468328548412699a2c074f8bee6fd8093f051f9b",
+      "size": 9031,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_bf16_128x128.spv",
+      "sha256": "46c95501dd19e2a84f6e9769fd60d3961ac2c363cd8d3c06b254977ef44ad8cb",
+      "size": 21720,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_bf16_192x128.comp",
+      "sha256": "c08de163474a31df5a7cbd00abc1b30e2cb0ef7b2e6570f47bff1a1f0252000b",
+      "size": 11379,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_bf16_192x128.spv",
+      "sha256": "3f2b9981bc6c4284d497f693d914cc0b8fa4b237d48194ea0198dd96e755bb14",
+      "size": 26880,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_bf16_192x128_gelu.comp",
+      "sha256": "879c7e7b391add93aac0060efde2eb2db1a55782dff447dbdc04df821a011471",
+      "size": 11682,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_bf16_192x128_gelu.spv",
+      "sha256": "eb05cb32aedfa57ed2ff1a80df18e3a12e92f93d9caa80ce764c552fe516e40d",
+      "size": 27748,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_bf16_96x128.comp",
+      "sha256": "5bece01502f5f54cb6c56f567fb848c7de2f42ffb643be19b62aa2ba474005a0",
+      "size": 7855,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_bf16_96x128.spv",
+      "sha256": "38848f2af77f52b6043627311544270b669018aa3a4109fd43f99dc45c22f256",
+      "size": 19180,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_bf16_96x128_pipe.comp",
+      "sha256": "98052b175cb58e8dd22d08e0f615c3d243cd826fd86ed6215c75dd46d8280b2a",
+      "size": 9725,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_bf16_96x128_pipe.spv",
+      "sha256": "0a8edc6e1ab39ac86a7fceced46c010f00f2d63538d640530413453b5bf1fc1c",
+      "size": 24320,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_i8w_192x128.comp",
+      "sha256": "37874192b89610a1b4dc62e0f57f9a5139689a0ef25e383543b2e301f5010ed9",
+      "size": 15801,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_i8w_192x128.spv",
+      "sha256": "8e0b4e754b8cd8c3d0e2f42a4072f05b7ffaf5b01eb93cae9b11ad8813b04398",
+      "size": 41080,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_i8w_192x128_gelu.comp",
+      "sha256": "9ba98a241974ee04da2e383a17b4a5d5f6c3a645d471211e09c23ec3098bfb84",
+      "size": 15801,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/gemm_i8w_192x128_gelu.spv",
+      "sha256": "5c9602da14a5e1bfe0c11ed2b11bc31f0d7b79a012e3faa1124fd6737d85ca38",
+      "size": 41948,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/pack_conv1_input.comp",
+      "sha256": "a883b0bf0065443f6a026c48e156997da2024d9d8ccba47497e0a3aa15886e0d",
+      "size": 1570,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/pack_conv1_input.spv",
+      "sha256": "0913c7b1897ca37d47699f36bfa55ac23715656c5056076ef0462727bbe1d77b",
+      "size": 5984,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/pack_conv2_input.comp",
+      "sha256": "88b5e65173285c64d043c68af7af0775602f06dc37a11aacd37c3e5abfbb0eb0",
+      "size": 1127,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/pack_conv2_input.spv",
+      "sha256": "0bcc2ece513277a52ecef0ef249aa9d21a7acb403d74b8a8a577e31ae742c8ab",
+      "size": 4104,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/pack_patch_input.comp",
+      "sha256": "298978d85dd5b8950880d2e5cb74c5c995f920e1419ebe8757ad77db91f094f5",
+      "size": 1501,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/pack_patch_input.spv",
+      "sha256": "85d88f62ab65112a6346247706386f6d09bb134fba901bd7e05e7a1bfbf6ce74",
+      "size": 5300,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/prep_modulation.comp",
+      "sha256": "b41d6bca05a3a7ce31d6db1d810b756bdc239092bb1359288e18511f21660538",
+      "size": 624,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/prep_modulation.spv",
+      "sha256": "69782c151c4ff903aa8f87bf208031c7b7accb410f82e1d99c95d0d7f5eef6ab",
+      "size": 2476,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/prep_normout_mod.comp",
+      "sha256": "ff6bd6b2e7a22b89eb6da72066dd7f6c54d2cc1aa604bd6fa44f3fc6360470d2",
+      "size": 822,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/prep_normout_mod.spv",
+      "sha256": "aa1a28bbf069bb2db676c6b773de92819639271b0382d2956f6be08368969dbc",
+      "size": 3148,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/proj_out_scatter.comp",
+      "sha256": "da3e8246ab2062e1197452a6df16794e7d33b9ce01ccb8d4daf8297264be682c",
+      "size": 1456,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/proj_out_scatter.spv",
+      "sha256": "4d52f83c1a1958ebdd5f33ecf4c007b3b2a40b4ad970bece12ad01c43c59ac9c",
+      "size": 5428,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/residual_gate.comp",
+      "sha256": "4685fdd531e7ae031739fbe1e880efdacc4546796c517dec16cd09efbdd0a17d",
+      "size": 910,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/residual_gate.spv",
+      "sha256": "c31f9a6f827c721dd2b94c5a3b1c04fb18e5a9034542ba953f133d8f852d6367",
+      "size": 3808,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/rmsnorm64_fp32w.comp",
+      "sha256": "d87078b877bc647a50986a7f3c7fd3646a2f3cccf610de6f79b6592aae7f7f35",
+      "size": 1364,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/rmsnorm64_fp32w.spv",
+      "sha256": "51994ba62ac2dbbb53c97a6afe6478817b62ac39d18f0f1e9eaa50faa2340009",
+      "size": 4800,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/rmsnorm_fp32w.comp",
+      "sha256": "6b9136e1c8cc3e3bc31ee2c35292ba38174237e3b27eea6c9af817f6e0528e17",
+      "size": 1361,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/rmsnorm_fp32w.spv",
+      "sha256": "6da1121a013186b005d8c32685789127ab3398d8cfc94b5447d77ba028e52bfc",
+      "size": 5772,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/rmsnorm_general.comp",
+      "sha256": "da87dc88aef12508842b342fc43cc657f88693fcf733c42fc38e20a0626f2618",
+      "size": 1356,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/rmsnorm_general.spv",
+      "sha256": "b28971cc55e752440bbdb4b41aa01d7bf8cc13ffcd0346d734100656ef7bc142",
+      "size": 5768,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/silu_mul.comp",
+      "sha256": "142de514617af35ba7e6d75c099621272dd954ba0f2f47fb2ca3d33947f84e78",
+      "size": 846,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/silu_mul.spv",
+      "sha256": "05899d13f7a165689c4aab9fb68a3b529df036aa3fb12bf9caab35a66d2ea520",
+      "size": 3752,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/shaders/test_bf16_store.comp",
+      "sha256": "a67e43529a893b0e12e3b98202e0408d50bef769c8d5c6cc98b38a54fbdbe3b4",
+      "size": 981,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/recavsr_vulkan.exe",
+      "sha256": "7e47fa2b206f0f33e585418293e12283e9333b0ab18353d611ae5db6976849b2",
+      "size": 515072,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/quantize_weights.exe",
+      "sha256": "014815a46751f7abf5cfc72d68593ee49e6d1f1c56dc8d7de13cdbc3da23fabd",
+      "size": 223744,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/quant_bench.exe",
+      "sha256": "a3caf7f33768953a210ff2c167e628cf5ddc849530d1dd0364942d7fbceae5b8",
+      "size": 196608,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/gemm_bench.exe",
+      "sha256": "dfd67e37513a646bbda79bafeafb8a544bcfa4a0068ab6ebb57a268c9ac0dd1e",
+      "size": 194560,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/conv_bench.exe",
+      "sha256": "3dca1f850705898be814a7b4db3dafdafae5cff1bd0155a503b4fa0274f004c4",
+      "size": 186368,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/_work/pack_q8/weights_q8.bin",
+      "sha256": "85d85236de731010e16b99c63d4ecaa1afef8c2e67976a086cd698a07186cb52",
+      "size": 5964503040,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/_work/pack_q8/weights_q8_manifest.txt",
+      "sha256": "a903f13abfd41f27fb3c7dde3056179ae228b372fb2a33e342de959b4e927ab3",
+      "size": 91975,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/reference/B1/frames.npy",
+      "sha256": "914389bc5d512bdb7899311dff70d59b019e7cc41e7ec2c8786d5ca6911b2637",
+      "size": 224870528,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/_work/out/out_final_def_3.bin",
+      "sha256": "63d2045eeae46667690cfac01db7be42510ead89a08c9b31e28c0bcd36ae1c1e",
+      "size": 224870400,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/vulkan_executor/_work/out/out_final_hyb_3.bin",
+      "sha256": "e8663542845e91d6c97f8fe7f56095fadd2e71627dacd4b940da670b57eff189",
+      "size": 224870400,
+      "note": ""
+    },
+    {
+      "path": "docs/Vulkan\u4f18\u5316-20261218-\u91cf\u5316.md",
+      "sha256": "49c553a316ac8da48b7fcb1e115d4ec3ed539925b04bca1faecda06f608d65ee",
+      "size": 32771,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/dumpbin_audit.txt",
+      "sha256": "29835e759d75994bfaf493237d6c6855cc7723ede8d5332ec0907c6158eb6c77",
+      "size": 5674,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_c8_1.log",
+      "sha256": "fa4381dbbc19d36da1e04fde8a9c8b52013fe3f88ec4d0cc56c889aeda94593f",
+      "size": 1849,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_c8_2.log",
+      "sha256": "abddb729209f1d719076727173acbda88aaabb93abb2dfbc3bbaec9ca797783b",
+      "size": 1849,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_c8_3.log",
+      "sha256": "748212e2ea3a74b19bdcdc7da681feb4d6e1190f417d385a31937ac3f47575cd",
+      "size": 1849,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_c8_4.log",
+      "sha256": "eb57328f3fc15dea8206c8602c83695c9d84c5608743c14df9f66efbb1a8fd10",
+      "size": 1849,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_c8_5.log",
+      "sha256": "24a88b1cf5bcfcd5abe833c026d966db53d51c8eb2bb778bfec1b6df6a946561",
+      "size": 1849,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_def_1.log",
+      "sha256": "839ce29798b37c4d2f4b664f26a87354b6df0352ccf4841f36ad15b7f11d787b",
+      "size": 1850,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_def_2.log",
+      "sha256": "9495f926f0f6ea8617eb0d4c9c0f659ce484993968821028002198a1b77c97f5",
+      "size": 1850,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_def_3.log",
+      "sha256": "a1d4ab11aab1a2c03855026a467dbf2090d783fe65a6a47a9f4096810bcad65e",
+      "size": 1850,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_def_4.log",
+      "sha256": "298de0babeae834dc86b95fcfe0001435e49b10cd97be1dd102d8de3c15cc2bd",
+      "size": 1850,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_def_5.log",
+      "sha256": "f6ec9b2aef7399c5c8ab9c252648776166ab3f3affc1512c3ada90ddf3475ca3",
+      "size": 1850,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_hyb_1.log",
+      "sha256": "cf9fa06cefeabb737a22abba810fc301aeb78d0925fc9f2982add60258406e03",
+      "size": 1847,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_hyb_2.log",
+      "sha256": "95b0aca064de303496851737035fee8c64dad121553afeddae1e83c44c3469b6",
+      "size": 1847,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_hyb_3.log",
+      "sha256": "eff8e406ceca130b6b18f291b22d711106d09d60fa2a0bfdcaaff0230724b73c",
+      "size": 1847,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_hyb_4.log",
+      "sha256": "fd3cddd054725c59a530e1a34555bf74df3329b1e0ee91d3315783fb6e714a52",
+      "size": 1847,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/final_hyb_5.log",
+      "sha256": "8fbe53cd6e0d3c8cf245bb18c5cfc560419221e1268c3f996708c96091428dd5",
+      "size": 1847,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/prof_q8.log",
+      "sha256": "ca567344f1792387a44b8bc518e96b33d96a8f138de13fc90e9d14288375dabe",
+      "size": 6470,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/quant.log",
+      "sha256": "926a0829779a26fe0c111f355b2ec9fee94646fd35a13e76dd8964f69ecef0a1",
+      "size": 1184,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/quant_hyb12.log",
+      "sha256": "1fb6ff1f85ec3db6f56d74040f1de22964c8676a3532ebb7e42682c8dd9cf3a6",
+      "size": 1183,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/sweep_1.log",
+      "sha256": "646e5ff6867e475773c39a59ffac67b859151a751450b561963a2a1efc9dcfee",
+      "size": 1844,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/sweep_16.log",
+      "sha256": "5394e6472b7cdbad0386de3e4294ab92beb9abd28955e7b5712e4d970afe3ffd",
+      "size": 1844,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/sweep_24.log",
+      "sha256": "0cc2db457b39c0ddd42640fbfa49d2d722cf17614e4a76e8e0f72cc37e829df7",
+      "size": 1841,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/sweep_4.log",
+      "sha256": "5ee632e720d77c7f99b8c25fba4e8d15426193d3a1f7a9344e923863b90221e3",
+      "size": 1844,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/sweep_8.log",
+      "sha256": "28993cd85b6bb064392b8ae301e8896526d133073f3743a587447eb62c6b3bf8",
+      "size": 1844,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/sweep_g2.log",
+      "sha256": "cdf11491949f2dbe0cd7422bef2834e4de58accc923c230f891ba9c485f86b3a",
+      "size": 3134,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/sweep_g3.log",
+      "sha256": "04cfcb23dd48b1ce9ba13deff06258a00f1e84bb5a0dc081c252c671405d7da0",
+      "size": 3136,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/sweep_g4.log",
+      "sha256": "ac6e58eaef0c5eb4fab5aa700210bb76160b0c3f85b86ed91a65d1a769bc09ff",
+      "size": 3134,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/sweep_g8.log",
+      "sha256": "a446d6b700a373e026e7846b372aeafb51494a86c50a1ca97d374964347c24f0",
+      "size": 3136,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/v24_1.log",
+      "sha256": "f1e2e6fd60f6c2b2241633b7f73e221d4162c89c02dc0062d46f2dc9d26baef2",
+      "size": 1841,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/v24_2.log",
+      "sha256": "bcaa2c132989ce972a845abbec8fdd5c2386957ea788e0a415715cbc39ff9b44",
+      "size": 1841,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/v24_3.log",
+      "sha256": "6cf5e40d8449324eb20d837f5330b6bd3ce1bca2eba3853cfade68048e8e5018",
+      "size": 1841,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/v24_4.log",
+      "sha256": "7f7efa9a07f42e093dfa449cac88b0b1189ebd80882126902eaecd503b0401c9",
+      "size": 1841,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/logs/v24_5.log",
+      "sha256": "5ff48844038c5f921c4b4a2a88053b0eb031d6be40edafc0e9417c2ec38baad3",
+      "size": 1841,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/offline/int8_g128_blocks_lq.json",
+      "sha256": "36cb65b1f8f4332f070eb5845a326ee3d1287fcb6b520bab72789a2266b8bc2c",
+      "size": 14085,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/offline/int8_g128_blocks_lq.log",
+      "sha256": "21f342bdbbceb7f5c54a7ab9a534048fb9655aff365acf22ccbf08c3087ddd02",
+      "size": 842,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/offline/w8a8_attn.json",
+      "sha256": "8d6b8ef375902346a9a4447205beb189294985f644ee80b00533b59449735b44",
+      "size": 14030,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/offline/w8a8_attn.log",
+      "sha256": "ed5f3b19923072f19e823a6402d1d3cd85943edb617cdb34e7d46c33c6d88ebc",
+      "size": 824,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/offline/w8a8_blocks_lq.json",
+      "sha256": "883db44c42d620453a7f3e9cc3fe054c8233d15aec79efa4c16600b20ce119c6",
+      "size": 14056,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/offline/w8a8_blocks_lq.log",
+      "sha256": "915661c7dc460109bf8cb805f93b28ca841d886330ea327dc8a75f7e452db071",
+      "size": 832,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/offline/w8a8_ffn.json",
+      "sha256": "3b3de3261afdd97e657363b57bc2f3d24e639e3f95551a9ba595601d2019aec7",
+      "size": 14036,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/offline/w8a8_ffn.log",
+      "sha256": "46644d5ecbf4c4665e3a557805d307ec928c87aa6199107918838d570c54e0a1",
+      "size": 823,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/offline/w8a8_ffn_down.log",
+      "sha256": "6c481f34d256df424d68339c504f8c39bba787b33de5cab44ade0b819a08f4f9",
+      "size": 415,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/quality_default_C1.csv",
+      "sha256": "38bd0c2986976407de5bc1b43d3a05e8e423a8ffd883032e2ce2304b67c7c104",
+      "size": 5101,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/quality_default_C1.json",
+      "sha256": "bce21b5911a478705ec094e78cb26c0da03b7ec6b6ec32879bb69959b3c3c97b",
+      "size": 13975,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/quality_fastest_hybrid12.csv",
+      "sha256": "3f212b25078c4a51072c985d984dcd60896e7ff46a7183995c27347a3bb34512",
+      "size": 5099,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/quality_fastest_hybrid12.json",
+      "sha256": "54f40d01ab94a03f8fefe07a747eef8939d7fee20ec737cf453ea059b54a0afb",
+      "size": 13976,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/quality_fixmax_C24.csv",
+      "sha256": "2f78ef06f20657d8d510ec0f2c52a5869eba8abe62712b22f3812da27db4c1f0",
+      "size": 5306,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/quality_fixmax_C24.json",
+      "sha256": "4651ac2bbbb08df35f6696e2f23f2ae8e8f86a30a6a337c51f1a3b91d9b87f94",
+      "size": 14153,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/quality_lazy_C24.csv",
+      "sha256": "38bd0c2986976407de5bc1b43d3a05e8e423a8ffd883032e2ce2304b67c7c104",
+      "size": 5101,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/quality_lazy_C24.json",
+      "sha256": "ba96f73d063d9c054c00a2816a40906c2f12c64d482137f0786c73e028731300",
+      "size": 13967,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/quality_nomax_C24.csv",
+      "sha256": "2f78ef06f20657d8d510ec0f2c52a5869eba8abe62712b22f3812da27db4c1f0",
+      "size": 5306,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/quality_nomax_C24.json",
+      "sha256": "02611c359c69684e88c9d8abdf07d8cc427b79a32316ed274737a18e6a1c81c3",
+      "size": 14156,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/quality_scratch_C24.csv",
+      "sha256": "46f2b51bfd9fae80a9a8b0640210b8f6aa044b6ded7d61135525400ab1daaaf3",
+      "size": 5107,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/quality_scratch_C24.json",
+      "sha256": "39684ae003049bb420343a1d8ede574fbe35f899867a634197d20c1085ca9f20",
+      "size": 13978,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/remote_manifest_hashes.txt",
+      "sha256": "5d934aa33cbc671d79bcc2deeb4368254fba46ee669f1b01b68128a8a4990ac6",
+      "size": 360,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/remote_spirv_hashes.txt",
+      "sha256": "758b40cdd8127b3c3bf0f62283d1f5067c169169bc256ca8839ddc6ee2b1dc8a",
+      "size": 4023,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/results.json",
+      "sha256": "bc262d49f4297c52e5ec11442623f31a42522a0a877ac2736ae2a4672fa01583",
+      "size": 54373,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_default/frame_000_candidate.png",
+      "sha256": "494857a3d01c6d5497f5a8668fac620ba7202bc0d80dac82c99430caee5c8e96",
+      "size": 1917095,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_default/frame_000_reference.png",
+      "sha256": "13a8ef45b77ef76ba093a8c94bf84938e370c46807fdb3b52273006c89661c9c",
+      "size": 1919993,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_default/frame_014_candidate.png",
+      "sha256": "ef8ae9cdbf4f7f71a0547f97a07cdceb16cb468b4eb71adbf1ed1fd2320b51b2",
+      "size": 1857869,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_default/frame_014_compare_cand_ref_diffx8.png",
+      "sha256": "5d9efb6f900a5003f9419e5e9a9cb7780e1d42a0a52c5525af9698b4d653b5bf",
+      "size": 5415727,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_default/frame_014_reference.png",
+      "sha256": "6c29b77bdc1a1b850a8be97ee20695955ebe1f5e34b3126a4ee03db15b29894b",
+      "size": 1859347,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_default/frame_030_candidate.png",
+      "sha256": "d2177612766617605a7bba38450ce44168df33910af64eafe28ab0396538866a",
+      "size": 1763165,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_default/frame_030_reference.png",
+      "sha256": "9a75cdd4696b370cc6e18d34f2d9408a7514f4d54848a6d55b78409b4169e601",
+      "size": 1762286,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_default/frame_060_candidate.png",
+      "sha256": "a7c6fbae2bfe06c3acf116eea5ccf9afc9f70d0148c27ade1a5ddd3ed2f63e9d",
+      "size": 1626294,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_default/frame_060_reference.png",
+      "sha256": "d7b7b695eb2520e94259b25756dd9842f6b144f339c01b8334db9f255a31b2e4",
+      "size": 1628146,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_fixmax/frame_000_candidate.png",
+      "sha256": "f89e905b2b9a35c7526a61b64007b0637a60bbf9b5c8d0a0aea03135360237d9",
+      "size": 5237,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_fixmax/frame_000_reference.png",
+      "sha256": "13a8ef45b77ef76ba093a8c94bf84938e370c46807fdb3b52273006c89661c9c",
+      "size": 1919993,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_fixmax/frame_030_candidate.png",
+      "sha256": "f89e905b2b9a35c7526a61b64007b0637a60bbf9b5c8d0a0aea03135360237d9",
+      "size": 5237,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_fixmax/frame_030_reference.png",
+      "sha256": "9a75cdd4696b370cc6e18d34f2d9408a7514f4d54848a6d55b78409b4169e601",
+      "size": 1762286,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_fixmax/frame_044_candidate.png",
+      "sha256": "f89e905b2b9a35c7526a61b64007b0637a60bbf9b5c8d0a0aea03135360237d9",
+      "size": 5237,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_fixmax/frame_044_compare_cand_ref_diffx8.png",
+      "sha256": "d8fc3573513f1688458aa859eb24f2a319f4a0de36dd80cc86d408403004bec8",
+      "size": 1919765,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_fixmax/frame_044_reference.png",
+      "sha256": "b6897843161950ed66786bf25d30c50653b48b144da3e3425096b3acb9927b73",
+      "size": 1693990,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_fixmax/frame_060_candidate.png",
+      "sha256": "f89e905b2b9a35c7526a61b64007b0637a60bbf9b5c8d0a0aea03135360237d9",
+      "size": 5237,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_fixmax/frame_060_reference.png",
+      "sha256": "d7b7b695eb2520e94259b25756dd9842f6b144f339c01b8334db9f255a31b2e4",
+      "size": 1628146,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_hybrid/frame_000_candidate.png",
+      "sha256": "8bf593c5876e765e6483fe2b02966e1de8d71bf6131d9bc0074696ea66aefcd5",
+      "size": 1917835,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_hybrid/frame_000_reference.png",
+      "sha256": "13a8ef45b77ef76ba093a8c94bf84938e370c46807fdb3b52273006c89661c9c",
+      "size": 1919993,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_hybrid/frame_014_candidate.png",
+      "sha256": "2e3d571acfaf0c921b09578d200bbcb7850bf5f74a63619c8f380de595fd4835",
+      "size": 1858548,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_hybrid/frame_014_compare_cand_ref_diffx8.png",
+      "sha256": "e1088b99a445cb86d9e4c7d59e60e5e208105ca5a55247025f33c6d6ce10fb1a",
+      "size": 5410040,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_hybrid/frame_014_reference.png",
+      "sha256": "6c29b77bdc1a1b850a8be97ee20695955ebe1f5e34b3126a4ee03db15b29894b",
+      "size": 1859347,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_hybrid/frame_030_candidate.png",
+      "sha256": "d4450459e73fd31fdc8919e51e7b1b0957454714fbc5368da29ab815f8306b89",
+      "size": 1765255,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_hybrid/frame_030_reference.png",
+      "sha256": "9a75cdd4696b370cc6e18d34f2d9408a7514f4d54848a6d55b78409b4169e601",
+      "size": 1762286,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_hybrid/frame_060_candidate.png",
+      "sha256": "39279bfe0e843e25daf43a803bdc3a637684f737c1efad798cc5c7f0f04b3d66",
+      "size": 1628453,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_hybrid/frame_060_reference.png",
+      "sha256": "d7b7b695eb2520e94259b25756dd9842f6b144f339c01b8334db9f255a31b2e4",
+      "size": 1628146,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_lazy/frame_000_candidate.png",
+      "sha256": "494857a3d01c6d5497f5a8668fac620ba7202bc0d80dac82c99430caee5c8e96",
+      "size": 1917095,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_lazy/frame_000_reference.png",
+      "sha256": "13a8ef45b77ef76ba093a8c94bf84938e370c46807fdb3b52273006c89661c9c",
+      "size": 1919993,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_lazy/frame_014_candidate.png",
+      "sha256": "ef8ae9cdbf4f7f71a0547f97a07cdceb16cb468b4eb71adbf1ed1fd2320b51b2",
+      "size": 1857869,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_lazy/frame_014_compare_cand_ref_diffx8.png",
+      "sha256": "5d9efb6f900a5003f9419e5e9a9cb7780e1d42a0a52c5525af9698b4d653b5bf",
+      "size": 5415727,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_lazy/frame_014_reference.png",
+      "sha256": "6c29b77bdc1a1b850a8be97ee20695955ebe1f5e34b3126a4ee03db15b29894b",
+      "size": 1859347,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_lazy/frame_030_candidate.png",
+      "sha256": "d2177612766617605a7bba38450ce44168df33910af64eafe28ab0396538866a",
+      "size": 1763165,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_lazy/frame_030_reference.png",
+      "sha256": "9a75cdd4696b370cc6e18d34f2d9408a7514f4d54848a6d55b78409b4169e601",
+      "size": 1762286,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_lazy/frame_060_candidate.png",
+      "sha256": "a7c6fbae2bfe06c3acf116eea5ccf9afc9f70d0148c27ade1a5ddd3ed2f63e9d",
+      "size": 1626294,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_lazy/frame_060_reference.png",
+      "sha256": "d7b7b695eb2520e94259b25756dd9842f6b144f339c01b8334db9f255a31b2e4",
+      "size": 1628146,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_nomax/frame_000_candidate.png",
+      "sha256": "f89e905b2b9a35c7526a61b64007b0637a60bbf9b5c8d0a0aea03135360237d9",
+      "size": 5237,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_nomax/frame_000_reference.png",
+      "sha256": "13a8ef45b77ef76ba093a8c94bf84938e370c46807fdb3b52273006c89661c9c",
+      "size": 1919993,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_nomax/frame_030_candidate.png",
+      "sha256": "f89e905b2b9a35c7526a61b64007b0637a60bbf9b5c8d0a0aea03135360237d9",
+      "size": 5237,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_nomax/frame_030_reference.png",
+      "sha256": "9a75cdd4696b370cc6e18d34f2d9408a7514f4d54848a6d55b78409b4169e601",
+      "size": 1762286,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_nomax/frame_044_candidate.png",
+      "sha256": "f89e905b2b9a35c7526a61b64007b0637a60bbf9b5c8d0a0aea03135360237d9",
+      "size": 5237,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_nomax/frame_044_compare_cand_ref_diffx8.png",
+      "sha256": "d8fc3573513f1688458aa859eb24f2a319f4a0de36dd80cc86d408403004bec8",
+      "size": 1919765,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_nomax/frame_044_reference.png",
+      "sha256": "b6897843161950ed66786bf25d30c50653b48b144da3e3425096b3acb9927b73",
+      "size": 1693990,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_nomax/frame_060_candidate.png",
+      "sha256": "f89e905b2b9a35c7526a61b64007b0637a60bbf9b5c8d0a0aea03135360237d9",
+      "size": 5237,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_nomax/frame_060_reference.png",
+      "sha256": "d7b7b695eb2520e94259b25756dd9842f6b144f339c01b8334db9f255a31b2e4",
+      "size": 1628146,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_scratch/frame_000_candidate.png",
+      "sha256": "487dbef897c25aee2c8f464861b6f16c825085040acff5d4a194f908684dc537",
+      "size": 1916846,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_scratch/frame_000_reference.png",
+      "sha256": "13a8ef45b77ef76ba093a8c94bf84938e370c46807fdb3b52273006c89661c9c",
+      "size": 1919993,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_scratch/frame_014_candidate.png",
+      "sha256": "73ed93aab46f23fafbebd7435c33e33ec6c9aa7d48767e9df58161768b1892ac",
+      "size": 1857856,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_scratch/frame_014_compare_cand_ref_diffx8.png",
+      "sha256": "12c9c36aba7715d4426146a7f465497ffa38446b8f70b38b94e03f709e9c3a76",
+      "size": 5418363,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_scratch/frame_014_reference.png",
+      "sha256": "6c29b77bdc1a1b850a8be97ee20695955ebe1f5e34b3126a4ee03db15b29894b",
+      "size": 1859347,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_scratch/frame_030_candidate.png",
+      "sha256": "908b54c7275364a6c2ea00f975872d5bbd9d86d5cec18b118dbc77356fbc0e0d",
+      "size": 1763120,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_scratch/frame_030_reference.png",
+      "sha256": "9a75cdd4696b370cc6e18d34f2d9408a7514f4d54848a6d55b78409b4169e601",
+      "size": 1762286,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_scratch/frame_060_candidate.png",
+      "sha256": "8b42adec8edf3b96b045943d23f49bb050ed0bd190965af2766179e84f116c55",
+      "size": 1627018,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/samples_scratch/frame_060_reference.png",
+      "sha256": "d7b7b695eb2520e94259b25756dd9842f6b144f339c01b8334db9f255a31b2e4",
+      "size": 1628146,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/steady_c8_raw.txt",
+      "sha256": "f77c54b2bb7adae3a4ff6bb67e9aa15e437d722b178ed64deb3f9a26b1af6079",
+      "size": 340,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/steady_default_raw.txt",
+      "sha256": "2f4c842757f0bf80b88b484c8c3b4a90b9a2bb3ab70bd228b79e1a29ffaa4400",
+      "size": 340,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/steady_hybrid_raw.txt",
+      "sha256": "bc4a9ae9252c8d7c939f0a4dbed590f7dae170dd68af1d5bb4af7c0c86671f4f",
+      "size": 340,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/weights_hyb12_manifest.txt",
+      "sha256": "e4ac0a605db330e3837c3810a828a5d13c14270d7b78226c947c2a83c56a165c",
+      "size": 82844,
+      "note": ""
+    },
+    {
+      "path": "benchmarks/evidence/20261218_vulkan_quant/weights_q8_manifest.txt",
+      "sha256": "8c32fcb984d5b57b8c8edc28e9dd4a328c6f49480af48d4b47017ad9e2932fb5",
+      "size": 90538,
+      "note": ""
+    }
+  ],
+  "remote": {
+    "exe": {
+      "path": "C:/recavsr_vk_exec/recavsr_vulkan.exe",
+      "sha256": "7e47fa2b206f0f33e585418293e12283e9333b0ab18353d611ae5db6976849b2",
+      "size": 515072
+    },
+    "data": {
+      "weights_q8.bin": {
+        "sha256": "85d85236de731010e16b99c63d4ecaa1afef8c2e67976a086cd698a07186cb52",
+        "size": 5964503040
+      },
+      "weights_q8_manifest.txt": {
+        "sha256": "8c32fcb984d5b57b8c8edc28e9dd4a328c6f49480af48d4b47017ad9e2932fb5"
+      },
+      "weights_hyb12.bin": {
+        "sha256": "eb2064963960a32aebf00587331c4a8f7f577f70bbc6d6167aef6eacb92ab8a6",
+        "size": 7866095616
+      },
+      "weights_hyb12_manifest.txt": {
+        "sha256": "e4ac0a605db330e3837c3810a828a5d13c14270d7b78226c947c2a83c56a165c"
+      },
+      "weights.bin": {
+        "sha256": "194434b2a4008a98e4f4758d82829fa6a2d914feaeac12c40f12b4fd8f9233ae",
+        "size": 10718484480
+      },
+      "assets.bin": {
+        "sha256": "f429bf716e26fe55c6a5a615711bc58e33dcf7513016700af0eca0dde41cc707",
+        "size": 264704512
+      },
+      "weights_manifest.txt": {
+        "sha256": "073a99e7c974f37446151fc7f99f07dd1833bb8a15205e6599e184eb326dc061"
+      },
+      "assets_manifest.txt": {
+        "sha256": "445720d3ebbfaaac7a3112aa40046dc7382b946c72eaf99d897e28325599f3ef"
+      }
+    },
+    "spv": {
+      "bf16_add.spv": "9eebce12829e362496a207a0e218b1650e8b1ca4693742211fc2c2e71f45af7a",
+      "bf16_copy.spv": "41f527489b81930f4bef99b817c690a60f23a037a17a597ee9a1ddf66ea8a06d",
+      "bf16_gelu_tanh.spv": "6eccd60f96fe04188eb0114547f9e0aa7fa66e8500c8885d0f099a8ba944684d",
+      "bf16_gelu_tanh_strided.spv": "e23b8e61340a6270b3ed46bfedd523a9c9b2121def0505c67297e74e42f352d3",
+      "bf16_silu.spv": "f6614725fbf3163dfe5efbc54d4c50b7332dbab6ca440f58094c1a7f05a96d49",
+      "channel_rmsnorm_silu_inplace.spv": "452ec88bbeccbe780ccaf6cc1438eaa61e55d2b3c7e4e37d00b6e48f4e47abc0",
+      "conv2_post_compact.spv": "9d874478fcf2a63f055c8ce15e221ea96aab79e69746161f07382450c0b187d6",
+      "conv3d_bf16.spv": "f1d614c13c8a474cb6881b1fac80b74ff848c632d73ee70a9b52ac1cd09a951f",
+      "conv3d_bf16_192.spv": "197055f46a51f734e27826eb437f10bff6a7483a14298ab244b1c4e1ce3b879f",
+      "dequant_i8_bf16.spv": "b9250d9d50c24f0fd12171a99da6e7bf06d600a39a6d79ef461dd19ad7d0e637",
+      "dit_cache_commit.spv": "9a4d016dff018aa5399f62d74ca63e27ff4ec84461f536764efdcca52bf128b9",
+      "dit_cross_attn.spv": "e47a03b4a4af894b105f746b806f56321e4375ab003aee1c7c8f836130754e40",
+      "dit_ln_affine.spv": "4a572f55930046bbab925841f59ee034ab9e48bfdd327fa7eca1c7b3fa76a6d2",
+      "dit_ln_mod.spv": "f6ecc4d35152d82e816b36a8990472ae04514e72fd9c0a00c50c9476688e7786",
+      "dit_norm_out_mod.spv": "f1e8d77dd1ed9ee9449407ef5478097ada8b29f99625a2dea8bd4f872ecfe2d0",
+      "dit_qk_norm_rope.spv": "71201a0e69c76732599435ff08277bf020c263cb37144d5574fe59a2f3a8b2b2",
+      "dit_self_attn.spv": "561d7da3b8f5addb7089239369aa6c85475800bba99776e7c8e773bee581c2b0",
+      "dit_self_attn32.spv": "2a3e32080a8869fb1a53ae7a4e65fe083f5eec2071e815f64437de37140c9731",
+      "dit_temporal_kv_prep.spv": "e6c3d3936aa3f258957458be0b1996d4a4f11f3cd680dcb94970e8fbd26152f3",
+      "flash_attn.spv": "41a76e16ff2631e83e3944caa2f316b5b2e46bd17a960f584fd7bb162b947b83",
+      "flash_group_early.spv": "8073d65a924d4c4360270c281c852c5fc8c49cb8b4ec18bbdd66daed8b0642f2",
+      "flash_kv_norm.spv": "c203bb779f3534398be1feb0730d8288c00fc84c644ed9c83cb3bc22a8af6617",
+      "flash_latent_norm.spv": "6509643e2c6769dbe63f993e33fae18f3c9f938611163baf2d6f072444e818c3",
+      "flash_pack_lr.spv": "ff9e8254dd8452c0012d466832b822dc38f4e5b416b011ebab242737456fff09",
+      "flash_pixel_shuffle_u8.spv": "6e75d6777b0e3aaff423b89deaaf40253be1d382059917beb8344b2c1fac17bb",
+      "flash_rope_kv_vis.spv": "3c11495837980163e8d2e4823b35f3de7e3c306bd5cf76c132a0b38f3e5baef1",
+      "flash_rope_q.spv": "650eed99e7c2b95cf846bd3b44ec0022a3fe45ccb5b9add4815d980841756acf",
+      "flash_temporal_perm.spv": "7d7153efb863f414afab014e9b479d1f776352b0668035ba8140f168fc703ff7",
+      "gemm_bf16_128x128.spv": "46c95501dd19e2a84f6e9769fd60d3961ac2c363cd8d3c06b254977ef44ad8cb",
+      "gemm_bf16_192x128.spv": "3f2b9981bc6c4284d497f693d914cc0b8fa4b237d48194ea0198dd96e755bb14",
+      "gemm_bf16_192x128_gelu.spv": "eb05cb32aedfa57ed2ff1a80df18e3a12e92f93d9caa80ce764c552fe516e40d",
+      "gemm_bf16_96x128.spv": "38848f2af77f52b6043627311544270b669018aa3a4109fd43f99dc45c22f256",
+      "gemm_bf16_96x128_pipe.spv": "0a8edc6e1ab39ac86a7fceced46c010f00f2d63538d640530413453b5bf1fc1c",
+      "gemm_i8w_192x128.spv": "8e0b4e754b8cd8c3d0e2f42a4072f05b7ffaf5b01eb93cae9b11ad8813b04398",
+      "gemm_i8w_192x128_gelu.spv": "5c9602da14a5e1bfe0c11ed2b11bc31f0d7b79a012e3faa1124fd6737d85ca38",
+      "pack_conv1_input.spv": "0913c7b1897ca37d47699f36bfa55ac23715656c5056076ef0462727bbe1d77b",
+      "pack_conv2_input.spv": "0bcc2ece513277a52ecef0ef249aa9d21a7acb403d74b8a8a577e31ae742c8ab",
+      "pack_patch_input.spv": "85d88f62ab65112a6346247706386f6d09bb134fba901bd7e05e7a1bfbf6ce74",
+      "prep_modulation.spv": "69782c151c4ff903aa8f87bf208031c7b7accb410f82e1d99c95d0d7f5eef6ab",
+      "prep_normout_mod.spv": "aa1a28bbf069bb2db676c6b773de92819639271b0382d2956f6be08368969dbc",
+      "proj_out_scatter.spv": "4d52f83c1a1958ebdd5f33ecf4c007b3b2a40b4ad970bece12ad01c43c59ac9c",
+      "residual_gate.spv": "c31f9a6f827c721dd2b94c5a3b1c04fb18e5a9034542ba953f133d8f852d6367",
+      "rmsnorm_fp32w.spv": "6da1121a013186b005d8c32685789127ab3398d8cfc94b5447d77ba028e52bfc",
+      "rmsnorm_general.spv": "b28971cc55e752440bbdb4b41aa01d7bf8cc13ffcd0346d734100656ef7bc142",
+      "rmsnorm64_fp32w.spv": "51994ba62ac2dbbb53c97a6afe6478817b62ac39d18f0f1e9eaa50faa2340009",
+      "silu_mul.spv": "05899d13f7a165689c4aab9fb68a3b529df036aa3fb12bf9caab35a66d2ea520"
+    },
+    "outputs": {
+      "out_final_def_3.bin": {
+        "sha256": "63d2045eeae46667690cfac01db7be42510ead89a08c9b31e28c0bcd36ae1c1e",
+        "size": 224870400
+      },
+      "out_final_c8_3.bin": {
+        "sha256": "63d2045eeae46667690cfac01db7be42510ead89a08c9b31e28c0bcd36ae1c1e",
+        "size": 224870400
+      },
+      "out_final_hyb_3.bin": {
+        "sha256": "e8663542845e91d6c97f8fe7f56095fadd2e71627dacd4b940da670b57eff189",
+        "size": 224870400
+      }
+    },
+    "determinism_hashes": {
+      "out_final_def_1.bin": "63d2045eeae46667690cfac01db7be42510ead89a08c9b31e28c0bcd36ae1c1e",
+      "out_final_def_5.bin": "63d2045eeae46667690cfac01db7be42510ead89a08c9b31e28c0bcd36ae1c1e",
+      "out_final_hyb_1.bin": "e8663542845e91d6c97f8fe7f56095fadd2e71627dacd4b940da670b57eff189",
+      "out_final_hyb_5.bin": "e8663542845e91d6c97f8fe7f56095fadd2e71627dacd4b940da670b57eff189"
+    }
+  }
+}

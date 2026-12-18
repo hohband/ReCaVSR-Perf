@@ -1,0 +1,5 @@
+[bench] model_loop=6.603s dit=5.605s dec=0.998s frames=61 fps=9.24
+[bench] model_loop=6.594s dit=5.595s dec=0.999s frames=61 fps=9.25
+[bench] model_loop=6.610s dit=5.609s dec=1.000s frames=61 fps=9.23
+[bench] model_loop=6.634s dit=5.631s dec=1.002s frames=61 fps=9.20
+[bench] model_loop=6.606s dit=5.603s dec=1.003s frames=61 fps=9.23

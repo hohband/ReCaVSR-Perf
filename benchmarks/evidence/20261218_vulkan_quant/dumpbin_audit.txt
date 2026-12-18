@@ -1,0 +1,144 @@
+Microsoft (R) COFF/PE Dumper Version 14.36.32535.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file E:\PycharmProjects\SR_Deblur_DeNoise\ReCaVSR\benchmarks\vulkan_executor\scripts\..\recavsr_vulkan.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    KERNEL32.dll
+
+  Summary
+
+        3000 .data
+        4000 .pdata
+       1A000 .rdata
+        1000 .reloc
+       5E000 .text
+        1000 _RDATA
+Microsoft (R) COFF/PE Dumper Version 14.36.32535.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file E:\PycharmProjects\SR_Deblur_DeNoise\ReCaVSR\benchmarks\vulkan_executor\scripts\..\recavsr_vulkan.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Section contains the following imports:
+
+    KERNEL32.dll
+             14005F000 Import Address Table
+             1400785A0 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                         2CD GetProcAddress
+                         3E4 LoadLibraryA
+                         3F2 LocalFree
+                         1C0 FormatMessageA
+                         280 GetLocaleInfoEx
+                         470 QueryPerformanceCounter
+                         471 QueryPerformanceFrequency
+                         637 WideCharToMultiByte
+                          C9 CreateDirectoryW
+                          DA CreateFileW
+                         18F FindClose
+                         19A FindFirstFileW
+                         195 FindFirstFileExW
+                         1A6 FindNextFileW
+                         25E GetFileAttributesExW
+                          24 AreFileApisANSI
+                          94 CloseHandle
+                         27D GetLastError
+                         295 GetModuleHandleW
+                         264 GetFileInformationByHandleEx
+                         412 MultiByteToWideChar
+                         149 EnterCriticalSection
+                         3E0 LeaveCriticalSection
+                         387 InitializeCriticalSectionEx
+                         123 DeleteCriticalSection
+                         1B4 FlsAlloc
+                         1B6 FlsGetValue
+                         1B7 FlsSetValue
+                         1B5 FlsFree
+                         30A GetSystemTimeAsFileTime
+                         145 EncodePointer
+                         11C DecodePointer
+                         3D3 LCMapStringEx
+                         2F8 GetStringTypeW
+                         1DB GetCPInfo
+                         386 InitializeCriticalSectionAndSpinCount
+                         548 SetEvent
+                         4EC ResetEvent
+                         611 WaitForSingleObjectEx
+                          CE CreateEventW
+                         4F5 RtlCaptureContext
+                         4FD RtlLookupFunctionEntry
+                         504 RtlVirtualUnwind
+                         3A0 IsDebuggerPresent
+                         5E6 UnhandledExceptionFilter
+                         5A4 SetUnhandledExceptionFilter
+                         2F1 GetStartupInfoW
+                         3A8 IsProcessorFeaturePresent
+                         232 GetCurrentProcess
+                         5C4 TerminateProcess
+                         233 GetCurrentProcessId
+                         237 GetCurrentThreadId
+                         38A InitializeSListHead
+                         64A WriteConsoleW
+                         4FF RtlPcToFileHeader
+                         487 RaiseException
+                         503 RtlUnwindEx
+                         564 SetLastError
+                         5D6 TlsAlloc
+                         5D8 TlsGetValue
+                         5D9 TlsSetValue
+                         5D7 TlsFree
+                         1C5 FreeLibrary
+                         3E6 LoadLibraryExW
+                         502 RtlUnwind
+                         178 ExitProcess
+                         294 GetModuleHandleExW
+                         498 ReadFile
+                         2F3 GetStdHandle
+                         64B WriteFile
+                         291 GetModuleFileNameW
+                         1F0 GetCommandLineA
+                         1F1 GetCommandLineW
+                         36C HeapAlloc
+                         370 HeapFree
+                          AA CompareStringW
+                         3D4 LCMapStringW
+                         281 GetLocaleInfoW
+                         3B0 IsValidLocale
+                         339 GetUserDefaultLCID
+                         16D EnumSystemLocalesW
+                         26A GetFileType
+                         1B9 FlushFileBuffers
+                         21A GetConsoleOutputCP
+                         216 GetConsoleMode
+                         268 GetFileSizeEx
+                         555 SetFilePointerEx
+                         495 ReadConsoleW
+                         373 HeapReAlloc
+                         3AE IsValidCodePage
+                         1CC GetACP
+                         2B6 GetOEMCP
+                         253 GetEnvironmentStringsW
+                         1C4 FreeEnvironmentStringsW
+                         546 SetEnvironmentVariableW
+                         57F SetStdHandle
+                         2D4 GetProcessHeap
+                         375 HeapSize
+                         542 SetEndOfFile
+
+  Summary
+
+        3000 .data
+        4000 .pdata
+       1A000 .rdata
+        1000 .reloc
+       5E000 .text
+        1000 _RDATA

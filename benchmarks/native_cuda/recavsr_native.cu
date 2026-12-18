@@ -60,6 +60,7 @@ static void load_noise(const std::string& work_dir, int step, float*& out) {
 }
 
 int main(int argc, char** argv) {
+    setvbuf(stdout, nullptr, _IONBF, 0);
     std::string model_dir = "checkpoints";
     std::string work_dir = "benchmarks/native_cuda/work";
     std::string out_frames_path = "benchmarks/native_cuda/work/out_frames.bin";
@@ -71,6 +72,8 @@ int main(int argc, char** argv) {
     bool no_low_memory = false;
     long memory_budget_mib = -1;
     long simulate_free_mib = -1;
+    bool profile = false;
+    std::string quant_mode = "int8";
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { if (i + 1 >= argc) throw std::runtime_error("missing arg for " + a); return argv[++i]; };
@@ -85,10 +88,13 @@ int main(int argc, char** argv) {
         else if (a == "--no-low-memory") no_low_memory = true;
         else if (a == "--memory-budget-mib") memory_budget_mib = atol(next().c_str());
         else if (a == "--simulate-free-mib") simulate_free_mib = atol(next().c_str());
+        else if (a == "--profile") profile = true;
+        else if (a == "--quant-mode") quant_mode = next();
         else if (a == "--help") {
             printf("usage: --model-dir DIR --work-dir DIR --out-frames FILE --out-json FILE [--warmups N --runs N]\n"
                    "       [--low-memory | --no-low-memory] [--memory-budget-mib MIB] [--simulate-free-mib MIB]\n"
-                   "       [--dump-dir DIR]\n");
+                   "       [--quant-mode bf16|int8 (default int8: W8A8 group-128, 4096 MiB streaming budget)]\n"
+                   "       [--profile] [--dump-dir DIR]\n");
             return 0;
         }
     }
@@ -96,6 +102,10 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(dump_dir);
         g_dump_dir = dump_dir;
     }
+    g_prof = profile;
+    if (quant_mode != "bf16" && quant_mode != "int8")
+        throw std::runtime_error("--quant-mode must be bf16 or int8");
+    bool layer_int8 = (quant_mode == "int8");
     auto t_start = std::chrono::steady_clock::now();
     CUDA_CHECK(cudaSetDevice(0));
     cudaStream_t stream;
@@ -122,13 +132,14 @@ int main(int argc, char** argv) {
     bool low_memory;
     if (no_low_memory) low_memory = false;
     else if (force_low_memory || memory_budget_mib > 0) low_memory = true;
+    else if (layer_int8) low_memory = true; // INT8 balanced default: 4096 MiB streaming budget
     else low_memory = (free_before_load < (size_t)13824ull * 1048576ull); // 13.5 GiB full-path threshold
     size_t budget_bytes = 0;
     if (low_memory) {
         if (memory_budget_mib > 0) {
             budget_bytes = (size_t)memory_budget_mib * 1048576ull;
         } else {
-            size_t def = (size_t)7168ull * 1048576ull; // 7.0 GiB default streamed budget
+            size_t def = (layer_int8 ? (size_t)4096ull : (size_t)7168ull) * 1048576ull;
             size_t cap = free_before_load > (size_t)512ull * 1048576ull
                              ? free_before_load - (size_t)512ull * 1048576ull : def;
             budget_bytes = std::min(def, cap);
@@ -165,9 +176,13 @@ int main(int argc, char** argv) {
     FlashWorkspace fw;
 
     auto t_load0 = std::chrono::steady_clock::now();
+    dm.layer_quant = layer_int8;
     dit_load_nonlayer(dm, model_dir, stream);
-    // prompt
-    {
+    if (layer_int8) {
+        // Conditioning runs before layer storage allocation: only short-lived conditioning weights
+        // and per-layer cross-KV temporaries are live, so they never inflate the steady peak.
+        dit_init_conditioning_q(dm, model_dir, stream);
+    } else {
         AllocCatScope cond(CAT_DIT_CONDITIONING);
         SafeTensors pst;
         pst.open(model_dir + "/prompt.safetensors");
@@ -175,11 +190,11 @@ int main(int argc, char** argv) {
     }
     load_dit_rope(dm, work_dir + "/rope_dit.bin");
     flash_load(fm, model_dir, stream);
-    lq.init();
-    dw.init();
+    lq.init(layer_int8);
+    dw.init(layer_int8);
     fw.init();
-    dit_prepare_layer_storage(dm, model_dir, budget_bytes, low_memory, stream);
-    dit_init_conditioning(dm, model_dir, stream);
+    dit_prepare_layer_storage(dm, model_dir, budget_bytes, low_memory, stream, layer_int8);
+    if (!layer_int8) dit_init_conditioning(dm, model_dir, stream);
     CUDA_CHECK(cudaStreamSynchronize(stream));
     double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_load0).count();
     size_t free_after_load = 0, total_mem = 0;
@@ -225,6 +240,7 @@ int main(int argc, char** argv) {
             cudaEvent_t e; CUDA_CHECK(cudaEventCreate(&e)); evs.push_back(e);
         }
         CUDA_CHECK(cudaStreamSynchronize(stream));
+        if (g_prof) prof_reset();
         auto t0 = std::chrono::steady_clock::now();
         CUDA_CHECK(cudaEventRecord(ev_start, stream));
         for (int b = 0; b < 6; ++b) {
@@ -235,7 +251,8 @@ int main(int argc, char** argv) {
             CUDA_CHECK(cudaEventRecord(e0, stream));
             lq.forward(dm, raw_gpu, block_start, block_frames, block_frames, b == 0, stream);
             const bf16* recycle = (b == 0) ? dw.recycle_zero : dw.recycle_out;
-            dit_step(dm, dw, lq, sess, noise_gpu[b], recycle, T, stream);
+            if (dm.layer_quant) dit_step_int8(dm, dw, lq, sess, noise_gpu[b], recycle, T, stream);
+            else dit_step(dm, dw, lq, sess, noise_gpu[b], recycle, T, stream);
             CUDA_CHECK(cudaEventRecord(e1, stream));
             int lr_off = 0;
             int lr_base = (b == 0) ? 0 : 2; // body lr_buf slots 0,1 hold conv1 history
@@ -262,6 +279,7 @@ int main(int argc, char** argv) {
             CUDA_CHECK(cudaEventElapsedTime(&bb, evs[b * 3 + 1], evs[b * 3 + 2]));
             dit_ms += a; dec_ms += bb; (void)c;
         }
+        if (g_prof) prof_harvest();
         for (auto e : evs) cudaEventDestroy(e);
         cudaEventDestroy(ev_start); cudaEventDestroy(ev_end);
         RunResult r;
@@ -304,6 +322,7 @@ int main(int argc, char** argv) {
     printf("[native] steady median wall=%.3fs (%.3f fps) peak external used=%.1f MiB min_free=%.1f MiB gpu_peak_alloc=%.2f GiB\n",
            wall_median, TOTAL_RGB / wall_median, sampler.max_used / 1048576.0,
            sampler.min_free / 1048576.0, g_gpu_peak / 1073741824.0);
+    if (g_prof) prof_print(stdout);
 
     // JSON report
     {
@@ -311,6 +330,7 @@ int main(int argc, char** argv) {
         j << "{\n";
         j << "  \"backend\": \"native_cuda\",\n";
         j << "  \"mode\": \"" << (dm.low_memory ? "low_memory_streaming" : "full_resident") << "\",\n";
+        j << "  \"quant_mode\": \"" << (dm.layer_quant ? "int8_g128" : "bf16") << "\",\n";
         j << "  \"gpu\": \"" << prop.name << "\",\n";
         j << "  \"cc\": \"" << prop.major << "." << prop.minor << "\",\n";
         j << "  \"load_s\": " << load_s << ",\n";

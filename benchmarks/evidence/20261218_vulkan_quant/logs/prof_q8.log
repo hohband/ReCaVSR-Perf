@@ -1,0 +1,89 @@
+[quant] mode=w8a16 group=128 deq_scratch=88080384
+[pin] freed condition_embedder device buffer
+[budget after-vk-init] heap0 size=8271167488 budget=7403888128 usage=21655552 free_budget=7382232576
+[budget after-vk-init] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+[timing] vk_init=0.69s load_weights=4.09s
+[budget after-load-weights] heap0 size=8271167488 budget=7403888128 usage=5458259968 free_budget=1945628160
+[budget after-load-weights] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+[budget after-persistent-alloc] heap0 size=8271167488 budget=7403888128 usage=7222501376 free_budget=181386752
+[budget after-persistent-alloc] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+[cond] gpu_submit1=0.01s total=0.16s
+[budget after-pinned] heap0 size=8271167488 budget=7403888128 usage=7044505600 free_budget=359382528
+[budget after-pinned] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+[bench] step=0 frames=6 dit=2.363s dec=0.587s total=2.950s
+[bench] step=1 frames=2 dit=0.880s dec=0.208s total=1.089s
+[bench] step=2 frames=2 dit=0.878s dec=0.210s total=1.088s
+[bench] step=3 frames=2 dit=0.866s dec=0.211s total=1.077s
+[bench] step=4 frames=2 dit=0.917s dec=0.252s total=1.170s
+[bench] step=5 frames=2 dit=0.922s dec=0.217s total=1.139s
+[bench] model_loop=8.512s dit=6.828s dec=1.685s frames=61 fps=7.17
+[dit] readback latent n=460800 nz=460800 min=-4.10313 max=3.91231
+[dit] steps=6 done
+[bench] conditioning=0.155s total_after_load=8.697s
+[out] wrote 224870400 bytes (61 frames) to out_prof_q8.bin
+[prof] total=8.527s dispatches=62
+[prof] dit_self_attn32              calls=  180 wall=1.070s avg_ms=5.946
+[prof] gemm 2400x3072x3072          calls=  913 wall=0.926s avg_ms=1.014
+[prof] gemm 2400x3072x14336         calls=  150 wall=0.659s avg_ms=4.391
+[prof] gemm 2400x14336x3072         calls=  150 wall=0.587s avg_ms=3.911
+[prof] dequant_i8                   calls= 1500 wall=0.583s avg_ms=0.389
+[prof] flash_attn                   calls=  224 wall=0.574s avg_ms=2.562
+[prof] conv3d Cin=2048 N=3072       calls=    8 wall=0.455s avg_ms=56.821
+[prof] gemm 7200x3072x3072          calls=  181 wall=0.451s avg_ms=2.494
+[prof] conv3d Cin=768 N=2048        calls=    6 wall=0.445s avg_ms=74.165
+[prof] gemm 7200x3072x14336         calls=   30 wall=0.398s avg_ms=13.263
+[prof] gemm 7200x14336x3072         calls=   30 wall=0.320s avg_ms=10.681
+[prof] dit_cross_attn               calls=  180 wall=0.197s avg_ms=1.097
+[prof] bf16_add                     calls=  675 wall=0.178s avg_ms=0.264
+[prof] gemm 4800x2048x512           calls=  400 wall=0.177s avg_ms=0.442
+[prof] residual_gate                calls=  360 wall=0.146s avg_ms=0.405
+[prof] dit_temporal_kv_prep         calls=  180 wall=0.125s avg_ms=0.696
+[prof] silu_mul                     calls=  224 wall=0.107s avg_ms=0.476
+[prof] dit_ln_mod                   calls=  360 wall=0.099s avg_ms=0.274
+[prof] dit_qk_norm_rope             calls=  180 wall=0.095s avg_ms=0.528
+[prof] gemm 4800x512x2048           calls=  192 wall=0.088s avg_ms=0.461
+[prof] gemm 4800x512x512            calls=  384 wall=0.086s avg_ms=0.225
+[prof] gemm 19200x2048x512          calls=   80 wall=0.080s avg_ms=1.005
+[prof] rmsnorm_fp32w                calls=  448 wall=0.071s avg_ms=0.159
+[prof] rmsnorm_general              calls=  210 wall=0.063s avg_ms=0.302
+[prof] gemm 4800x128x512            calls=  384 wall=0.053s avg_ms=0.137
+[prof] dit_cache_commit             calls=  116 wall=0.050s avg_ms=0.429
+[prof] dit_ln_affine                calls=  180 wall=0.049s avg_ms=0.272
+[prof] flash_rope_kv_vis            calls=  224 wall=0.041s avg_ms=0.182
+[prof] flash_rope_q                 calls=  224 wall=0.038s avg_ms=0.169
+[prof] gemm 576x3072x3072           calls=   61 wall=0.035s avg_ms=0.576
+[prof] flash_kv_norm                calls=  224 wall=0.032s avg_ms=0.145
+[prof] gemm 19200x512x2048          calls=   32 wall=0.031s avg_ms=0.979
+[prof] gemm 19200x512x512           calls=   64 wall=0.027s avg_ms=0.423
+[prof] flash_pixel_shuffle_u8       calls=   16 wall=0.026s avg_ms=1.632
+[prof] pack_conv1_input             calls=    6 wall=0.025s avg_ms=4.154
+[prof] gemm 19200x768x2048          calls=   16 wall=0.024s avg_ms=1.508
+[prof] flash_pack_lr                calls=   16 wall=0.022s avg_ms=1.387
+[prof] gemm 19200x128x512           calls=   64 wall=0.020s avg_ms=0.315
+[prof] bf16_silu                    calls=   18 wall=0.012s avg_ms=0.689
+[prof] pack_conv2_input             calls=    8 wall=0.010s avg_ms=1.275
+[prof] channel_rmsnorm_silu_inplace calls=    6 wall=0.006s avg_ms=0.978
+[prof] pack_patch_input             calls=   12 wall=0.005s avg_ms=0.378
+[prof] gemm 19200x48x768            calls=   15 wall=0.004s avg_ms=0.290
+[prof] flash_temporal_perm          calls=   16 wall=0.004s avg_ms=0.267
+[prof] flash_group_early            calls=   16 wall=0.003s avg_ms=0.189
+[prof] conv2_post_compact           calls=    8 wall=0.003s avg_ms=0.323
+[prof] flash_latent_norm            calls=   16 wall=0.003s avg_ms=0.160
+[prof] gemm 4800x512x192            calls=   16 wall=0.002s avg_ms=0.149
+[prof] gemm 19200x512x48            calls=   15 wall=0.002s avg_ms=0.153
+[prof] gemm 2400x3072x192           calls=   10 wall=0.002s avg_ms=0.223
+[prof] dit_norm_out_mod             calls=    6 wall=0.002s avg_ms=0.347
+[prof] gemm 4800x512x48             calls=   17 wall=0.002s avg_ms=0.119
+[prof] gemm 2400x192x3072           calls=    5 wall=0.002s avg_ms=0.349
+[prof] gemm 576x3072x4096           calls=    1 wall=0.002s avg_ms=1.684
+[prof] proj_out_scatter             calls=    6 wall=0.001s avg_ms=0.223
+[prof] gemm 96x18432x3072           calls=    1 wall=0.001s avg_ms=1.174
+[prof] gemm 96x3072x256             calls=    1 wall=0.001s avg_ms=1.096
+[prof] gemm 96x3072x3072            calls=    1 wall=0.001s avg_ms=1.091
+[prof] gemm 7200x3072x192           calls=    2 wall=0.001s avg_ms=0.465
+[prof] gemm 7200x192x3072           calls=    1 wall=0.001s avg_ms=0.650
+[prof] bf16_gelu_tanh               calls=    1 wall=0.001s avg_ms=0.593
+[prof] gemm 4800x48x768             calls=    1 wall=0.000s avg_ms=0.240
+[budget end] heap0 size=8271167488 budget=7403888128 usage=7044505600 free_budget=359382528
+[budget end] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+[arena] high_water=496717824 / 500170752 bytes (99.3%)
