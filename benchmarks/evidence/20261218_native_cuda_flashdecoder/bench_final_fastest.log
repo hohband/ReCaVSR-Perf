@@ -1,0 +1,19 @@
+[native] GPU NVIDIA GeForce RTX 5060 Ti sm_120 mem 15.93 GiB
+[native] memory: free_before_dummy=15172.0 MiB dummy_reserved=0.0 MiB free_before_load=15172.0 MiB mode=full_resident budget=0.0 MiB
+[native] layer weights: 30 resident GPU, 0 streamed via host pinned (160.99 MiB/layer, 0.00 GiB host pinned, layout=int8_g128)
+[native] g_gpu_peak breakdown by category (at peak) (total 7.18 GiB / 7349.2 MiB):
+[native]   dit_layer_weights_resident     4829.7 MiB (4.717 GiB)
+[native]   dit_other_weights               316.7 MiB (0.309 GiB)
+[native]   dit_conditioning_kv_mod_rope    182.7 MiB (0.178 GiB)
+[native]   dit_kv_caches                   928.1 MiB (0.906 GiB)
+[native]   dit_workspace                   287.3 MiB (0.281 GiB)
+[native]   lq_workspace                    530.3 MiB (0.518 GiB)
+[native]   flash_weights                    68.4 MiB (0.067 GiB)
+[native]   flash_kv_caches                  93.8 MiB (0.092 GiB)
+[native]   flash_workspace                  84.7 MiB (0.083 GiB)
+[native]   inputs                           27.5 MiB (0.027 GiB)
+[native] loaded weights/workspaces in 20.93 s, gpu allocated 7.18 GiB (live 7.18 GiB), free 7.42 GiB
+[native] warmup 1: wall=5.275s gpu=5.266s dit=4.615s dec=0.651s frames=61
+[native] run 1: wall=5.201s gpu=5.200s dit=4.549s dec=0.652s frames=61 hash=34e001b8ad87d8c0
+[native] run 2: wall=5.192s gpu=5.192s dit=4.541s dec=0.651s frames=61 hash=34e001b8ad87d8c0
+[native] steady median wall=5.201s (11.730 fps) peak external used=8716.6 MiB min_free=7594.0 MiB gpu_peak_alloc=7.18 GiB

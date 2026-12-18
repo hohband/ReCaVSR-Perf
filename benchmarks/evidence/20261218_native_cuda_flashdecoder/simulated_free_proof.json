@@ -1,0 +1,48 @@
+{
+  "note": "No real 8 GB GPU available on this machine; simulated by reserving a dummy device buffer before model load so cudaMemGetInfo reports target free memory. Output SHA-256 is identical to unconstrained default.",
+  "profiles": {
+    "default_sim_free_5000": {
+      "simulate_free_mib": 5000,
+      "dummy_reserved_mib": 10172,
+      "device_free_before_load_mib": 5000,
+      "device_free_after_load_mib": 817.918,
+      "gpu_peak_alloc_mib": 3968.44,
+      "external_start_used_mib": 11310.6,
+      "external_peak_used_mib": 15492.6,
+      "external_app_delta_peak_mib": 4182.08,
+      "external_min_free_mib": 817.918,
+      "steady_median_wall_s": 5.25678,
+      "steady_dec_ms_median": 651.305,
+      "steady_dit_ms_median": 4605.68,
+      "hashes": [
+        "34e001b8ad87d8c0",
+        "34e001b8ad87d8c0",
+        "34e001b8ad87d8c0"
+      ]
+    },
+    "minmem_budget2900_sim_free_4000": {
+      "simulate_free_mib": 4000,
+      "dummy_reserved_mib": 11172,
+      "device_free_before_load_mib": 4000,
+      "device_free_after_load_mib": 951.918,
+      "gpu_peak_alloc_mib": 2841.51,
+      "external_start_used_mib": 12310.6,
+      "external_peak_used_mib": 15358.6,
+      "external_app_delta_peak_mib": 3048.08,
+      "external_min_free_mib": 951.918,
+      "steady_median_wall_s": 5.35457,
+      "steady_dec_ms_median": 653.482,
+      "steady_dit_ms_median": 4700.18,
+      "hashes": [
+        "34e001b8ad87d8c0",
+        "34e001b8ad87d8c0",
+        "34e001b8ad87d8c0"
+      ]
+    }
+  },
+  "output_frames_sha256": "e723f63c683ce839f827d416771e1ed78b99aed0937f33c370af4885f5084c2c",
+  "output_fnv64": "34e001b8ad87d8c0",
+  "same_as_unconstrained_default": true,
+  "quality_psnr_y_mean": 43.77344197389747,
+  "quality_ssim_y_mean": 0.9952931653247583
+}

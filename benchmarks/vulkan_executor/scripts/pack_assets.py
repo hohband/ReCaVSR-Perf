@@ -159,6 +159,8 @@ def main():
     ap.add_argument("--quant-group", type=int, default=128)
     ap.add_argument("--quant-blocks", action="store_true")
     ap.add_argument("--quant-decoder", action="store_true")
+    ap.add_argument("--quant-decoder-min-elems", type=int, default=0,
+                    help="only quantize flashdecoder linear weights with numel >= this (0=all)")
     args = ap.parse_args()
     qmode = args.quant_mode
     assert qmode != "none" or not (args.quant_blocks or args.quant_decoder), "quant flags require --quant-mode"
@@ -252,7 +254,7 @@ def main():
                     if is_flash_rmsnorm(k):
                         add_vector_f32(gb, k, t)
                     elif k.endswith(".weight") and t.ndim == 2:
-                        if qmode != "none" and args.quant_decoder and t.shape[0] * t.shape[1] >= 1_000_000:
+                        if qmode != "none" and args.quant_decoder and t.shape[0] * t.shape[1] >= args.quant_decoder_min_elems:
                             add_quant_linear_weight(gb, k, t, args.quant_group, per_channel=(qmode == "w8a8"))
                         else:
                             add_linear_weight(gb, k, t)

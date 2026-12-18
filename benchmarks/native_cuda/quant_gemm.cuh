@@ -239,7 +239,81 @@ struct Int8GemmParams {
     int M, N, K, KGroups;
     const bf16* residual;
     const float* gate;
+    const bf16* swiglu; // EPI_SWIGLU: BF16 gate input (may alias C)
 };
+
+enum Int8EpiMode : int { EPI_BIAS = 0, EPI_RESIDUAL = 1, EPI_SWIGLU = 2, EPI_SILU = 3 };
+
+__device__ __forceinline__ uint32_t bf16_pair_bits(bf16 a, bf16 b) {
+    uint32_t ua = (uint32_t)(*reinterpret_cast<uint16_t*>(&a));
+    uint32_t ub = (uint32_t)(*reinterpret_cast<uint16_t*>(&b));
+    return ua | (ub << 16);
+}
+__device__ __forceinline__ uint32_t make_bf16_pair(float a, float b) {
+    return bf16_pair_bits(f2bf(a), f2bf(b));
+}
+__device__ __forceinline__ void unfold_bf16_pair(uint32_t raw, float& a, float& b) {
+    uint16_t lo = (uint16_t)(raw & 0xffffu);
+    uint16_t hi = (uint16_t)(raw >> 16);
+    bf16 x = *reinterpret_cast<bf16*>(&lo);
+    bf16 y = *reinterpret_cast<bf16*>(&hi);
+    a = bf2f(x);
+    b = bf2f(y);
+}
+
+// Fused per-output-pair epilogue (c0 even, c1 = c0+1) matching standalone BF16 kernels.
+template <int EPI>
+__device__ __forceinline__ void i8_epi_pair(float acc0, float acc1, float wb0, float wb1,
+                                            int row, int c0, int N,
+                                            const bf16* residual, const bf16* swiglu,
+                                            const float* gate, bf16* C) {
+    size_t idx = (size_t)row * (size_t)N + (size_t)c0;
+    uint32_t* dst = reinterpret_cast<uint32_t*>(C + idx);
+    bf16 o0 = f2bf(acc0 + wb0);
+    bf16 o1 = f2bf(acc1 + wb1);
+    if (EPI == EPI_BIAS) {
+        *dst = bf16_pair_bits(o0, o1);
+    } else if (EPI == EPI_SWIGLU) {
+        uint32_t graw = *reinterpret_cast<const uint32_t*>(swiglu + idx);
+        float g0, g1;
+        unfold_bf16_pair(graw, g0, g1);
+        bf16 s0 = f2bf(g0 / (1.f + __expf(-g0)));
+        bf16 s1 = f2bf(g1 / (1.f + __expf(-g1)));
+        *dst = bf16_pair_bits(f2bf(bf2f(s0) * bf2f(o0)), f2bf(bf2f(s1) * bf2f(o1)));
+    } else if (EPI == EPI_SILU) {
+        float v0 = bf2f(o0), v1 = bf2f(o1);
+        *dst = bf16_pair_bits(f2bf(v0 / (1.f + __expf(-v0))),
+                              f2bf(v1 / (1.f + __expf(-v1))));
+    } else {
+        uint32_t rraw = *reinterpret_cast<const uint32_t*>(residual + idx);
+        float r0, r1;
+        unfold_bf16_pair(rraw, r0, r1);
+        float ov0 = bf2f(o0), ov1 = bf2f(o1);
+        if (gate) { ov0 *= gate[c0]; ov1 *= gate[c0 + 1]; }
+        *dst = bf16_pair_bits(f2bf(r0 + ov0), f2bf(r1 + ov1));
+    }
+}
+
+template <int EPI>
+__device__ __forceinline__ void i8_epi_cell(float acc, float wb, int row, int col, int N,
+                                            const bf16* residual, const bf16* swiglu,
+                                            const float* gate, bf16* C) {
+    size_t idx = (size_t)row * (size_t)N + (size_t)col;
+    bf16 o = f2bf(acc + wb);
+    float ov = bf2f(o);
+    if (EPI == EPI_BIAS) {
+        C[idx] = o;
+    } else if (EPI == EPI_SWIGLU) {
+        float g = bf2f(swiglu[idx]);
+        bf16 sb = f2bf(g / (1.f + __expf(-g)));
+        C[idx] = f2bf(bf2f(sb) * bf2f(o));
+    } else if (EPI == EPI_SILU) {
+        C[idx] = f2bf(ov / (1.f + __expf(-ov)));
+    } else {
+        if (gate) ov *= gate[col];
+        C[idx] = f2bf(bf2f(residual[idx]) + ov);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // INT8 GEMM: CTA tile 128x128, 8 warps (2x4), warp tile 64x32 (MT=4 x NT=4),
@@ -275,7 +349,7 @@ __device__ __forceinline__ void g2_load_tile(uint32_t sA, uint32_t sB, const int
     cp_async_commit();
 }
 
-template <bool FUSED_RESIDUAL>
+template <int EPI>
 __global__ __launch_bounds__(256, 1) void int8_gemm_v2_kernel(Int8GemmParams p) {
     __shared__ __align__(128) int8_t smem[2][(G2_BM + G2_BN) * G2_STRIDE];
     const int tid = threadIdx.x;
@@ -409,42 +483,22 @@ __global__ __launch_bounds__(256, 1) void int8_gemm_v2_kernel(Int8GemmParams p) 
         int r0 = m0 + wm + i * 16 + group;
         int r1 = r0 + 8;
         bool v0 = r0 < M, v1 = r1 < M;
-        bf16* crow0 = p.C + (size_t)(v0 ? r0 : 0) * N;
-        bf16* crow1 = p.C + (size_t)(v1 ? r1 : 0) * N;
-        const bf16* hrow0 = FUSED_RESIDUAL && v0 ? p.residual + (size_t)r0 * N : nullptr;
-        const bf16* hrow1 = FUSED_RESIDUAL && v1 ? p.residual + (size_t)r1 * N : nullptr;
 #pragma unroll
         for (int j = 0; j < 4; ++j) {
             int c0 = oc0[j], c1 = oc1[j];
-            if (c0 < N) {
-                if (FUSED_RESIDUAL) {
-                    bf16 o0 = f2bf(accf[i][j][0] + wb0[j]);
-                    float ov = bf2f(o0);
-                    if (p.gate) ov *= p.gate[c0];
-                    if (v0) crow0[c0] = f2bf(bf2f(hrow0[c0]) + ov);
-                    bf16 o1 = f2bf(accf[i][j][2] + wb0[j]);
-                    float ov1 = bf2f(o1);
-                    if (p.gate) ov1 *= p.gate[c0];
-                    if (v1) crow1[c0] = f2bf(bf2f(hrow1[c0]) + ov1);
-                } else {
-                    if (v0) crow0[c0] = f2bf(accf[i][j][0] + wb0[j]);
-                    if (v1) crow1[c0] = f2bf(accf[i][j][2] + wb0[j]);
-                }
+            if (v0) {
+                if (c0 < N && c1 < N)
+                    i8_epi_pair<EPI>(accf[i][j][0], accf[i][j][1], wb0[j], wb1[j], r0, c0, N,
+                                     p.residual, p.swiglu, p.gate, p.C);
+                else if (c0 < N)
+                    i8_epi_cell<EPI>(accf[i][j][0], wb0[j], r0, c0, N, p.residual, p.swiglu, p.gate, p.C);
             }
-            if (c1 < N) {
-                if (FUSED_RESIDUAL) {
-                    bf16 o0 = f2bf(accf[i][j][1] + wb1[j]);
-                    float ov = bf2f(o0);
-                    if (p.gate) ov *= p.gate[c1];
-                    if (v0) crow0[c1] = f2bf(bf2f(hrow0[c1]) + ov);
-                    bf16 o1 = f2bf(accf[i][j][3] + wb1[j]);
-                    float ov1 = bf2f(o1);
-                    if (p.gate) ov1 *= p.gate[c1];
-                    if (v1) crow1[c1] = f2bf(bf2f(hrow1[c1]) + ov1);
-                } else {
-                    if (v0) crow0[c1] = f2bf(accf[i][j][1] + wb1[j]);
-                    if (v1) crow1[c1] = f2bf(accf[i][j][3] + wb1[j]);
-                }
+            if (v1) {
+                if (c0 < N && c1 < N)
+                    i8_epi_pair<EPI>(accf[i][j][2], accf[i][j][3], wb0[j], wb1[j], r1, c0, N,
+                                     p.residual, p.swiglu, p.gate, p.C);
+                else if (c0 < N)
+                    i8_epi_cell<EPI>(accf[i][j][2], wb0[j], r1, c0, N, p.residual, p.swiglu, p.gate, p.C);
             }
         }
     }
@@ -797,8 +851,45 @@ inline void launch_int8_gemm_g128(cudaStream_t stream,
     int n_tiles = (N + G2_BN - 1) / G2_BN;
     dim3 grid(m_tiles * n_tiles, 1, 1);
     if (residual) {
-        int8_gemm_v2_kernel<true><<<grid, 256, 0, stream>>>(p);
+        int8_gemm_v2_kernel<EPI_RESIDUAL><<<grid, 256, 0, stream>>>(p);
     } else {
-        int8_gemm_v2_kernel<false><<<grid, 256, 0, stream>>>(p);
+        int8_gemm_v2_kernel<EPI_BIAS><<<grid, 256, 0, stream>>>(p);
     }
+}
+
+inline void launch_int8_gemm_swiglu(cudaStream_t stream,
+                                    const int8_t* Aq, const float* a_scale, int M, int K,
+                                    const int8_t* Wq, const float* w_scale, const bf16* bias,
+                                    bf16* C, int N, const bf16* swiglu_in) {
+    if (M <= 0 || N <= 0 || K <= 0) return;
+    if (K % 128 != 0) throw std::runtime_error("int8_gemm_swiglu: K must be multiple of 128");
+    std::string prof_tag;
+    if (g_prof) prof_tag = std::string("i8gemm_M") + std::to_string(M) + "_N" + std::to_string(N) + "_K" + std::to_string(K) + "_swiglu";
+    ProfScope pscope(g_prof ? prof_tag.c_str() : "", stream);
+    Int8GemmParams p{};
+    p.A = Aq; p.a_scale = a_scale; p.W = Wq; p.w_scale = w_scale;
+    p.bias = bias; p.C = C; p.M = M; p.N = N; p.K = K; p.KGroups = K / 128;
+    p.swiglu = swiglu_in;
+    int m_tiles = (M + G2_BM - 1) / G2_BM;
+    int n_tiles = (N + G2_BN - 1) / G2_BN;
+    dim3 grid(m_tiles * n_tiles, 1, 1);
+    int8_gemm_v2_kernel<EPI_SWIGLU><<<grid, 256, 0, stream>>>(p);
+}
+
+inline void launch_int8_gemm_silu(cudaStream_t stream,
+                                  const int8_t* Aq, const float* a_scale, int M, int K,
+                                  const int8_t* Wq, const float* w_scale, const bf16* bias,
+                                  bf16* C, int N) {
+    if (M <= 0 || N <= 0 || K <= 0) return;
+    if (K % 128 != 0) throw std::runtime_error("int8_gemm_silu: K must be multiple of 128");
+    std::string prof_tag;
+    if (g_prof) prof_tag = std::string("i8gemm_M") + std::to_string(M) + "_N" + std::to_string(N) + "_K" + std::to_string(K) + "_silu";
+    ProfScope pscope(g_prof ? prof_tag.c_str() : "", stream);
+    Int8GemmParams p{};
+    p.A = Aq; p.a_scale = a_scale; p.W = Wq; p.w_scale = w_scale;
+    p.bias = bias; p.C = C; p.M = M; p.N = N; p.K = K; p.KGroups = K / 128;
+    int m_tiles = (M + G2_BM - 1) / G2_BM;
+    int n_tiles = (N + G2_BN - 1) / G2_BN;
+    dim3 grid(m_tiles * n_tiles, 1, 1);
+    int8_gemm_v2_kernel<EPI_SILU><<<grid, 256, 0, stream>>>(p);
 }

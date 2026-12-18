@@ -1,0 +1,147 @@
+# run 1: [budget after-vk-init] heap0 size=8271167488 budget=7403888128 usage=21655552 free_budget=7382232576
+# run 1: [budget after-vk-init] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 1: [timing] vk_init=0.70s load_weights=3.90s
+# run 1: [budget after-load-weights] heap0 size=8271167488 budget=7403888128 usage=1514041344 free_budget=5889846784
+# run 1: [budget after-load-weights] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 1: [budget after-persistent-alloc] heap0 size=8271167488 budget=7403888128 usage=3278282752 free_budget=4125605376
+# run 1: [budget after-persistent-alloc] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 1: [budget after-pinned] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 1: [budget after-pinned] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 1: [bench] step=0 frames=6 dit=2.087s dec=0.332s total=2.420s
+# run 1: [bench] step=1 frames=2 dit=0.696s dec=0.115s total=0.810s
+# run 1: [bench] step=2 frames=2 dit=0.693s dec=0.115s total=0.808s
+# run 1: [bench] step=3 frames=2 dit=0.702s dec=0.115s total=0.817s
+# run 1: [bench] step=4 frames=2 dit=0.702s dec=0.115s total=0.817s
+# run 1: [bench] step=5 frames=2 dit=0.706s dec=0.115s total=0.821s
+# run 1: [bench] model_loop=6.493s dit=5.586s dec=0.907s frames=61 fps=9.40
+# run 1: [bench] conditioning=0.418s total_after_load=6.916s
+# run 1: [budget end] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 1: [budget end] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 1: [arena] high_water=496717824 / 500170752 bytes (99.3%)
+# run 1: [arena] decoder_workspace_peak=117964800 bytes
+# run 2: [budget after-vk-init] heap0 size=8271167488 budget=7403888128 usage=21655552 free_budget=7382232576
+# run 2: [budget after-vk-init] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 2: [timing] vk_init=0.15s load_weights=3.81s
+# run 2: [budget after-load-weights] heap0 size=8271167488 budget=7403888128 usage=1514041344 free_budget=5889846784
+# run 2: [budget after-load-weights] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 2: [budget after-persistent-alloc] heap0 size=8271167488 budget=7403888128 usage=3278282752 free_budget=4125605376
+# run 2: [budget after-persistent-alloc] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 2: [budget after-pinned] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 2: [budget after-pinned] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 2: [bench] step=0 frames=6 dit=2.086s dec=0.333s total=2.419s
+# run 2: [bench] step=1 frames=2 dit=0.695s dec=0.115s total=0.809s
+# run 2: [bench] step=2 frames=2 dit=0.702s dec=0.115s total=0.817s
+# run 2: [bench] step=3 frames=2 dit=0.697s dec=0.115s total=0.812s
+# run 2: [bench] step=4 frames=2 dit=0.698s dec=0.115s total=0.814s
+# run 2: [bench] step=5 frames=2 dit=0.709s dec=0.115s total=0.825s
+# run 2: [bench] model_loop=6.496s dit=5.587s dec=0.908s frames=61 fps=9.39
+# run 2: [bench] conditioning=0.414s total_after_load=6.915s
+# run 2: [budget end] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 2: [budget end] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 2: [arena] high_water=496717824 / 500170752 bytes (99.3%)
+# run 2: [arena] decoder_workspace_peak=117964800 bytes
+# run 3: [budget after-vk-init] heap0 size=8271167488 budget=7403888128 usage=21655552 free_budget=7382232576
+# run 3: [budget after-vk-init] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 3: [timing] vk_init=0.13s load_weights=3.75s
+# run 3: [budget after-load-weights] heap0 size=8271167488 budget=7403888128 usage=1514041344 free_budget=5889846784
+# run 3: [budget after-load-weights] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 3: [budget after-persistent-alloc] heap0 size=8271167488 budget=7403888128 usage=3278282752 free_budget=4125605376
+# run 3: [budget after-persistent-alloc] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 3: [budget after-pinned] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 3: [budget after-pinned] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 3: [bench] step=0 frames=6 dit=2.116s dec=0.334s total=2.450s
+# run 3: [bench] step=1 frames=2 dit=0.692s dec=0.115s total=0.808s
+# run 3: [bench] step=2 frames=2 dit=0.701s dec=0.115s total=0.816s
+# run 3: [bench] step=3 frames=2 dit=0.707s dec=0.115s total=0.822s
+# run 3: [bench] step=4 frames=2 dit=0.708s dec=0.116s total=0.824s
+# run 3: [bench] step=5 frames=2 dit=0.704s dec=0.115s total=0.819s
+# run 3: [bench] model_loop=6.539s dit=5.627s dec=0.912s frames=61 fps=9.33
+# run 3: [bench] conditioning=0.418s total_after_load=6.963s
+# run 3: [budget end] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 3: [budget end] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 3: [arena] high_water=496717824 / 500170752 bytes (99.3%)
+# run 3: [arena] decoder_workspace_peak=117964800 bytes
+# run 4: [budget after-vk-init] heap0 size=8271167488 budget=7403888128 usage=21655552 free_budget=7382232576
+# run 4: [budget after-vk-init] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 4: [timing] vk_init=0.14s load_weights=3.81s
+# run 4: [budget after-load-weights] heap0 size=8271167488 budget=7403888128 usage=1514041344 free_budget=5889846784
+# run 4: [budget after-load-weights] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 4: [budget after-persistent-alloc] heap0 size=8271167488 budget=7403888128 usage=3278282752 free_budget=4125605376
+# run 4: [budget after-persistent-alloc] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 4: [budget after-pinned] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 4: [budget after-pinned] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 4: [bench] step=0 frames=6 dit=2.100s dec=0.335s total=2.435s
+# run 4: [bench] step=1 frames=2 dit=0.706s dec=0.116s total=0.821s
+# run 4: [bench] step=2 frames=2 dit=0.698s dec=0.116s total=0.814s
+# run 4: [bench] step=3 frames=2 dit=0.699s dec=0.116s total=0.815s
+# run 4: [bench] step=4 frames=2 dit=0.703s dec=0.116s total=0.819s
+# run 4: [bench] step=5 frames=2 dit=0.703s dec=0.116s total=0.819s
+# run 4: [bench] model_loop=6.523s dit=5.609s dec=0.914s frames=61 fps=9.35
+# run 4: [bench] conditioning=0.415s total_after_load=6.944s
+# run 4: [budget end] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 4: [budget end] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 4: [arena] high_water=496717824 / 500170752 bytes (99.3%)
+# run 4: [arena] decoder_workspace_peak=117964800 bytes
+# run 5: [budget after-vk-init] heap0 size=8271167488 budget=7403888128 usage=21655552 free_budget=7382232576
+# run 5: [budget after-vk-init] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 5: [timing] vk_init=0.15s load_weights=3.85s
+# run 5: [budget after-load-weights] heap0 size=8271167488 budget=7403888128 usage=1514041344 free_budget=5889846784
+# run 5: [budget after-load-weights] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 5: [budget after-persistent-alloc] heap0 size=8271167488 budget=7403888128 usage=3278282752 free_budget=4125605376
+# run 5: [budget after-persistent-alloc] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 5: [budget after-pinned] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 5: [budget after-pinned] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 5: [bench] step=0 frames=6 dit=2.110s dec=0.335s total=2.446s
+# run 5: [bench] step=1 frames=2 dit=0.700s dec=0.116s total=0.816s
+# run 5: [bench] step=2 frames=2 dit=0.700s dec=0.116s total=0.816s
+# run 5: [bench] step=3 frames=2 dit=0.705s dec=0.116s total=0.821s
+# run 5: [bench] step=4 frames=2 dit=0.707s dec=0.116s total=0.823s
+# run 5: [bench] step=5 frames=2 dit=0.707s dec=0.116s total=0.823s
+# run 5: [bench] model_loop=6.545s dit=5.629s dec=0.916s frames=61 fps=9.32
+# run 5: [bench] conditioning=0.416s total_after_load=6.967s
+# run 5: [budget end] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 5: [budget end] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 5: [arena] high_water=496717824 / 500170752 bytes (99.3%)
+# run 5: [arena] decoder_workspace_peak=117964800 bytes
+# run 6: [budget after-vk-init] heap0 size=8271167488 budget=7403888128 usage=21655552 free_budget=7382232576
+# run 6: [budget after-vk-init] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 6: [timing] vk_init=0.14s load_weights=3.82s
+# run 6: [budget after-load-weights] heap0 size=8271167488 budget=7403888128 usage=1514041344 free_budget=5889846784
+# run 6: [budget after-load-weights] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 6: [budget after-persistent-alloc] heap0 size=8271167488 budget=7403888128 usage=3278282752 free_budget=4125605376
+# run 6: [budget after-persistent-alloc] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 6: [budget after-pinned] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 6: [budget after-pinned] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 6: [bench] step=0 frames=6 dit=2.103s dec=0.336s total=2.439s
+# run 6: [bench] step=1 frames=2 dit=0.696s dec=0.116s total=0.812s
+# run 6: [bench] step=2 frames=2 dit=0.713s dec=0.116s total=0.829s
+# run 6: [bench] step=3 frames=2 dit=0.707s dec=0.116s total=0.824s
+# run 6: [bench] step=4 frames=2 dit=0.703s dec=0.116s total=0.819s
+# run 6: [bench] step=5 frames=2 dit=0.705s dec=0.116s total=0.821s
+# run 6: [bench] model_loop=6.545s dit=5.629s dec=0.916s frames=61 fps=9.32
+# run 6: [bench] conditioning=0.417s total_after_load=6.968s
+# run 6: [budget end] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 6: [budget end] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 6: [arena] high_water=496717824 / 500170752 bytes (99.3%)
+# run 6: [arena] decoder_workspace_peak=117964800 bytes
+# run 7: [budget after-vk-init] heap0 size=8271167488 budget=7403888128 usage=21655552 free_budget=7382232576
+# run 7: [budget after-vk-init] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 7: [timing] vk_init=0.15s load_weights=3.90s
+# run 7: [budget after-load-weights] heap0 size=8271167488 budget=7403888128 usage=1514041344 free_budget=5889846784
+# run 7: [budget after-load-weights] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 7: [budget after-persistent-alloc] heap0 size=8271167488 budget=7403888128 usage=3278282752 free_budget=4125605376
+# run 7: [budget after-persistent-alloc] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 7: [budget after-pinned] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 7: [budget after-pinned] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 7: [bench] step=0 frames=6 dit=2.108s dec=0.336s total=2.444s
+# run 7: [bench] step=1 frames=2 dit=0.698s dec=0.116s total=0.815s
+# run 7: [bench] step=2 frames=2 dit=0.701s dec=0.116s total=0.817s
+# run 7: [bench] step=3 frames=2 dit=0.704s dec=0.116s total=0.820s
+# run 7: [bench] step=4 frames=2 dit=0.706s dec=0.116s total=0.823s
+# run 7: [bench] step=5 frames=2 dit=0.707s dec=0.116s total=0.823s
+# run 7: [bench] model_loop=6.541s dit=5.624s dec=0.917s frames=61 fps=9.33
+# run 7: [bench] conditioning=0.416s total_after_load=6.963s
+# run 7: [budget end] heap0 size=8271167488 budget=7403888128 usage=3100286976 free_budget=4303601152
+# run 7: [budget end] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+# run 7: [arena] high_water=496717824 / 500170752 bytes (99.3%)
+# run 7: [arena] decoder_workspace_peak=117964800 bytes

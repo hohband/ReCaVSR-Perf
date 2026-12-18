@@ -47,10 +47,14 @@ weights.
 > [AMD Vulkan 执行器](docs/Vulkan执行器-20261217.md)；
 > 2026-12-18 追加结果见 [NVIDIA 8 GB 低内存](docs/NVIDIA原生CUDA-8GB-20261218.md) 与
 > [AMD Vulkan 优化（超过原生 CUDA）](docs/Vulkan优化-20261218.md)；
-> 2026-12-18 最新量化/低显存提速见
+> 2026-12-18 量化/低显存提速见
 > [AMD Vulkan W8A16 优化](docs/Vulkan优化-20261218-量化.md)（B1 6.610 s，heap0 峰值 3.105 GiB）
 > 与 [NVIDIA 原生 CUDA W8A8-G128 优化](docs/NVIDIA原生CUDA-优化-20261218.md)
-> （B1 5.538 s，显式 GPU 峰值 3.890 GiB，最低显存配置 2.947 GiB）。
+> （B1 5.538 s，显式 GPU 峰值 3.890 GiB，最低显存配置 2.947 GiB）；
+> 最新 FlashDecoder 阶段优化见
+> [AMD Vulkan FlashDecoder](docs/Vulkan-FlashDecoder-20261218.md)（Decoder 1.002→0.916 s，heap0 峰值 3.105→3.053 GiB）
+> 与 [NVIDIA 原生 CUDA FlashDecoder](docs/NVIDIA原生CUDA-FlashDecoder-20261218.md)
+> （Decoder 779.5→651.5 ms，FlashDecoder 显存 423.2→246.8 MiB，默认 B1 5.240 s，最低显存配置 2.775 GiB）。
 
 **Requirements:** Linux x86-64, Python 3.11–3.13, an NVIDIA GPU, and a CUDA
 13.0-compatible driver. Install [uv](https://docs.astral.sh/uv/getting-started/installation/)

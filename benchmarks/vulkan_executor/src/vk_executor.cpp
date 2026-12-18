@@ -42,12 +42,14 @@ struct Arena {
   struct Blk { uint64_t off, sz; bool free; };
   std::vector<Blk> blocks;
   uint64_t high_water = 0;
-  void reset() { blocks = {{0, size, true}}; }
+  uint64_t live = 0, peak = 0;
+  void reset() { blocks = {{0, size, true}}; live = 0; peak = 0; }
   void init(VkRuntime& r, uint64_t nbytes) {
     vk = &r; size = nbytes;
     Buffer b = r.make_buffer(nbytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false);
     buf = b.buf; mem = b.mem;
     blocks = {{0, nbytes, true}};
+    live = 0; peak = 0;
   }
   uint64_t alloc(uint64_t n, const char* what = "") {
     n = align_up(n, 256);
@@ -62,6 +64,8 @@ struct Arena {
           blocks.insert(blocks.begin() + i + 1, rem);
         }
         if (off + n > high_water) high_water = off + n;
+        live += n;
+        if (live > peak) peak = live;
         return off;
       }
     }
@@ -72,6 +76,7 @@ struct Arena {
   void free(uint64_t off) {
     for (size_t i = 0; i < blocks.size(); ++i) {
       if (blocks[i].off == off) {
+        live -= blocks[i].sz;
         blocks[i].free = true;
         if (i + 1 < blocks.size() && blocks[i + 1].free) {
           blocks[i].sz += blocks[i + 1].sz;
@@ -106,7 +111,7 @@ struct Executor {
   std::unordered_map<std::string, AssetRef> aref;
   std::unordered_map<int, GroupState> groups;
   std::string weights_file = "weights_q8.bin";
-  std::string manifest_file = "weights_q8_manifest.txt";
+  std::string manifest_file = "weights_q8d_manifest.txt";
   std::string qmode = "none";
   uint32_t qgroup = 128;
   Buffer deq_buf;
@@ -128,9 +133,13 @@ struct Executor {
   Buffer flash_prev_k, flash_prev_v, flash_new_k, flash_new_v;
   size_t flash_backbone_k_base[12], flash_refine_k_base[2];
   Buffer mod_table, normout_mod;
-  Buffer out_frames_host;
+  Buffer out_frames_host;           // host-visible 61-frame direct RGB output (default)
+  Buffer out_stage;                 // optional 4-frame staging ring (--out-staging / VK_OUT_STAGING=1)
+  std::vector<uint8_t> out_frames_cpu;
+  bool out_staging = false;
   Buffer recycle_buf;
   Arena arena;
+  uint64_t dec_ws_peak = 0;
   int cache_blocks = 1;
   uint64_t assets_frames_off = 0;
   uint64_t const_dev_bytes = 0;
@@ -146,6 +155,7 @@ struct Executor {
   bool profile = false;
   std::string profLabel;
   std::unordered_map<std::string, std::pair<double, int>> prof;
+  std::vector<std::string> gpu_labels;
   std::string out_frames_file;
   int out_frames_written = 0;
 
@@ -179,7 +189,17 @@ struct Executor {
         groups[id] = gs;
       }
       std::string ttag; int nt = 0;
-      f >> ttag >> nt;
+      f >> ttag;
+      while (ttag == "F") {
+        int id = 0; std::string fname;
+        f >> id >> fname;
+        auto git = groups.find(id);
+        if (git == groups.end()) { fprintf(stderr, "F line for unknown group %d\n", id); exit(1); }
+        git->second.info.file = fname;
+        f >> ttag;
+      }
+      if (ttag != "TENSORS") { fprintf(stderr, "bad manifest tag %s\n", ttag.c_str()); exit(1); }
+      f >> nt;
       for (int i = 0; i < nt; ++i) {
         TensorRef t;
         std::string T;
@@ -208,13 +228,21 @@ struct Executor {
   }
 
   void load_weights_and_assets() {
-    std::string wpath = (fs::path(data_dir) / weights_file).string();
-    FILE* fw = fopen(wpath.c_str(), "rb");
-    if (!fw) { fprintf(stderr, "cannot open %s\n", wpath.c_str()); exit(1); }
     // resident groups: blocks < cache_blocks, lq_proj, flashdecoder, condition_embedder, misc
+    std::unordered_map<std::string, FILE*> wfiles;
+    auto get_wfile = [&](const std::string& fname) -> FILE* {
+      auto it = wfiles.find(fname);
+      if (it != wfiles.end()) return it->second;
+      std::string p = (fs::path(data_dir) / fname).string();
+      FILE* f = fopen(p.c_str(), "rb");
+      if (!f) { fprintf(stderr, "cannot open %s\n", p.c_str()); exit(1); }
+      wfiles[fname] = f;
+      return f;
+    };
     uint64_t max_stream_size = 0;
     for (auto& [id, gs] : groups) {
       auto& gi = gs.info;
+      FILE* fw = get_wfile(gi.file.empty() ? weights_file : gi.file);
       bool is_block = gi.name.rfind("block", 0) == 0;
       int block_id = is_block ? atoi(gi.name.c_str() + 5) : -1;
       gs.resident = !is_block || block_id < cache_blocks;
@@ -289,7 +317,7 @@ struct Executor {
         gi.host_buf = VK_NULL_HANDLE; gi.host_mem = VK_NULL_HANDLE; gi.host_ptr = nullptr; gi.host_loaded = false;
       }
     }
-    fclose(fw);
+    for (auto& kv : wfiles) fclose(kv.second);
     if (max_stream_size == 0) max_stream_size = groups[30].info.size;
     // INT8 weight dequant scratch (largest quantized B tensor in BF16)
     uint64_t max_deq = 0;
@@ -482,6 +510,7 @@ struct Executor {
   VkRuntime::Desc descA(uint64_t arenaOff) { return {arena.buf, arenaOff, VK_WHOLE_SIZE}; }
   void dispatch(const char* name, uint32_t gx, uint32_t gy, uint32_t gz,
                 const void* pc, uint32_t pcsz, const std::vector<VkRuntime::Desc>& ds) {
+    if (vk.gpu_qpool) gpu_labels.push_back(profLabel.empty() ? std::string(name) : profLabel);
     if (!profile) { vk.dispatch(name, gx, gy, gz, pc, pcsz, ds, true); return; }
     double t0 = now_s();
     vk.dispatch(name, gx, gy, gz, pc, pcsz, ds, true);
@@ -512,9 +541,11 @@ struct Executor {
   VkRuntime::Desc desc(Alloc a) { return {arena.buf, a.off, VK_WHOLE_SIZE}; }
 
   // GEMM wrapper: A [Mpad, lda] bf16, B_T tensor [K, Npad], bias optional, C [Mpad, ldc] bf16.
+  // epiMode: 0 plain, 1 SwiGLU mul with extra (gate) at same index, 2 residual add with extra.
   void gemm(VkBuffer aBuf, uint64_t aOff, uint32_t lda, const TLoc& B, const TLoc* bias,
             VkBuffer cBuf, uint64_t cOff, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K,
-            bool allow192 = true, bool applyGelu = false) {
+            bool allow192 = true, bool applyGelu = false,
+            uint32_t epiMode = 0, VkBuffer extraBuf = VK_NULL_HANDLE, uint64_t extraOff = 0) {
     static int en192 = -1, en128 = -1, enPipe = -1;
     if (en192 < 0) {
       const char* e0 = getenv("VK_GEMM_192"); en192 = e0 ? atoi(e0) : 1;
@@ -556,7 +587,7 @@ struct Executor {
         ds.push_back({cBuf, cOff, VK_WHOLE_SIZE});
         ds.push_back(bias ? VkRuntime::Desc{bias->buf, bias->offset, VK_WHOLE_SIZE} : VkRuntime::Desc{vk.dummy_buf, 0, VK_WHOLE_SIZE});
         ds.push_back({B.qsBuf, B.qsOff, VK_WHOLE_SIZE});
-        if (profile) profLabel = "gemm " + std::to_string(M) + "x" + std::to_string(N) + "x" + std::to_string(K);
+        if (profile || vk.gpu_qpool) profLabel = "gemm " + std::to_string(M) + "x" + std::to_string(N) + "x" + std::to_string(K);
         dispatch(applyGelu ? "gemm_i8w_192x128_gelu" : "gemm_i8w_192x128", wgs, 1, 1, &qpc, sizeof(qpc), ds);
         profLabel.clear();
         return;
@@ -571,7 +602,6 @@ struct Executor {
       bBuf = deq_buf.buf;
       bOff = 0;
     }
-    struct PC { uint32_t M, N, K, lda, ldb, ldc, biasBase, hasBias, G; } pc{Mpad, Npad, K, lda, Npad, ldc, 0, bias ? 1u : 0u, G};
     uint32_t mGroups = (gridM + G - 1u) / G, nGroups = (gridN + G - 1u) / G;
     uint32_t wgs = mGroups * nGroups * G * G;
     std::vector<VkRuntime::Desc> ds;
@@ -579,17 +609,29 @@ struct Executor {
     ds.push_back({bBuf, bOff, VK_WHOLE_SIZE});
     ds.push_back({cBuf, cOff, VK_WHOLE_SIZE});
     ds.push_back(bias ? VkRuntime::Desc{bias->buf, bias->offset, VK_WHOLE_SIZE} : VkRuntime::Desc{vk.dummy_buf, 0, VK_WHOLE_SIZE});
+    if (epiMode != 0u) {
+      if (!use192) { fprintf(stderr, "epilogue gemm requires 192 tile (M=%u)\n", M); exit(1); }
+      ds.push_back(extraBuf ? VkRuntime::Desc{extraBuf, extraOff, VK_WHOLE_SIZE} : VkRuntime::Desc{vk.dummy_buf, 0, VK_WHOLE_SIZE});
+      struct EPC { uint32_t M, N, K, lda, ldb, ldc, biasBase, hasBias, G, epiMode; }
+          epc{Mpad, Npad, K, lda, Npad, ldc, 0, bias ? 1u : 0u, G, epiMode};
+      if (profile || vk.gpu_qpool) profLabel = "gemm_epi " + std::to_string(M) + "x" + std::to_string(N) + "x" + std::to_string(K);
+      dispatch("gemm_bf16_192x128_epi", wgs, 1, 1, &epc, sizeof(epc), ds);
+      profLabel.clear();
+      return;
+    }
+    struct PC { uint32_t M, N, K, lda, ldb, ldc, biasBase, hasBias, G; } pc{Mpad, Npad, K, lda, Npad, ldc, 0, bias ? 1u : 0u, G};
     const char* pname = use192 ? (applyGelu ? "gemm_bf16_192x128_gelu" : "gemm_bf16_192x128") : (use128 ? "gemm_bf16_128x128" : (usePipe ? "gemm_bf16_96x128_pipe" : "gemm_bf16_96x128"));
-    if (profile) profLabel = "gemm " + std::to_string(M) + "x" + std::to_string(N) + "x" + std::to_string(K);
+    if (profile || vk.gpu_qpool) profLabel = "gemm " + std::to_string(M) + "x" + std::to_string(N) + "x" + std::to_string(K);
     dispatch(pname, wgs, 1, 1, &pc, sizeof(pc), ds);
     profLabel.clear();
   }
   void gemm(const Alloc& A, uint32_t lda, const std::string& Bname, const std::string* biasName,
-            const Alloc& C, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K, bool allow192 = true, bool applyGelu = false) {
+            const Alloc& C, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K, bool allow192 = true, bool applyGelu = false,
+            uint32_t epiMode = 0, uint64_t extraOff = 0) {
     TLoc B = getT(Bname);
     TLoc bias; TLoc* bp = nullptr;
     if (biasName) { bias = getT(*biasName); bp = &bias; }
-    gemm(arena.buf, A.off, lda, B, bp, arena.buf, C.off, ldc, M, N, K, allow192, applyGelu);
+    gemm(arena.buf, A.off, lda, B, bp, arena.buf, C.off, ldc, M, N, K, allow192, applyGelu, epiMode, arena.buf, extraOff);
   }
 
   // elementwise helpers
@@ -689,8 +731,10 @@ int main(int argc, char** argv) {
     else if (a == "--dump-dir" && i + 1 < argc) { ex.dump_dir = argv[++i]; ex.want_dump = true; }
     else if (a == "--weights-file" && i + 1 < argc) ex.weights_file = argv[++i];
     else if (a == "--manifest-file" && i + 1 < argc) ex.manifest_file = argv[++i];
+    else if (a == "--out-staging") ex.out_staging = true;
     else if (a == "--arena-mb" && i + 1 < argc) { /* handled after init via global */ }
   }
+  if (const char* e = getenv("VK_OUT_STAGING")) ex.out_staging = atoi(e) != 0;
   ex.profile = getenv("VK_PROFILE") != nullptr;
   if (ex.data_dir.empty()) ex.data_dir = "C:/recavsr_vk_exec/data";
   if (ex.spv_dir.empty()) ex.spv_dir = "C:/recavsr_vk_exec/spv";
@@ -741,7 +785,12 @@ int main(int argc, char** argv) {
   }
   ex.mod_table = ex.vk.make_buffer(30ull * 6 * 3072 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
   ex.normout_mod = ex.vk.make_buffer(2ull * 3072 * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
-  ex.out_frames_host = ex.vk.make_buffer(61ull * 960 * 1280 * 3, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true);
+  if (ex.out_staging) {
+    ex.out_stage = ex.vk.make_buffer(4ull * 960 * 1280 * 3, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true);
+    ex.out_frames_cpu.assign(61ull * 960 * 1280 * 3, 0);
+  } else {
+    ex.out_frames_host = ex.vk.make_buffer(61ull * 960 * 1280 * 3, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true);
+  }
   ex.recycle_buf = ex.vk.make_buffer(2ull * 60 * 80 * 48 * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
   ex.arena.init(ex.vk, (uint64_t)arena_mb * 1024 * 1024);
   ex.vk.record_begin();
@@ -769,13 +818,49 @@ int main(int argc, char** argv) {
     double tc2 = now_s();
     printf("[bench] conditioning=%.3fs total_after_load=%.3fs\n", tc1 - tc0, tc2 - tc0);
   }
-  if (!ex.out_frames_file.empty() && ex.out_frames_host.mapped) {
-    size_t nbytes = (size_t)ex.out_frames_written * 3686400ull;
-    FILE* fo = fopen(ex.out_frames_file.c_str(), "wb");
-    if (!fo) { fprintf(stderr, "cannot open out-frames %s\n", ex.out_frames_file.c_str()); exit(1); }
-    size_t wr = fwrite(ex.out_frames_host.mapped, 1, nbytes, fo);
-    fclose(fo);
-    printf("[out] wrote %zu bytes (%d frames) to %s\n", wr, ex.out_frames_written, ex.out_frames_file.c_str());
+  if (!ex.out_frames_file.empty()) {
+    const uint8_t* src = nullptr;
+    if (ex.out_staging && !ex.out_frames_cpu.empty()) src = ex.out_frames_cpu.data();
+    else if (ex.out_frames_host.mapped) src = (const uint8_t*)ex.out_frames_host.mapped;
+    if (src) {
+      size_t nbytes = (size_t)ex.out_frames_written * 3686400ull;
+      FILE* fo = fopen(ex.out_frames_file.c_str(), "wb");
+      if (!fo) { fprintf(stderr, "cannot open out-frames %s\n", ex.out_frames_file.c_str()); exit(1); }
+      size_t wr = fwrite(src, 1, nbytes, fo);
+      fclose(fo);
+      printf("[out] wrote %zu bytes (%d frames) to %s\n", wr, ex.out_frames_written, ex.out_frames_file.c_str());
+    }
+  }
+  if (ex.vk.gpu_qpool) {
+    ex.vk.vkDeviceWaitIdle(ex.vk.dev);
+    uint32_t nq = ex.vk.gpu_qcount <= VkRuntime::GPU_QMAX ? ex.vk.gpu_qcount : VkRuntime::GPU_QMAX;
+    std::vector<uint64_t> q(nq, 0);
+    if (nq > 0) {
+      VkResult r = ex.vk.vkGetQueryPoolResults(ex.vk.dev, ex.vk.gpu_qpool, 0, nq,
+          (size_t)nq * sizeof(uint64_t), q.data(), sizeof(uint64_t),
+          VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+      if (r != VK_SUCCESS) fprintf(stderr, "[gputime] query read failed %d\n", (int)r);
+    }
+    std::unordered_map<std::string, std::pair<double, int>> gp;
+    uint64_t tfirst = 0, tlast = 0;
+    double total = 0.0;
+    uint32_t nd = std::min<uint32_t>((uint32_t)ex.gpu_labels.size(), nq / 2u);
+    for (uint32_t i = 0; i < nd; ++i) {
+      uint64_t t0 = q[2 * i], t1 = q[2 * i + 1];
+      if (!tfirst) tfirst = t0;
+      if (t1 > tlast) tlast = t1;
+      double dt = (t1 >= t0) ? double(t1 - t0) * ex.vk.timestampPeriod * 1e-9 : 0.0;
+      auto& e = gp[ex.gpu_labels[i]];
+      e.first += dt; e.second++;
+      total += dt;
+    }
+    std::vector<std::pair<std::string, std::pair<double, int>>> gv(gp.begin(), gp.end());
+    std::sort(gv.begin(), gv.end(), [](auto& a, auto& b) { return a.second.first > b.second.first; });
+    printf("[gputime] sum=%.3fs span=%.3fs dispatches=%u\n", total,
+           (tlast > tfirst) ? double(tlast - tfirst) * ex.vk.timestampPeriod * 1e-9 : 0.0, nd);
+    for (auto& [n, v] : gv)
+      printf("[gputime] %-28s calls=%5d wall=%.3fs avg_ms=%.3f\n", n.c_str(), v.second,
+             v.first, 1000.0 * v.first / std::max(1, v.second));
   }
   if (ex.profile) {
     std::vector<std::pair<std::string, std::pair<double, int>>> pv(ex.prof.begin(), ex.prof.end());
@@ -791,5 +876,6 @@ int main(int argc, char** argv) {
   printf("[arena] high_water=%llu / %llu bytes (%.1f%%)\n",
          (unsigned long long)ex.arena.high_water, (unsigned long long)ex.arena.size,
          100.0 * ex.arena.high_water / ex.arena.size);
+  printf("[arena] decoder_workspace_peak=%llu bytes\n", (unsigned long long)ex.dec_ws_peak);
   return 0;
 }

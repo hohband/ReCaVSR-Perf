@@ -1,0 +1,52 @@
+#version 450
+// Rotate visible K and copy V into 4x4 spatial tile order:
+// [kvh][plane][300 tiles][16 intra][64].
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer PrevKW { uint prevKW[]; };
+layout(set = 0, binding = 1) readonly buffer CurKW { uint curKW[]; };
+layout(set = 0, binding = 2) readonly buffer PrevVW { uint prevVW[]; };
+layout(set = 0, binding = 3) readonly buffer CurVW { uint curVW[]; };
+layout(set = 0, binding = 4) writeonly buffer KVisW { uint kVisW[]; };
+layout(set = 0, binding = 5) writeonly buffer VVisW { uint vVisW[]; };
+layout(set = 0, binding = 6) readonly buffer FlashCos { float fcos[]; };
+layout(set = 0, binding = 7) readonly buffer FlashSin { float fsin[]; };
+layout(push_constant) uniform PC { uint totalWords; uint prevFrames; uint curFrames; uint prevCapFrames; } pc;
+uint f2bf(float f) { uint b = floatBitsToUint(f); uint lsb = (b >> 16u) & 1u; b += 0x7fffu + lsb; return b >> 16u; }
+float bf2f(uint h) { return uintBitsToFloat(h << 16u); }
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  if (idx >= pc.totalWords) return;
+  uint nPlanes = pc.prevFrames + pc.curFrames;
+  uint pair = idx % 32u;
+  uint tokPlaneHead = idx / 32u;
+  uint perHead = nPlanes * 4800u;
+  uint kvh = tokPlaneHead / perHead;
+  uint rem = tokPlaneHead % perHead;
+  uint plane = rem / 4800u;
+  uint tok = rem % 4800u;
+  uint srcWord;
+  uint vWord;
+  uint vw;
+  if (plane < pc.prevFrames) {
+    srcWord = ((kvh * pc.prevCapFrames + plane) * 4800u + tok) * 32u + pair;
+    vWord = prevKW[srcWord];
+    vw = prevVW[srcWord];
+  } else {
+    uint cf = plane - pc.prevFrames;
+    srcWord = ((kvh * pc.curFrames + cf) * 4800u + tok) * 32u + pair;
+    vWord = curKW[srcWord];
+    vw = curVW[srcWord];
+  }
+  uint tbl = (plane * 4800u + tok) * 64u + pair * 2u;
+  float c = fcos[tbl], s = fsin[tbl];
+  float ve = bf2f(vWord & 0xffffu), vo = bf2f(vWord >> 16u);
+  uint oe = f2bf(ve * c - vo * s), oo = f2bf(ve * s + vo * c);
+  uint y = tok / 80u;
+  uint x = tok % 80u;
+  uint tile = (y >> 2u) * 20u + (x >> 2u);
+  uint intra = (y & 3u) * 4u + (x & 3u);
+  uint outTok = tile * 16u + intra;
+  uint outWord = ((kvh * nPlanes + plane) * 4800u + outTok) * 32u + pair;
+  kVisW[outWord] = (oe & 0xffffu) | (oo << 16u);
+  vVisW[outWord] = vw;
+}

@@ -5,6 +5,7 @@
 #include "attn.cuh"
 #include "dit.cuh"
 #include "flash.cuh"
+#include "flash_i8.cuh"
 #include <chrono>
 #include <thread>
 #include <atomic>
@@ -174,6 +175,8 @@ int main(int argc, char** argv) {
     LqRunner lq;
     DitWorkspace dw;
     FlashWorkspace fw;
+    FlashI8Model fm8;
+    FlashI8Workspace fw8;
 
     auto t_load0 = std::chrono::steady_clock::now();
     dm.layer_quant = layer_int8;
@@ -189,10 +192,15 @@ int main(int argc, char** argv) {
         dm.prompt = upload_bf16(pst, "positive", (size_t)512 * 4096);
     }
     load_dit_rope(dm, work_dir + "/rope_dit.bin");
-    flash_load(fm, model_dir, stream);
     lq.init(layer_int8);
     dw.init(layer_int8);
-    fw.init();
+    if (layer_int8) {
+        flash_i8_load(fm8, model_dir, stream);
+        fw8.init();
+    } else {
+        flash_load(fm, model_dir, stream);
+        fw.init();
+    }
     dit_prepare_layer_storage(dm, model_dir, budget_bytes, low_memory, stream, layer_int8);
     if (!layer_int8) dit_init_conditioning(dm, model_dir, stream);
     CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -260,8 +268,11 @@ int main(int argc, char** argv) {
                 int n_lr = (decoder_frame == 0) ? 1 : 4;
                 const bf16* lrf = lq.lr_buf + (size_t)(lr_base + lr_off) * LAT_SPAN * 768;
                 const float* latf = dw.result + (size_t)i * 48 * LAT_SPAN;
-                int emitted = flash_step(fm, fw, decoder_frame, latf, lrf, n_lr,
-                                         host_out, global_frame, stream);
+                int emitted = layer_int8
+                    ? flash_i8_step(fm8, fw8, decoder_frame, latf, lrf, n_lr,
+                                    host_out, global_frame, stream)
+                    : flash_step(fm, fw, decoder_frame, latf, lrf, n_lr,
+                                 host_out, global_frame, stream);
                 global_frame += emitted;
                 lr_off += n_lr;
                 decoder_frame++;
@@ -331,6 +342,7 @@ int main(int argc, char** argv) {
         j << "  \"backend\": \"native_cuda\",\n";
         j << "  \"mode\": \"" << (dm.low_memory ? "low_memory_streaming" : "full_resident") << "\",\n";
         j << "  \"quant_mode\": \"" << (dm.layer_quant ? "int8_g128" : "bf16") << "\",\n";
+        j << "  \"flash_decoder_mode\": \"" << (dm.layer_quant ? "int8_g128_fused" : "bf16_ref") << "\",\n";
         j << "  \"gpu\": \"" << prop.name << "\",\n";
         j << "  \"cc\": \"" << prop.major << "." << prop.minor << "\",\n";
         j << "  \"load_s\": " << load_s << ",\n";

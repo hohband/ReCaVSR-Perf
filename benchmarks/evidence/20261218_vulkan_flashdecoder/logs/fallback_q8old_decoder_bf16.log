@@ -1,0 +1,27 @@
+[quant] mode=w8a16 group=128 deq_scratch=88080384
+[pin] freed condition_embedder device buffer
+[budget after-vk-init] heap0 size=8271167488 budget=7403888128 usage=21655552 free_budget=7382232576
+[budget after-vk-init] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+[timing] vk_init=0.16s load_weights=3.88s
+[budget after-load-weights] heap0 size=8271167488 budget=7403888128 usage=1569353728 free_budget=5834534400
+[budget after-load-weights] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+[budget after-persistent-alloc] heap0 size=8271167488 budget=7403888128 usage=3333595136 free_budget=4070292992
+[budget after-persistent-alloc] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+[cond] gpu_submit1=0.01s total=0.42s
+[budget after-pinned] heap0 size=8271167488 budget=7403888128 usage=3155599360 free_budget=4248288768
+[budget after-pinned] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+[bench] step=0 frames=6 dit=2.100s dec=0.349s total=2.449s
+[bench] step=1 frames=2 dit=0.708s dec=0.121s total=0.828s
+[bench] step=2 frames=2 dit=0.701s dec=0.121s total=0.822s
+[bench] step=3 frames=2 dit=0.707s dec=0.121s total=0.828s
+[bench] step=4 frames=2 dit=0.707s dec=0.121s total=0.828s
+[bench] step=5 frames=2 dit=0.711s dec=0.121s total=0.832s
+[bench] model_loop=6.587s dit=5.632s dec=0.954s frames=61 fps=9.26
+[dit] readback latent n=460800 nz=460800 min=-4.99491 max=4.66968
+[dit] steps=6 done
+[bench] conditioning=0.416s total_after_load=7.037s
+[out] wrote 224870400 bytes (61 frames) to out_fb_q8.bin
+[budget end] heap0 size=8271167488 budget=7403888128 usage=3155599360 free_budget=4248288768
+[budget end] heap2 size=268435456 budget=240288464 usage=0 free_budget=240288464
+[arena] high_water=496717824 / 500170752 bytes (99.3%)
+[arena] decoder_workspace_peak=117964800 bytes

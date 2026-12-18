@@ -1,0 +1,1160 @@
+{
+  "generated": "2026-12-18",
+  "scope": "FlashDecoder stage optimization, Vulkan executor on remote RX 9060 XT 8 GB (win-6800xt)",
+  "baseline_reference_doc": {
+    "doc": "docs/Vulkan\u4f18\u5316-20261218-\u91cf\u5316.md",
+    "weights": "weights_q8.bin + weights_q8_manifest.txt (flashdecoder group BF16 114,502,656 B)",
+    "model_loop_s_median": 6.61,
+    "model_loop_runs_s": [
+      6.603,
+      6.594,
+      6.61,
+      6.634,
+      6.606
+    ],
+    "dit_s": 5.609,
+    "dec_s": 1.002,
+    "heap0_after_load_bytes": 1569353728,
+    "heap0_peak_after_persistent_bytes": 3333595136,
+    "heap0_end_bytes": 3155599360,
+    "quality": {
+      "psnr_y_mean": 45.4233,
+      "psnr_y_min": 37.8689,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.996616,
+      "ssim_y_min": 0.986859,
+      "psnr_rgb_mean": 45.0304,
+      "mean_abs_mean": 0.826,
+      "max_abs_max": 140
+    },
+    "output_sha256": "63d2045eeae46667690cfac01db7be42510ead89a08c9b31e28c0bcd36ae1c1e"
+  },
+  "baseline_initial_unmodified_check": {
+    "note": "first run of unmodified HEAD build on win-6800xt at start of this task (values from shell output)",
+    "model_loop": 6.526,
+    "dit": 5.54,
+    "dec": 0.986,
+    "fps": 9.35,
+    "load_weights": 4.06,
+    "heap0_after_load_bytes": 1569353728,
+    "heap0_after_persistent_bytes": 3333595136,
+    "heap0_end_bytes": 3155599360,
+    "output_sha256": "63d2045eeae46667690cfac01db7be42510ead89a08c9b31e28c0bcd36ae1c1e"
+  },
+  "final_default": {
+    "weights": "weights_q8.bin (groups 0..30,32..33 unchanged) + weights_fdec.bin (group 31 flashdecoder quantized W8A16 group-128, fused QKV) + weights_q8d_manifest.txt (F 31 weights_fdec.bin)",
+    "output_path": "direct 61-frame host-visible out_frames_host (original fast path, heap1 system RAM); optional 4-frame staging+CPU copy via --out-staging / VK_OUT_STAGING=1",
+    "run_command": "cd C:\\recavsr_vk_exec && recavsr_vulkan.exe --out-frames out_fin_N.bin",
+    "runs": [
+      {
+        "vk_init_s": 0.7,
+        "load_weights_s": 3.9,
+        "model_loop_s": 6.493,
+        "dit_s": 5.586,
+        "dec_s": 0.907,
+        "frames": 61,
+        "fps": 9.4,
+        "steps": [
+          {
+            "step": 0,
+            "frames": 6,
+            "dit_s": 2.087,
+            "dec_s": 0.332,
+            "total_s": 2.42
+          },
+          {
+            "step": 1,
+            "frames": 2,
+            "dit_s": 0.696,
+            "dec_s": 0.115,
+            "total_s": 0.81
+          },
+          {
+            "step": 2,
+            "frames": 2,
+            "dit_s": 0.693,
+            "dec_s": 0.115,
+            "total_s": 0.808
+          },
+          {
+            "step": 3,
+            "frames": 2,
+            "dit_s": 0.702,
+            "dec_s": 0.115,
+            "total_s": 0.817
+          },
+          {
+            "step": 4,
+            "frames": 2,
+            "dit_s": 0.702,
+            "dec_s": 0.115,
+            "total_s": 0.817
+          },
+          {
+            "step": 5,
+            "frames": 2,
+            "dit_s": 0.706,
+            "dec_s": 0.115,
+            "total_s": 0.821
+          }
+        ],
+        "budgets": {
+          "after-vk-init": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 21655552,
+            "heap0_free_budget": 7382232576
+          },
+          "after-load-weights": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 1514041344,
+            "heap0_free_budget": 5889846784
+          },
+          "after-persistent-alloc": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3278282752,
+            "heap0_free_budget": 4125605376
+          },
+          "after-pinned": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          },
+          "end": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          }
+        },
+        "arena_high_water": 496717824,
+        "arena_size": 500170752,
+        "arena_pct": 99.3,
+        "decoder_workspace_peak": 117964800,
+        "run": 1,
+        "role": "warmup"
+      },
+      {
+        "vk_init_s": 0.15,
+        "load_weights_s": 3.81,
+        "model_loop_s": 6.496,
+        "dit_s": 5.587,
+        "dec_s": 0.908,
+        "frames": 61,
+        "fps": 9.39,
+        "steps": [
+          {
+            "step": 0,
+            "frames": 6,
+            "dit_s": 2.086,
+            "dec_s": 0.333,
+            "total_s": 2.419
+          },
+          {
+            "step": 1,
+            "frames": 2,
+            "dit_s": 0.695,
+            "dec_s": 0.115,
+            "total_s": 0.809
+          },
+          {
+            "step": 2,
+            "frames": 2,
+            "dit_s": 0.702,
+            "dec_s": 0.115,
+            "total_s": 0.817
+          },
+          {
+            "step": 3,
+            "frames": 2,
+            "dit_s": 0.697,
+            "dec_s": 0.115,
+            "total_s": 0.812
+          },
+          {
+            "step": 4,
+            "frames": 2,
+            "dit_s": 0.698,
+            "dec_s": 0.115,
+            "total_s": 0.814
+          },
+          {
+            "step": 5,
+            "frames": 2,
+            "dit_s": 0.709,
+            "dec_s": 0.115,
+            "total_s": 0.825
+          }
+        ],
+        "budgets": {
+          "after-vk-init": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 21655552,
+            "heap0_free_budget": 7382232576
+          },
+          "after-load-weights": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 1514041344,
+            "heap0_free_budget": 5889846784
+          },
+          "after-persistent-alloc": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3278282752,
+            "heap0_free_budget": 4125605376
+          },
+          "after-pinned": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          },
+          "end": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          }
+        },
+        "arena_high_water": 496717824,
+        "arena_size": 500170752,
+        "arena_pct": 99.3,
+        "decoder_workspace_peak": 117964800,
+        "run": 2,
+        "role": "warmup"
+      },
+      {
+        "vk_init_s": 0.13,
+        "load_weights_s": 3.75,
+        "model_loop_s": 6.539,
+        "dit_s": 5.627,
+        "dec_s": 0.912,
+        "frames": 61,
+        "fps": 9.33,
+        "steps": [
+          {
+            "step": 0,
+            "frames": 6,
+            "dit_s": 2.116,
+            "dec_s": 0.334,
+            "total_s": 2.45
+          },
+          {
+            "step": 1,
+            "frames": 2,
+            "dit_s": 0.692,
+            "dec_s": 0.115,
+            "total_s": 0.808
+          },
+          {
+            "step": 2,
+            "frames": 2,
+            "dit_s": 0.701,
+            "dec_s": 0.115,
+            "total_s": 0.816
+          },
+          {
+            "step": 3,
+            "frames": 2,
+            "dit_s": 0.707,
+            "dec_s": 0.115,
+            "total_s": 0.822
+          },
+          {
+            "step": 4,
+            "frames": 2,
+            "dit_s": 0.708,
+            "dec_s": 0.116,
+            "total_s": 0.824
+          },
+          {
+            "step": 5,
+            "frames": 2,
+            "dit_s": 0.704,
+            "dec_s": 0.115,
+            "total_s": 0.819
+          }
+        ],
+        "budgets": {
+          "after-vk-init": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 21655552,
+            "heap0_free_budget": 7382232576
+          },
+          "after-load-weights": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 1514041344,
+            "heap0_free_budget": 5889846784
+          },
+          "after-persistent-alloc": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3278282752,
+            "heap0_free_budget": 4125605376
+          },
+          "after-pinned": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          },
+          "end": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          }
+        },
+        "arena_high_water": 496717824,
+        "arena_size": 500170752,
+        "arena_pct": 99.3,
+        "decoder_workspace_peak": 117964800,
+        "run": 3,
+        "role": "steady"
+      },
+      {
+        "vk_init_s": 0.14,
+        "load_weights_s": 3.81,
+        "model_loop_s": 6.523,
+        "dit_s": 5.609,
+        "dec_s": 0.914,
+        "frames": 61,
+        "fps": 9.35,
+        "steps": [
+          {
+            "step": 0,
+            "frames": 6,
+            "dit_s": 2.1,
+            "dec_s": 0.335,
+            "total_s": 2.435
+          },
+          {
+            "step": 1,
+            "frames": 2,
+            "dit_s": 0.706,
+            "dec_s": 0.116,
+            "total_s": 0.821
+          },
+          {
+            "step": 2,
+            "frames": 2,
+            "dit_s": 0.698,
+            "dec_s": 0.116,
+            "total_s": 0.814
+          },
+          {
+            "step": 3,
+            "frames": 2,
+            "dit_s": 0.699,
+            "dec_s": 0.116,
+            "total_s": 0.815
+          },
+          {
+            "step": 4,
+            "frames": 2,
+            "dit_s": 0.703,
+            "dec_s": 0.116,
+            "total_s": 0.819
+          },
+          {
+            "step": 5,
+            "frames": 2,
+            "dit_s": 0.703,
+            "dec_s": 0.116,
+            "total_s": 0.819
+          }
+        ],
+        "budgets": {
+          "after-vk-init": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 21655552,
+            "heap0_free_budget": 7382232576
+          },
+          "after-load-weights": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 1514041344,
+            "heap0_free_budget": 5889846784
+          },
+          "after-persistent-alloc": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3278282752,
+            "heap0_free_budget": 4125605376
+          },
+          "after-pinned": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          },
+          "end": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          }
+        },
+        "arena_high_water": 496717824,
+        "arena_size": 500170752,
+        "arena_pct": 99.3,
+        "decoder_workspace_peak": 117964800,
+        "run": 4,
+        "role": "steady"
+      },
+      {
+        "vk_init_s": 0.15,
+        "load_weights_s": 3.85,
+        "model_loop_s": 6.545,
+        "dit_s": 5.629,
+        "dec_s": 0.916,
+        "frames": 61,
+        "fps": 9.32,
+        "steps": [
+          {
+            "step": 0,
+            "frames": 6,
+            "dit_s": 2.11,
+            "dec_s": 0.335,
+            "total_s": 2.446
+          },
+          {
+            "step": 1,
+            "frames": 2,
+            "dit_s": 0.7,
+            "dec_s": 0.116,
+            "total_s": 0.816
+          },
+          {
+            "step": 2,
+            "frames": 2,
+            "dit_s": 0.7,
+            "dec_s": 0.116,
+            "total_s": 0.816
+          },
+          {
+            "step": 3,
+            "frames": 2,
+            "dit_s": 0.705,
+            "dec_s": 0.116,
+            "total_s": 0.821
+          },
+          {
+            "step": 4,
+            "frames": 2,
+            "dit_s": 0.707,
+            "dec_s": 0.116,
+            "total_s": 0.823
+          },
+          {
+            "step": 5,
+            "frames": 2,
+            "dit_s": 0.707,
+            "dec_s": 0.116,
+            "total_s": 0.823
+          }
+        ],
+        "budgets": {
+          "after-vk-init": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 21655552,
+            "heap0_free_budget": 7382232576
+          },
+          "after-load-weights": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 1514041344,
+            "heap0_free_budget": 5889846784
+          },
+          "after-persistent-alloc": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3278282752,
+            "heap0_free_budget": 4125605376
+          },
+          "after-pinned": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          },
+          "end": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          }
+        },
+        "arena_high_water": 496717824,
+        "arena_size": 500170752,
+        "arena_pct": 99.3,
+        "decoder_workspace_peak": 117964800,
+        "run": 5,
+        "role": "steady"
+      },
+      {
+        "vk_init_s": 0.14,
+        "load_weights_s": 3.82,
+        "model_loop_s": 6.545,
+        "dit_s": 5.629,
+        "dec_s": 0.916,
+        "frames": 61,
+        "fps": 9.32,
+        "steps": [
+          {
+            "step": 0,
+            "frames": 6,
+            "dit_s": 2.103,
+            "dec_s": 0.336,
+            "total_s": 2.439
+          },
+          {
+            "step": 1,
+            "frames": 2,
+            "dit_s": 0.696,
+            "dec_s": 0.116,
+            "total_s": 0.812
+          },
+          {
+            "step": 2,
+            "frames": 2,
+            "dit_s": 0.713,
+            "dec_s": 0.116,
+            "total_s": 0.829
+          },
+          {
+            "step": 3,
+            "frames": 2,
+            "dit_s": 0.707,
+            "dec_s": 0.116,
+            "total_s": 0.824
+          },
+          {
+            "step": 4,
+            "frames": 2,
+            "dit_s": 0.703,
+            "dec_s": 0.116,
+            "total_s": 0.819
+          },
+          {
+            "step": 5,
+            "frames": 2,
+            "dit_s": 0.705,
+            "dec_s": 0.116,
+            "total_s": 0.821
+          }
+        ],
+        "budgets": {
+          "after-vk-init": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 21655552,
+            "heap0_free_budget": 7382232576
+          },
+          "after-load-weights": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 1514041344,
+            "heap0_free_budget": 5889846784
+          },
+          "after-persistent-alloc": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3278282752,
+            "heap0_free_budget": 4125605376
+          },
+          "after-pinned": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          },
+          "end": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          }
+        },
+        "arena_high_water": 496717824,
+        "arena_size": 500170752,
+        "arena_pct": 99.3,
+        "decoder_workspace_peak": 117964800,
+        "run": 6,
+        "role": "steady"
+      },
+      {
+        "vk_init_s": 0.15,
+        "load_weights_s": 3.9,
+        "model_loop_s": 6.541,
+        "dit_s": 5.624,
+        "dec_s": 0.917,
+        "frames": 61,
+        "fps": 9.33,
+        "steps": [
+          {
+            "step": 0,
+            "frames": 6,
+            "dit_s": 2.108,
+            "dec_s": 0.336,
+            "total_s": 2.444
+          },
+          {
+            "step": 1,
+            "frames": 2,
+            "dit_s": 0.698,
+            "dec_s": 0.116,
+            "total_s": 0.815
+          },
+          {
+            "step": 2,
+            "frames": 2,
+            "dit_s": 0.701,
+            "dec_s": 0.116,
+            "total_s": 0.817
+          },
+          {
+            "step": 3,
+            "frames": 2,
+            "dit_s": 0.704,
+            "dec_s": 0.116,
+            "total_s": 0.82
+          },
+          {
+            "step": 4,
+            "frames": 2,
+            "dit_s": 0.706,
+            "dec_s": 0.116,
+            "total_s": 0.823
+          },
+          {
+            "step": 5,
+            "frames": 2,
+            "dit_s": 0.707,
+            "dec_s": 0.116,
+            "total_s": 0.823
+          }
+        ],
+        "budgets": {
+          "after-vk-init": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 21655552,
+            "heap0_free_budget": 7382232576
+          },
+          "after-load-weights": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 1514041344,
+            "heap0_free_budget": 5889846784
+          },
+          "after-persistent-alloc": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3278282752,
+            "heap0_free_budget": 4125605376
+          },
+          "after-pinned": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          },
+          "end": {
+            "heap0_size": 8271167488,
+            "heap0_budget": 7403888128,
+            "heap0_usage": 3100286976,
+            "heap0_free_budget": 4303601152
+          }
+        },
+        "arena_high_water": 496717824,
+        "arena_size": 500170752,
+        "arena_pct": 99.3,
+        "decoder_workspace_peak": 117964800,
+        "run": 7,
+        "role": "steady"
+      }
+    ],
+    "steady_median": {
+      "model_loop_s": 6.541,
+      "dit_s": 5.627,
+      "dec_s": 0.916,
+      "frames": 61,
+      "fps": 9.325791163430667
+    },
+    "heap0": {
+      "after_load_bytes": 1514041344,
+      "peak_after_persistent_bytes": 3278282752,
+      "end_bytes": 3100286976,
+      "budget_bytes": 7403888128,
+      "free_budget_end_bytes": 4303601152
+    },
+    "decoder_workspace_peak_bytes": 117964800,
+    "arena_high_water_bytes": 496717824,
+    "arena_size_bytes": 500170752,
+    "determinism": {
+      "runs": 7,
+      "all_identical": true,
+      "sha256": {
+        "out_fin_1": "f5536c244c4f96fd34480c46c4087b5b263165f6a6ebb74a7d448d534729fca7",
+        "out_fin_2": "f5536c244c4f96fd34480c46c4087b5b263165f6a6ebb74a7d448d534729fca7",
+        "out_fin_3": "f5536c244c4f96fd34480c46c4087b5b263165f6a6ebb74a7d448d534729fca7",
+        "out_fin_4": "f5536c244c4f96fd34480c46c4087b5b263165f6a6ebb74a7d448d534729fca7",
+        "out_fin_5": "f5536c244c4f96fd34480c46c4087b5b263165f6a6ebb74a7d448d534729fca7",
+        "out_fin_6": "f5536c244c4f96fd34480c46c4087b5b263165f6a6ebb74a7d448d534729fca7",
+        "out_fin_7": "f5536c244c4f96fd34480c46c4087b5b263165f6a6ebb74a7d448d534729fca7"
+      }
+    },
+    "quality": {
+      "psnr_y": {
+        "mean": 45.190285692934374,
+        "std": 1.9549551380819044,
+        "min": 37.54172953622328,
+        "max": 47.550657529787216,
+        "worst_frame": 14
+      },
+      "ssim_y": {
+        "mean": 0.9963994595974112,
+        "std": 0.0023239314174504193,
+        "min": 0.9862194843895766,
+        "max": 0.9975240413028802,
+        "worst_frame": 14
+      },
+      "psnr_rgb": {
+        "mean": 44.7879005089594,
+        "std": 1.8879868024519741,
+        "min": 37.36699719841442,
+        "max": 47.049211267502436,
+        "worst_frame": 14
+      },
+      "mean_abs": {
+        "mean": 0.8549082093508082,
+        "std": 0.1802127641888798,
+        "min": 0.6523521592881945,
+        "max": 1.646670193142361,
+        "worst_frame": 58
+      },
+      "max_abs": {
+        "mean": 50.721311475409834,
+        "std": 24.362784806461146,
+        "min": 21.0,
+        "max": 136.0,
+        "worst_frame": 14
+      }
+    },
+    "quality_report": "quality_default.json / quality_default.csv",
+    "samples": "samples_default/",
+    "output_sha256": "f5536c244c4f96fd34480c46c4087b5b263165f6a6ebb74a7d448d534729fca7"
+  },
+  "optional_out_staging_path": {
+    "flag": "--out-staging (or VK_OUT_STAGING=1)",
+    "log": "logs/optional_out_staging.log",
+    "run": {
+      "vk_init_s": 0.16,
+      "load_weights_s": 3.76,
+      "model_loop_s": 6.614,
+      "dit_s": 5.66,
+      "dec_s": 0.954,
+      "frames": 61,
+      "fps": 9.22,
+      "steps": [
+        {
+          "step": 0,
+          "frames": 6,
+          "dit_s": 2.121,
+          "dec_s": 0.348,
+          "total_s": 2.469
+        },
+        {
+          "step": 1,
+          "frames": 2,
+          "dit_s": 0.699,
+          "dec_s": 0.121,
+          "total_s": 0.82
+        },
+        {
+          "step": 2,
+          "frames": 2,
+          "dit_s": 0.707,
+          "dec_s": 0.121,
+          "total_s": 0.828
+        },
+        {
+          "step": 3,
+          "frames": 2,
+          "dit_s": 0.706,
+          "dec_s": 0.121,
+          "total_s": 0.827
+        },
+        {
+          "step": 4,
+          "frames": 2,
+          "dit_s": 0.705,
+          "dec_s": 0.121,
+          "total_s": 0.826
+        },
+        {
+          "step": 5,
+          "frames": 2,
+          "dit_s": 0.723,
+          "dec_s": 0.121,
+          "total_s": 0.844
+        }
+      ],
+      "budgets": {
+        "after-vk-init": {
+          "heap0_size": 8271167488,
+          "heap0_budget": 7403888128,
+          "heap0_usage": 21655552,
+          "heap0_free_budget": 7382232576
+        },
+        "after-load-weights": {
+          "heap0_size": 8271167488,
+          "heap0_budget": 7403888128,
+          "heap0_usage": 1514041344,
+          "heap0_free_budget": 5889846784
+        },
+        "after-persistent-alloc": {
+          "heap0_size": 8271167488,
+          "heap0_budget": 7403888128,
+          "heap0_usage": 3278282752,
+          "heap0_free_budget": 4125605376
+        },
+        "after-pinned": {
+          "heap0_size": 8271167488,
+          "heap0_budget": 7403888128,
+          "heap0_usage": 3100286976,
+          "heap0_free_budget": 4303601152
+        },
+        "end": {
+          "heap0_size": 8271167488,
+          "heap0_budget": 7403888128,
+          "heap0_usage": 3100286976,
+          "heap0_free_budget": 4303601152
+        }
+      },
+      "arena_high_water": 496717824,
+      "arena_size": 500170752,
+      "arena_pct": 99.3,
+      "decoder_workspace_peak": 117964800
+    },
+    "output_sha256_remote": "f5536c244c4f96fd34480c46c4087b5b263165f6a6ebb74a7d448d534729fca7",
+    "note": "same bytes as direct path; host-visible output alloc 224,870,400 -> 14,745,600 B (heap1) + 224.9 MB CPU vector; adds ~0.038 s decoder wall (0.954 vs 0.916 median); heap0 unchanged."
+  },
+  "decoder_gpu_profile_final": {
+    "command": "set VK_GPU_PROFILE=1 && recavsr_vulkan.exe --out-frames out_fin_prof.bin",
+    "log": "logs/final_default_gpuprof.log",
+    "note": "Vulkan timestamp deltas per dispatch (TOP_OF_PIPE to BOTTOM_OF_PIPE)",
+    "total_sum_s": 6.473,
+    "span_s": 7.022,
+    "dispatches": 9167,
+    "decoder_labels": {
+      "flash_attn_t4": {
+        "calls": 224,
+        "wall_s": 0.455
+      },
+      "dequant_i8_bf16_total_incl_DiT": {
+        "calls": 2732,
+        "wall_s": 0.237,
+        "decoder_estimate_s": 0.005
+      },
+      "gemm_epi_total": {
+        "calls": 688,
+        "wall_s": 0.188,
+        "items": {
+          "4800x2048x512": 0.058,
+          "4800x512x2048": 0.047,
+          "4800x512x512": 0.015,
+          "19200x2048x512": 0.034,
+          "19200x512x2048": 0.024,
+          "19200x512x512": 0.009,
+          "4800x512x48": 0.001
+        }
+      },
+      "gemm_plain_decoder_total": {
+        "wall_s": 0.133,
+        "items": {
+          "4800x2048x512 (gate+temporal)": {
+            "calls": 208,
+            "wall_s": 0.049
+          },
+          "19200x2048x512 ref_calls": {
+            "calls": 48,
+            "wall_s": 0.038
+          },
+          "4800x768x512 (fused qkv)": {
+            "calls": 192,
+            "wall_s": 0.018
+          },
+          "19200x768x2048 (spatial2)": {
+            "calls": 16,
+            "wall_s": 0.017
+          },
+          "19200x768x512 (fused qkv refine)": {
+            "calls": 32,
+            "wall_s": 0.009
+          },
+          "19200x48x768 lr_stem": 0.001,
+          "19200x512x48 lr_late": 0.001
+        }
+      },
+      "other": {
+        "flash_pixel_shuffle_u8": {
+          "calls": 16,
+          "wall_s": 0.021
+        },
+        "flash_pack_lr": {
+          "calls": 16,
+          "wall_s": 0.019
+        },
+        "flash_rope_kv_vis_t4": {
+          "calls": 224,
+          "wall_s": 0.015
+        },
+        "rmsnorm_fp32w": {
+          "calls": 448,
+          "wall_s": 0.01
+        },
+        "flash_rope_q_qkv_t4": {
+          "calls": 224,
+          "wall_s": 0.009
+        },
+        "flash_kv_norm_qkv": {
+          "calls": 224,
+          "wall_s": 0.006
+        },
+        "bf16_add_decoder_share": {
+          "calls": 19,
+          "wall_s_est": 0.003
+        },
+        "flash_temporal_perm": {
+          "calls": 16,
+          "wall_s": 0.001
+        },
+        "flash_group_early": {
+          "calls": 16,
+          "wall_s": 0.0005
+        },
+        "flash_latent_norm": {
+          "calls": 16,
+          "wall_s": 0.0003
+        }
+      }
+    },
+    "decoder_gpu_sum_estimate_s": 0.865,
+    "decoder_wall_median_s": 0.916,
+    "decoder_wall_breakdown_estimate": {
+      "gpu_compute_s": 0.865,
+      "cpu_output_copy_s": 0.0,
+      "cpu_recording_submit_gaps_s": 0.051
+    }
+  },
+  "decoder_memory_breakdown": {
+    "note": "heap0 device-local persistent/streamed items; driver rounding ~53 MB total",
+    "before_weights_bytes": {
+      "flashdecoder_group_bf16": 114502656,
+      "lq_proj_bf16_padded": 598081536,
+      "dit_block0_int8": 168847360,
+      "condition_embedder": 177795072,
+      "misc": 21652480,
+      "deq_scratch": 88080384,
+      "stream_buffers_2x": 337694720
+    },
+    "after_weights_bytes": {
+      "flashdecoder_group_quantized": 59160576,
+      "savings": 55342080
+    },
+    "persistent_state_bytes_unchanged": {
+      "kv_cache": 973209600,
+      "cross_kv": 188743680,
+      "lq_hist": 39321600,
+      "flash_prev_kv": 49152000,
+      "flash_new_kv": 19660800,
+      "mod_table_normout": 2224128,
+      "recycle_buf": 921600,
+      "arena": 500170752,
+      "out_frames_host_direct_host_heap1": 224870400,
+      "out_stage_optional_host_heap1": 14745600
+    },
+    "decoder_workspace_peak_bytes": 117964800,
+    "decoder_workspace_note": "decoder-only arena live peak 117,964,800 B (~112.5 MiB) vs shared arena 477 MiB (DiT high_water 496,717,824 B / 99.3%); arena cannot be lowered without DiT changes",
+    "output_buffer_heap_finding": "make_buffer host-visible picks memory type 3/7 (HOST_VISIBLE|HOST_COHERENT|HOST_CACHED) in heap1 (system RAM, heapFlags=0), NOT heap0 device-local. Direct 61-frame out_frames_host is the default fast path (no copy); --out-staging replaces it with a 14.75 MB 4-frame staging buffer + 224.9 MB CPU vector at the same byte output but +~0.038 s decoder wall; heap0 usage is identical in both modes."
+  },
+  "alternate_selective_quantization": {
+    "weights_file": "weights_fdec_sel.bin",
+    "weights_bytes": 68283392,
+    "manifest_file": "weights_q8d_sel_manifest.txt",
+    "selection": "quantize decoder linear weights with numel >= 1,000,000 (FFN gate/up/down + temporal/spatial0/spatial2)",
+    "runs_s": [
+      {
+        "model_loop": 6.564,
+        "dit": 5.618,
+        "dec": 0.946
+      },
+      {
+        "model_loop": 6.568,
+        "dit": 5.62,
+        "dec": 0.948
+      }
+    ],
+    "note": "measured with the staging-output build; direct output would reduce dec by ~0.038 s similarly",
+    "heap0_end_bytes": 3109462016,
+    "output_sha256": "c72816d42db794aa5fc3620bba353e5f4f34ef8851e4dcecd5957cad5630a509",
+    "quality": {
+      "psnr_y_mean": 45.29654970074606,
+      "psnr_y_std": 1.9550921708745137,
+      "psnr_y_min": 37.69970688612004,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.9965265842859578,
+      "ssim_y_min": 0.9864179499245365,
+      "psnr_rgb_mean": 44.900705077585066,
+      "mean_abs_mean": 0.8425559655695014,
+      "max_abs_max": 111.0
+    }
+  },
+  "fallbacks": {
+    "old_q8_manifest_bf16_decoder": {
+      "command": "recavsr_vulkan.exe --manifest-file weights_q8_manifest.txt --out-frames out_fb_q8.bin",
+      "log": "logs/fallback_q8old_decoder_bf16.log",
+      "model_loop_s": 6.587,
+      "dit_s": 5.632,
+      "dec_s": 0.954,
+      "note": "measured with the earlier staging-output build",
+      "heap0_end_bytes": 3155599360,
+      "output_sha256": "7385af6b8c6e4a46c1e28a11e4f45fbcbbde1719f59ee3f32ba34ba40b0520a0"
+    },
+    "old_full_bf16_weights": {
+      "command": "recavsr_vulkan.exe --weights-file weights.bin --manifest-file weights_manifest.txt --cache-blocks 11 --out-frames out_fb_bf16.bin",
+      "log": "logs/fallback_bf16_weights.log",
+      "load_weights_s": 7.43,
+      "model_loop_s": 6.755,
+      "dit_s": 5.802,
+      "dec_s": 0.953,
+      "heap0_end_bytes": 7364059136,
+      "output_sha256": "91ee151b5660e5768ed73e785feb6430c02d0221bf1b55b405d95b8ad0f45f40"
+    }
+  },
+  "failed_attempts": [
+    {
+      "attempt": "flash_attn lazy-max (margin 32) + precomputed vis bitmask",
+      "result": "decoder slowed to ~1.09-1.11 s (body 0.138-0.139 s/step vs 0.125 baseline); math verified equivalent",
+      "kept": false
+    },
+    {
+      "attempt": "flash_attn workgroup head-remap (4 query heads share KV head per WG)",
+      "result": "decoder 1.144 s (body 0.146 s/step); bit-identical output d252fc1a...",
+      "kept": false
+    },
+    {
+      "attempt": "flash_attn per-component sequential softmax (lower live registers)",
+      "result": "decoder 1.454 s (body 0.156 s/step); serialized shuffle/exp2 dependency chains",
+      "kept": false
+    },
+    {
+      "attempt": "flash_attn shared-memory KV tile sharing across 4 query heads",
+      "result": "decoder 1.310 s (body 0.167 s/step); workgroup barrier + shared staging overhead outweighs 4x global load reduction",
+      "kept": false
+    },
+    {
+      "attempt": "flash_attn 32-query paired rows (2 adjacent y rows share K/V loads)",
+      "result": "body 0.126 s/step (~baseline); shared K/V load savings offset by doubled register pressure/softmax work",
+      "kept": false
+    },
+    {
+      "attempt": "flash_attn 4x4 spatial tiling initial (plane outer, t4)",
+      "result": "decoder 0.973 s (body 0.123 s/step); correct (PSNR 45.43) but vis recomputed per plane; improved by t4c plane-inner",
+      "kept": false
+    },
+    {
+      "attempt": "t4b reduced-register softmax + relative loop bounds",
+      "result": "0.978 s (body 0.124 s/step), neutral",
+      "kept": false
+    },
+    {
+      "attempt": "decoder all-linear quantized WITHOUT fused QKV",
+      "result": "dec 0.968-0.971 s (body 0.123 s/step, staging build); dequant adds 1680 CPU dispatches (~0.020 s); quality 45.1903/0.996399",
+      "kept": false
+    },
+    {
+      "attempt": "4-frame output staging + CPU copy as default",
+      "result": "heap0 unchanged (out_frames_host is heap1 system RAM); added ~0.039 s decoder wall (0.952 vs 0.916 direct); kept behind --out-staging flag only",
+      "kept": false
+    },
+    {
+      "attempt": "decoder selective quantization (min 1M elems) with fused QKV",
+      "result": "dec 0.946-0.948 s (staging build), quality 45.2965/0.996527, heap0 +9.18 MB vs all-quantized; kept as quality-leaning alternate",
+      "kept": false
+    }
+  ],
+  "hashes": {
+    "local_remote_match": {
+      "exe": "ea5d7db582417338ffd9b76186ce93344b4a16f6418fcb3c5149b9514d17c50a",
+      "spirv_all_52_match": true,
+      "weights_fdec.bin": "72f5e8aa4243f014dad262aa5a793bb7ecc4853a58c532a504d1a60a335556f4",
+      "weights_q8d_manifest.txt": "4d067d353f88b1eb3bf8c51657545c8d61fc6a2b06c999fa238493c93ec5e3cb",
+      "weights_fdec_sel.bin": "0b0303b97e04239e3e8810e479965c74a0c956fb74fa3103ab298d1088329d",
+      "weights_q8d_sel_manifest.txt": "2631cd6a54dae2a33f240028c5c121db6d588efabcf3d30bff938555035ca61c"
+    },
+    "changed_shaders": {
+      "flash_attn_t4.spv": {
+        "sha256": "ab44f596bcc79edd7e2f727a8adf3c0a5c25fa955d830972516e11ba3fa61a08",
+        "size": 28356
+      },
+      "flash_rope_q_t4.spv": {
+        "sha256": "7b82124db149a16ebae4fa8b5245ac52aa191ced35158554dbb3cac74c356f37",
+        "size": 5484
+      },
+      "flash_rope_kv_vis_t4.spv": {
+        "sha256": "5e7e29335bc7e3aa7531ff7719ed0503c4a14f55f32667746923bcb5b6bfaa3d",
+        "size": 7456
+      },
+      "flash_rope_q_qkv_t4.spv": {
+        "sha256": "44b9b7fc9e5e54dcd4ebe18b8ef80c02fe855a312f7ad86a1dd164e9a69bb4b4",
+        "size": 5500
+      },
+      "flash_kv_norm_qkv.spv": {
+        "sha256": "7599bed628d2f86c701c58be8e2fbdacfd3858de54b3dc81a9456983d05ac2c9",
+        "size": 6716
+      },
+      "rmsnorm_fp32w.spv": {
+        "sha256": "74c299b9d792890bb61937399b2c5ce1e9e4dfee593aaf3010823573f827e0b8",
+        "size": 5956
+      },
+      "gemm_bf16_192x128_epi.spv": {
+        "sha256": "f22ed771cff0350480462d06247f013ade117421c9ce32c4077acbb2e474a487",
+        "size": 30376
+      },
+      "flash_attn.spv": {
+        "sha256": "41a76e16ff2631e83e3944caa2f316b5b2e46bd17a960f584fd7bb162b947b83",
+        "size": 30364
+      }
+    }
+  },
+  "commands": {
+    "build_shaders": "glslang.exe --target-env vulkan1.3 -V <shader>.comp -o <shader>.spv",
+    "build_exe": "benchmarks\\vulkan_executor\\scripts\\build_executor.cmd",
+    "pack_decoder": ".venv\\Scripts\\python.exe benchmarks/vulkan_executor/scripts/pack_decoder_only.py --base-manifest benchmarks/vulkan_executor/_work/pack_q8/weights_q8_manifest.txt --out benchmarks/vulkan_executor/_work/pack_dec_qkv --weights-name weights_fdec.bin --manifest-name weights_q8d_manifest.txt",
+    "deploy": "scp recavsr_vulkan.exe win-6800xt:C:/recavsr_vk_exec/ ; scp shaders/*.spv win-6800xt:C:/recavsr_vk_exec/spv/ ; scp weights_fdec.bin weights_q8d_manifest.txt win-6800xt:C:/recavsr_vk_exec/data/",
+    "benchmark": "ssh win-6800xt \"cd /d C:\\recavsr_vk_exec && recavsr_vulkan.exe --out-frames out_fin_N.bin\"",
+    "gpu_profile": "ssh win-6800xt \"cd /d C:\\recavsr_vk_exec && set VK_GPU_PROFILE=1&& recavsr_vulkan.exe --out-frames out_fin_prof.bin\"",
+    "optional_staging": "ssh win-6800xt \"cd /d C:\\recavsr_vk_exec && recavsr_vulkan.exe --out-staging --out-frames out_fin_stg.bin\"",
+    "validate": ".venv\\Scripts\\python.exe benchmarks/vulkan_executor/scripts/validate_output.py --candidate benchmarks/vulkan_executor/_work/out/out_final_flashdec_5.bin --reference benchmarks/reference/B1/frames.npy --report benchmarks/evidence/20261218_vulkan_flashdecoder/quality_default.json --samples-dir benchmarks/evidence/20261218_vulkan_flashdecoder/samples_default"
+  },
+  "limitations": [
+    "Fixed B1 geometry/input only (320x240->1280x960, 61 frames, scale 4, seed 42, FlashDecoder, color-fix none).",
+    "out_frames_host lives in Vulkan host-visible system heap (heap1), not heap0; direct 61-frame path is default for speed; --out-staging saves 210 MiB host-visible alloc but adds ~0.038 s and does not change heap0.",
+    "Decoder KV state (~59 MB BF16 prev/new K/V) was not converted to INT8; left as remaining memory lever (~28 MB).",
+    "Arena remains 477 MiB because DiT high-water is 496.7 MB (99.3%); decoder-only workspace peak is 112.5 MiB.",
+    "No local CUDA/PyTorch GPU used; all timings/quality on remote Vulkan + local CPU validation.",
+    "No git commit/push performed."
+  ]
+}

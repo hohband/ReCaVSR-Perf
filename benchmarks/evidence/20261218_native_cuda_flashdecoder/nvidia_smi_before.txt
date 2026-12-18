@@ -1,0 +1,6 @@
+name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+NVIDIA GeForce RTX 5060 Ti, 16311 MiB, 51 MiB, 16000 MiB, 0 %
+pid, process_name, used_gpu_memory [MiB]
+19352, E:\AVCLabsAI\avc-ai-blur\avc_mosaic_video.exe, [N/A]
+52588, E:\AVCLabsAI\avc-ai-blur\avc_objseg_server.exe, [N/A]
+23612, C:\Program Files\Tencent\QQNT\QQ.exe, [N/A]

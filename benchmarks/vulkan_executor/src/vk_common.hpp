@@ -32,6 +32,7 @@ struct HostTensorInfo {
 struct GroupInfo {
   int id;
   std::string name;
+  std::string file;  // optional override weights file (manifest "F <id> <file>")
   uint64_t file_offset = 0;
   uint64_t size = 0;
   VkBuffer host_buf = VK_NULL_HANDLE;
@@ -144,6 +145,9 @@ struct VkRuntime {
   bool fence_busy[2]{false, false};
   int cur_slot = 0;
   VkQueryPool qpool = VK_NULL_HANDLE;
+  VkQueryPool gpu_qpool = VK_NULL_HANDLE;   // VK_GPU_PROFILE per-dispatch timestamps
+  uint32_t gpu_qcount = 0;
+  static constexpr uint32_t GPU_QMAX = 65536;
   VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
   VkPipelineLayout pl = VK_NULL_HANDLE;
   VkDescriptorPool dpool = VK_NULL_HANDLE;
@@ -389,6 +393,10 @@ void VkRuntime::create_cmd_and_desc() {
   VkQueryPoolCreateInfo qpci{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
   qpci.queryType = VK_QUERY_TYPE_TIMESTAMP; qpci.queryCount = 64;
   VK_CHECK(vkCreateQueryPool(dev, &qpci, nullptr, &qpool));
+  if (getenv("VK_GPU_PROFILE")) {
+    qpci.queryCount = GPU_QMAX;
+    VK_CHECK(vkCreateQueryPool(dev, &qpci, nullptr, &gpu_qpool));
+  }
 
   VkDescriptorSetLayoutBinding bnd[NUM_BINDINGS]{};
   for (uint32_t i = 0; i < NUM_BINDINGS; ++i) {
@@ -643,10 +651,11 @@ void VkRuntime::dispatch(const char* pipe_name, uint32_t gx, uint32_t gy, uint32
   VkDescriptorSet dset = VK_NULL_HANDLE;
   VK_CHECK(vkAllocateDescriptorSets(dev, &dsai, &dset));
   sets_used++;
+  uint32_t nb = (uint32_t)std::min<size_t>(descs.size(), NUM_BINDINGS);
   VkDescriptorBufferInfo dbi[NUM_BINDINGS]{};
   VkWriteDescriptorSet writes[NUM_BINDINGS]{};
-  for (uint32_t i = 0; i < NUM_BINDINGS; ++i) {
-    if (i < descs.size() && descs[i].buf) {
+  for (uint32_t i = 0; i < nb; ++i) {
+    if (descs[i].buf) {
       dbi[i].buffer = descs[i].buf; dbi[i].offset = descs[i].offset; dbi[i].range = descs[i].range ? descs[i].range : VK_WHOLE_SIZE;
     } else {
       dbi[i].buffer = dummy_buf; dbi[i].offset = 0; dbi[i].range = VK_WHOLE_SIZE;
@@ -655,11 +664,21 @@ void VkRuntime::dispatch(const char* pipe_name, uint32_t gx, uint32_t gy, uint32
     writes[i].dstSet = dset; writes[i].dstBinding = i; writes[i].descriptorCount = 1;
     writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[i].pBufferInfo = &dbi[i];
   }
-  vkUpdateDescriptorSets(dev, NUM_BINDINGS, writes, 0, nullptr);
+  vkUpdateDescriptorSets(dev, nb, writes, 0, nullptr);
   if (add_barrier) barrier_compute();
   VkPipeline pipe = get_pipeline(pipe_name);
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &dset, 0, nullptr);
   if (pc_size) vkCmdPushConstants(cmd, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, pc_size, pc);
+  if (gpu_qpool) {
+    if (gpu_qcount + 2u <= GPU_QMAX) {
+      vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, gpu_qpool, gpu_qcount++);
+    } else {
+      gpu_qcount = GPU_QMAX + 1u;
+    }
+  }
   vkCmdDispatch(cmd, gx, gy, gz);
+  if (gpu_qpool && gpu_qcount <= GPU_QMAX) {
+    vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gpu_qpool, gpu_qcount++);
+  }
 }

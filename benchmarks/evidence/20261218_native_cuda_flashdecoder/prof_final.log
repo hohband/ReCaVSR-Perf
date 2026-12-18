@@ -1,0 +1,61 @@
+[native] GPU NVIDIA GeForce RTX 5060 Ti sm_120 mem 15.93 GiB
+[native] memory: free_before_dummy=15172.0 MiB dummy_reserved=0.0 MiB free_before_load=15172.0 MiB mode=low_memory_streaming budget=4096.0 MiB
+[native] layer weights: 7 resident GPU, 23 streamed via host pinned (160.99 MiB/layer, 3.62 GiB host pinned, layout=int8_g128)
+[native] g_gpu_peak breakdown by category (at peak) (total 3.88 GiB / 3968.4 MiB):
+[native]   dit_layer_weights_resident     1126.9 MiB (1.101 GiB)
+[native]   dit_stream_slots                322.0 MiB (0.314 GiB)
+[native]   dit_other_weights               316.7 MiB (0.309 GiB)
+[native]   dit_conditioning_kv_mod_rope    182.7 MiB (0.178 GiB)
+[native]   dit_kv_caches                   928.1 MiB (0.906 GiB)
+[native]   dit_workspace                   287.3 MiB (0.281 GiB)
+[native]   lq_workspace                    530.3 MiB (0.518 GiB)
+[native]   flash_weights                    68.4 MiB (0.067 GiB)
+[native]   flash_kv_caches                  93.8 MiB (0.092 GiB)
+[native]   flash_workspace                  84.7 MiB (0.083 GiB)
+[native]   inputs                           27.5 MiB (0.027 GiB)
+[native] loaded weights/workspaces in 22.86 s, gpu allocated 3.88 GiB (live 3.88 GiB), free 10.74 GiB
+[native] warmup 1: wall=5.432s gpu=5.420s dit=4.768s dec=0.652s frames=61
+[native] run 1: wall=5.324s gpu=5.324s dit=4.666s dec=0.658s frames=61 hash=34e001b8ad87d8c0
+[native] steady median wall=5.324s (11.457 fps) peak external used=5314.6 MiB min_free=10996.0 MiB gpu_peak_alloc=3.88 GiB
+[native] profile buckets:
+[native]   dit_self_attn                      calls=  180 total= 1460.61 ms avg=  8.114 ms
+[native]   i8gemm_M2400_N3072_K14336_res      calls=  240 total=  714.87 ms avg=  2.979 ms
+[native]   i8gemm_M2400_N14336_K3072          calls=  240 total=  675.57 ms avg=  2.815 ms
+[native]   i8gemm_M2400_N3072_K3072           calls=  600 total=  334.31 ms avg=  0.557 ms
+[native]   i8conv_s1_O2048                    calls=   31 total=  287.94 ms avg=  9.288 ms
+[native]   i8gemm_M7200_N3072_K3072           calls=  120 total=  261.32 ms avg=  2.178 ms
+[native]   i8gemm_M2400_N3072_K3072_res       calls=  300 total=  205.25 ms avg=  0.684 ms
+[native]   flash_attn_rf                      calls=   32 total=  204.15 ms avg=  6.380 ms
+[native]   i8conv_s2_O3072                    calls=   16 total=  171.81 ms avg= 10.738 ms
+[native]   i8gemm_M7200_N3072_K3072_res       calls=   60 total=  151.20 ms avg=  2.520 ms
+[native]   dit_cross_attn                     calls=  180 total=  110.92 ms avg=  0.616 ms
+[native]   flash_attn_bb                      calls=  192 total=   82.91 ms avg=  0.432 ms
+[native]   i8gemm_M4800_N2048_K512_swiglu     calls=  320 total=   79.77 ms avg=  0.249 ms
+[native]   i8gemm_M4800_N512_K2048_res        calls=  320 total=   61.99 ms avg=  0.194 ms
+[native]   i8gelu_M2400_K14336                calls=  240 total=   58.85 ms avg=  0.245 ms
+[native]   i8gemm_M4800_N2048_K512            calls=  320 total=   49.62 ms avg=  0.155 ms
+[native]   i8quant_M2400_K3072                calls=  840 total=   33.67 ms avg=  0.040 ms
+[native]   gemm_M4800_N768_K2048              calls=   61 total=   20.29 ms avg=  0.333 ms
+[native]   i8quant_M7200_K3072                calls=  120 total=   19.45 ms avg=  0.162 ms
+[native]   gemm_M4800_N2048_K512              calls=   77 total=   17.60 ms avg=  0.229 ms
+[native]   gemm_M4800_N768_K512               calls=  192 total=   17.13 ms avg=  0.089 ms
+[native]   gemm_M4800_N512_K512               calls=  192 total=   12.44 ms avg=  0.065 ms
+[native]   gemm_M19200_N768_K512              calls=   32 total=    9.76 ms avg=  0.305 ms
+[native]   gemm_M7200_N3072_K3072             calls=    2 total=    9.54 ms avg=  4.772 ms
+[native]   gemm_M2400_N3072_K3072             calls=   10 total=    9.12 ms avg=  0.912 ms
+[native]   i8quant_M4800_K2048                calls=  320 total=    8.51 ms avg=  0.027 ms
+[native]   gemm_M19200_N512_K512              calls=   32 total=    6.72 ms avg=  0.210 ms
+[native]   flash_normq_M4800                  calls=  320 total=    4.77 ms avg=  0.015 ms
+[native]   i8gather_C2048                     calls=   16 total=    4.53 ms avg=  0.283 ms
+[native]   i8gather_C768                      calls=   31 total=    3.46 ms avg=  0.112 ms
+[native]   flash_rope_bb                      calls=  192 total=    2.34 ms avg=  0.012 ms
+[native]   gemm_M19200_N48_K768               calls=   15 total=    1.46 ms avg=  0.097 ms
+[native]   flash_rope_rf                      calls=   32 total=    1.34 ms avg=  0.042 ms
+[native]   gemm_M2400_N192_K3072              calls=    5 total=    0.72 ms avg=  0.143 ms
+[native]   gemm_M2400_N3072_K192              calls=   10 total=    0.64 ms avg=  0.064 ms
+[native]   gemm_M7200_N3072_K192              calls=    2 total=    0.63 ms avg=  0.317 ms
+[native]   gemm_M19200_N512_K48               calls=   15 total=    0.53 ms avg=  0.035 ms
+[native]   gemm_M4800_N512_K192               calls=   16 total=    0.45 ms avg=  0.028 ms
+[native]   gemm_M7200_N192_K3072              calls=    1 total=    0.31 ms avg=  0.308 ms
+[native]   gemm_M4800_N512_K48                calls=   17 total=    0.27 ms avg=  0.016 ms
+[native]   gemm_M4800_N48_K768                calls=    1 total=    0.05 ms avg=  0.045 ms

@@ -18,22 +18,25 @@ static void decode_one_frame(Executor& ex, VkBuffer latentBuf, uint64_t latentOf
   const uint64_t stdOff = ex.aref.at("vae_std_bf16").offset;
 
   auto arenaCp = ex.arena.blocks;
+  const uint64_t wsBase = ex.arena.live;
+  ex.arena.peak = wsBase;
   ex.vk.record_begin();
 
   auto aalloc = [&](uint64_t bytes, const char* n) { return ex.aalloc(bytes, n); };
 
   auto gemmW = [&](uint64_t aOff, uint32_t lda, const std::string& wn, const std::string* bn,
-                   uint64_t cOff, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K) {
+                   uint64_t cOff, uint32_t ldc, uint32_t M, uint32_t N, uint32_t K,
+                   uint32_t epiMode = 0, uint64_t extraOff = 0) {
     TLoc B = ex.getT(wn);
     TLoc bias;
     const TLoc* bp = nullptr;
     if (bn) { bias = ex.getT(*bn); bp = &bias; }
-    ex.gemm(ex.arena.buf, aOff, lda, B, bp, ex.arena.buf, cOff, ldc, M, N, K);
+    ex.gemm(ex.arena.buf, aOff, lda, B, bp, ex.arena.buf, cOff, ldc, M, N, K, true, false, epiMode, ex.arena.buf, extraOff);
   };
   auto rmsF = [&](uint64_t inOff, const std::string& wn, uint64_t outOff, uint32_t nVec) {
     struct PC { uint32_t nVec, dim; float eps; } pc{nVec, 512u, 1e-5f};
     std::vector<VkRuntime::Desc> ds = {ex.descA(inOff), ex.desc(ex.getT(wn)), ex.descA(outOff)};
-    ex.dispatch("rmsnorm_fp32w", nVec, 1, 1, &pc, sizeof(pc), ds);
+    ex.dispatch("rmsnorm_fp32w", (nVec + 3u) / 4u, 1, 1, &pc, sizeof(pc), ds);
   };
   auto bfaddA = [&](uint64_t aOff, uint64_t bOff, uint64_t oOff, uint32_t numel) {
     uint32_t nw = numel / 2u;
@@ -52,41 +55,69 @@ static void decode_one_frame(Executor& ex, VkBuffer latentBuf, uint64_t latentOf
     Executor::Alloc norm = aalloc(hiddenBytes, "t_norm");
     rmsF(hidden.off, pfx + "attention_norm.weight", norm.off, curTokens);
 
-    Executor::Alloc q = aalloc(hiddenBytes, "t_q");
-    {
-      std::string w = pfx + "attention.query.weight", b = pfx + "attention.query.bias";
-      gemmW(norm.off, 512, w, &b, q.off, 512, curTokens, 512, 512);
+    static int t4 = -1;
+    if (t4 < 0) { const char* e = getenv("VK_FLASH_T4"); t4 = e ? atoi(e) : 1; }
+    static int qkvFused = -1;
+    if (qkvFused < 0) qkvFused = ex.tref.count("backbone.blocks.0.attention.qkv.weight") ? 1 : 0;
+    Executor::Alloc qrot;
+    if (qkvFused && t4) {
+      Executor::Alloc qkv = aalloc((uint64_t)curTokens * 768ull * 2ull, "t_qkv");
+      {
+        std::string w = pfx + "attention.qkv.weight", b = pfx + "attention.qkv.bias";
+        gemmW(norm.off, 512, w, &b, qkv.off, 768, curTokens, 768, 512);
+      }
+      ex.afree(norm);
+      qrot = aalloc(hiddenBytes, "t_qrot");
+      {
+        struct PC { uint32_t totalWords, curTokens, qFrameBase; } pc{curTokens * 256u, curTokens, prevFrames};
+        std::vector<VkRuntime::Desc> ds = {ex.descA(qkv.off), ex.descA(qrot.off),
+                                           ex.desc(ex.const_dev, fcosOff), ex.desc(ex.const_dev, fsinOff)};
+        ex.dispatch("flash_rope_q_qkv_t4", (pc.totalWords + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
+      }
+      {
+        struct PC { uint32_t totalVecs, curTokens; float eps; } pc{4u * curTokens, curTokens, 1e-5f};
+        std::vector<VkRuntime::Desc> ds = {ex.descA(qkv.off),
+                                           ex.desc(ex.getT(pfx + "attention.key_norm.weight")),
+                                           ex.desc(ex.getT(pfx + "attention.value_norm.weight")),
+                                           ex.desc(ex.flash_new_k), ex.desc(ex.flash_new_v)};
+        ex.dispatch("flash_kv_norm_qkv", (pc.totalVecs + 3u) / 4u, 1, 1, &pc, sizeof(pc), ds);
+      }
+      ex.afree(qkv);
+    } else {
+      Executor::Alloc q = aalloc(hiddenBytes, "t_q");
+      {
+        std::string w = pfx + "attention.query.weight", b = pfx + "attention.query.bias";
+        gemmW(norm.off, 512, w, &b, q.off, 512, curTokens, 512, 512);
+      }
+      Executor::Alloc k = aalloc((uint64_t)curTokens * 128ull * 2ull, "t_k");
+      {
+        std::string w = pfx + "attention.key.weight", b = pfx + "attention.key.bias";
+        gemmW(norm.off, 512, w, &b, k.off, 128, curTokens, 128, 512);
+      }
+      Executor::Alloc v = aalloc((uint64_t)curTokens * 128ull * 2ull, "t_v");
+      {
+        std::string w = pfx + "attention.value.weight", b = pfx + "attention.value.bias";
+        gemmW(norm.off, 512, w, &b, v.off, 128, curTokens, 128, 512);
+      }
+      ex.afree(norm);
+      qrot = aalloc(hiddenBytes, "t_qrot");
+      {
+        struct PC { uint32_t totalWords, curTokens, qFrameBase; } pc{curTokens * 256u, curTokens, prevFrames};
+        std::vector<VkRuntime::Desc> ds = {ex.descA(q.off), ex.descA(qrot.off),
+                                           ex.desc(ex.const_dev, fcosOff), ex.desc(ex.const_dev, fsinOff)};
+        ex.dispatch(t4 ? "flash_rope_q_t4" : "flash_rope_q", (pc.totalWords + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
+      }
+      ex.afree(q);
+      {
+        struct PC { uint32_t totalVecs, curTokens; float eps; } pc{4u * curTokens, curTokens, 1e-5f};
+        std::vector<VkRuntime::Desc> ds = {ex.descA(k.off), ex.descA(v.off),
+                                           ex.desc(ex.getT(pfx + "attention.key_norm.weight")),
+                                           ex.desc(ex.getT(pfx + "attention.value_norm.weight")),
+                                           ex.desc(ex.flash_new_k), ex.desc(ex.flash_new_v)};
+        ex.dispatch("flash_kv_norm", (pc.totalVecs + 3u) / 4u, 1, 1, &pc, sizeof(pc), ds);
+      }
+      ex.afree(k); ex.afree(v);
     }
-    Executor::Alloc k = aalloc((uint64_t)curTokens * 128ull * 2ull, "t_k");
-    {
-      std::string w = pfx + "attention.key.weight", b = pfx + "attention.key.bias";
-      gemmW(norm.off, 512, w, &b, k.off, 128, curTokens, 128, 512);
-    }
-    Executor::Alloc v = aalloc((uint64_t)curTokens * 128ull * 2ull, "t_v");
-    {
-      std::string w = pfx + "attention.value.weight", b = pfx + "attention.value.bias";
-      gemmW(norm.off, 512, w, &b, v.off, 128, curTokens, 128, 512);
-    }
-    ex.afree(norm);
-
-    Executor::Alloc qrot = aalloc(hiddenBytes, "t_qrot");
-    {
-      struct PC { uint32_t totalWords, curTokens, qFrameBase; } pc{curTokens * 256u, curTokens, prevFrames};
-      std::vector<VkRuntime::Desc> ds = {ex.descA(q.off), ex.descA(qrot.off),
-                                         ex.desc(ex.const_dev, fcosOff), ex.desc(ex.const_dev, fsinOff)};
-      ex.dispatch("flash_rope_q", (pc.totalWords + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
-    }
-    ex.afree(q);
-
-    {
-      struct PC { uint32_t totalVecs, curTokens; float eps; } pc{4u * curTokens, curTokens, 1e-5f};
-      std::vector<VkRuntime::Desc> ds = {ex.descA(k.off), ex.descA(v.off),
-                                         ex.desc(ex.getT(pfx + "attention.key_norm.weight")),
-                                         ex.desc(ex.getT(pfx + "attention.value_norm.weight")),
-                                         ex.desc(ex.flash_new_k), ex.desc(ex.flash_new_v)};
-      ex.dispatch("flash_kv_norm", (pc.totalVecs + 3u) / 4u, 1, 1, &pc, sizeof(pc), ds);
-    }
-    ex.afree(k); ex.afree(v);
 
     uint32_t nPlanes = prevFrames + curFrames;
     uint64_t visBytes = (uint64_t)nPlanes * perFrameKV;
@@ -101,7 +132,7 @@ static void decode_one_frame(Executor& ex, VkBuffer latentBuf, uint64_t latentOf
                                          ex.desc(ex.flash_new_v),
                                          ex.descA(kvis.off), ex.descA(vvis.off),
                                          ex.desc(ex.const_dev, fcosOff), ex.desc(ex.const_dev, fsinOff)};
-      ex.dispatch("flash_rope_kv_vis", (totalWords + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
+      ex.dispatch(t4 ? "flash_rope_kv_vis_t4" : "flash_rope_kv_vis", (totalWords + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
     }
     // Persist compact current-frame K/V cache for the next decoder step.
     ex.vk.barrier_all();
@@ -113,19 +144,17 @@ static void decode_one_frame(Executor& ex, VkBuffer latentBuf, uint64_t latentOf
       uint32_t nBlocks = curFrames * 300u;
       uint32_t bg = (nBlocks + 3u) / 4u;
       struct PC { uint32_t nBlocks, curTokens, nPlanes; } pc{nBlocks, curTokens, nPlanes};
-      std::vector<VkRuntime::Desc> ds = {ex.descA(qrot.off), ex.descA(kvis.off), ex.descA(vvis.off), ex.descA(attn.off)};
-      ex.dispatch("flash_attn", 8u * bg, 1, 1, &pc, sizeof(pc), ds);
+      std::vector<VkRuntime::Desc> ds = {ex.descA(qrot.off), ex.descA(kvis.off), ex.descA(vvis.off), ex.descA(attn.off),
+                                         ex.descA(kvis.off), ex.descA(vvis.off)};
+      ex.dispatch(t4 ? "flash_attn_t4" : "flash_attn", 8u * bg, 1, 1, &pc, sizeof(pc), ds);
     }
     ex.afree(qrot); ex.afree(kvis); ex.afree(vvis);
 
-    Executor::Alloc aproj = aalloc(hiddenBytes, "t_aproj");
     {
       std::string w = pfx + "attention.output.weight", b = pfx + "attention.output.bias";
-      gemmW(attn.off, 512, w, &b, aproj.off, 512, curTokens, 512, 512);
+      gemmW(attn.off, 512, w, &b, hidden.off, 512, curTokens, 512, 512, 2u, hidden.off);
     }
     ex.afree(attn);
-    bfaddA(hidden.off, aproj.off, hidden.off, curTokens * 512u);
-    ex.afree(aproj);
 
     Executor::Alloc fnorm = aalloc(hiddenBytes, "t_fnorm");
     rmsF(hidden.off, pfx + "feed_forward_norm.weight", fnorm.off, curTokens);
@@ -137,27 +166,16 @@ static void decode_one_frame(Executor& ex, VkBuffer latentBuf, uint64_t latentOf
       std::string w = pfx + "feed_forward.gate.weight", b = pfx + "feed_forward.gate.bias";
       gemmW(fnorm.off, 512, w, &b, gate.off, ffHidden, curTokens, ffHidden, 512);
     }
-    Executor::Alloc up = aalloc(ffBytes, "t_up");
     {
       std::string w = pfx + "feed_forward.up.weight", b = pfx + "feed_forward.up.bias";
-      gemmW(fnorm.off, 512, w, &b, up.off, ffHidden, curTokens, ffHidden, 512);
+      gemmW(fnorm.off, 512, w, &b, gate.off, ffHidden, curTokens, ffHidden, 512, 1u, gate.off);
     }
     ex.afree(fnorm);
     {
-      uint32_t nWords = curTokens * (ffHidden / 2u);
-      struct PC { uint32_t nWords; } pc{nWords};
-      std::vector<VkRuntime::Desc> ds = {ex.descA(gate.off), ex.descA(up.off), ex.descA(gate.off)};
-      ex.dispatch("silu_mul", (nWords + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
-    }
-    ex.afree(up);
-    Executor::Alloc down = aalloc(hiddenBytes, "t_down");
-    {
       std::string w = pfx + "feed_forward.down.weight", b = pfx + "feed_forward.down.bias";
-      gemmW(gate.off, ffHidden, w, &b, down.off, 512, curTokens, 512, ffHidden);
+      gemmW(gate.off, ffHidden, w, &b, hidden.off, 512, curTokens, 512, ffHidden, 2u, hidden.off);
     }
     ex.afree(gate);
-    bfaddA(hidden.off, down.off, hidden.off, curTokens * 512u);
-    ex.afree(down);
   };
 
   // ---------------- latent normalization ----------------
@@ -212,15 +230,12 @@ static void decode_one_frame(Executor& ex, VkBuffer latentBuf, uint64_t latentOf
   ex.afree(lrStem);
 
   // ---------------- latent projection + early LR add ----------------
-  Executor::Alloc latProj = aalloc(curB * 512ull * 2ull, "dec_latproj");
+  Executor::Alloc hiddenB = aalloc(curB * 512ull * 2ull, "dec_hiddenB");
   {
     std::string w = "latent_projection.weight", b = "latent_projection.bias";
-    gemmW(rawNorm.off, 48, w, &b, latProj.off, 512, curB, 512, 48);
+    gemmW(rawNorm.off, 48, w, &b, hiddenB.off, 512, curB, 512, 48, 2u, lrEarly.off);
   }
   ex.afree(rawNorm);
-  Executor::Alloc hiddenB = aalloc(curB * 512ull * 2ull, "dec_hiddenB");
-  bfaddA(latProj.off, lrEarly.off, hiddenB.off, curB * 512u);
-  ex.afree(latProj);
   ex.afree(lrEarly);
 
   // ---------------- backbone (12 blocks, current_frames=1, max_frames=2) ----------------
@@ -282,20 +297,35 @@ static void decode_one_frame(Executor& ex, VkBuffer latentBuf, uint64_t latentOf
     gemmW(sp0.off, 2048, w, &b, sp2.off, 768, curR, 768, 2048);
   }
   ex.afree(sp0);
+  const uint32_t outStart = first ? 0u : (uint32_t)(4 * globalFrame - 3);
+  const uint32_t nFramesEmit = first ? 1u : 4u;
   {
     uint32_t emitStart = first ? 3u : 0u;
-    uint32_t nFramesEmit = first ? 1u : 4u;
-    uint32_t outStart = first ? 0u : (uint32_t)(4 * globalFrame - 3);
     uint32_t nPixels = nFramesEmit * 960u * 1280u;
-    struct PC { uint32_t nPixels, emitStart, outFrameStart; } pc{nPixels, emitStart, outStart};
-    std::vector<VkRuntime::Desc> ds = {ex.descA(sp2.off), {ex.out_frames_host.buf, 0, VK_WHOLE_SIZE}};
-    ex.dispatch("flash_pixel_shuffle_u8", (nPixels + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
+    if (ex.out_staging) {
+      struct PC { uint32_t nPixels, emitStart, outFrameStart; } pc{nPixels, emitStart, 0u};
+      std::vector<VkRuntime::Desc> ds = {ex.descA(sp2.off), {ex.out_stage.buf, 0, VK_WHOLE_SIZE}};
+      ex.dispatch("flash_pixel_shuffle_u8", (nPixels + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
+    } else {
+      struct PC { uint32_t nPixels, emitStart, outFrameStart; } pc{nPixels, emitStart, outStart};
+      std::vector<VkRuntime::Desc> ds = {ex.descA(sp2.off), {ex.out_frames_host.buf, 0, VK_WHOLE_SIZE}};
+      ex.dispatch("flash_pixel_shuffle_u8", (nPixels + 255u) / 256u, 1, 1, &pc, sizeof(pc), ds);
+    }
   }
   ex.afree(sp2);
 
   ex.vk.record_end_submit();
+  if (ex.out_staging) {
+    const uint64_t frameBytes = 960ull * 1280ull * 3ull;
+    memcpy(ex.out_frames_cpu.data() + (size_t)outStart * frameBytes, ex.out_stage.mapped,
+           (size_t)nFramesEmit * frameBytes);
+  }
   ex.flush_dumps();
   ex.arena.blocks = arenaCp;
+  if (ex.arena.peak > wsBase) {
+    uint64_t p = ex.arena.peak - wsBase;
+    if (p > ex.dec_ws_peak) ex.dec_ws_peak = p;
+  }
   int endFrame = first ? 1 : (4 * globalFrame + 1);
   if (endFrame > ex.out_frames_written) ex.out_frames_written = endFrame;
 }
