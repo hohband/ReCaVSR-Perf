@@ -1,0 +1,54 @@
+[tile] scale 4.0: input 1418x2015 -> output 5672x8060, padded 5696x8064, prep 0.22s
+tile grid x=[0, 896, 1824, 2720, 3648, 4544] (6) y=[0, 992, 1984, 2976, 3936, 4928, 5920, 6912] (8) => 48 tile(s)
+[tile] model load 11.63s
+C:\Users\hohba\anaconda3\envs\video\Lib\site-packages\torch\nn\functional.py:2954: UserWarning: Mismatch dtype between input and weight: input dtype = struct c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\pytorch\aten\src\ATen\native\layer_norm.cpp:347.)
+  return torch.rms_norm(input, normalized_shape, weight, eps)
+[tile] 1/48 r0c0 y0 x0: dit 4.29s dec 0.17s total 4.97s peak 12.74GiB
+[tile] 2/48 r0c1 y0 x896: dit 3.65s dec 0.17s total 3.88s peak 12.74GiB
+[tile] 3/48 r0c2 y0 x1824: dit 3.65s dec 0.11s total 3.83s peak 12.74GiB
+[tile] 4/48 r0c3 y0 x2720: dit 3.66s dec 0.10s total 3.81s peak 12.74GiB
+[tile] 5/48 r0c4 y0 x3648: dit 3.67s dec 0.09s total 3.85s peak 12.74GiB
+[tile] 6/48 r0c5 y0 x4544: dit 3.69s dec 0.10s total 3.85s peak 12.74GiB
+[tile] 7/48 r1c0 y992 x0: dit 3.64s dec 0.14s total 3.84s peak 12.74GiB
+[tile] 8/48 r1c1 y992 x896: dit 3.64s dec 0.09s total 3.81s peak 12.74GiB
+[tile] 9/48 r1c2 y992 x1824: dit 3.67s dec 0.10s total 3.82s peak 12.74GiB
+[tile] 10/48 r1c3 y992 x2720: dit 3.62s dec 0.10s total 3.77s peak 12.74GiB
+[tile] 11/48 r1c4 y992 x3648: dit 3.66s dec 0.12s total 3.92s peak 12.74GiB
+[tile] 12/48 r1c5 y992 x4544: dit 3.68s dec 0.10s total 3.83s peak 12.74GiB
+[tile] 13/48 r2c0 y1984 x0: dit 3.62s dec 0.11s total 3.79s peak 12.74GiB
+[tile] 14/48 r2c1 y1984 x896: dit 3.64s dec 0.12s total 3.81s peak 12.74GiB
+[tile] 15/48 r2c2 y1984 x1824: dit 3.64s dec 0.12s total 3.81s peak 12.74GiB
+[tile] 16/48 r2c3 y1984 x2720: dit 3.65s dec 0.10s total 3.84s peak 12.74GiB
+[tile] 17/48 r2c4 y1984 x3648: dit 3.67s dec 0.12s total 3.84s peak 12.74GiB
+[tile] 18/48 r2c5 y1984 x4544: dit 3.64s dec 0.09s total 3.80s peak 12.74GiB
+[tile] 19/48 r3c0 y2976 x0: dit 3.68s dec 0.10s total 3.84s peak 12.74GiB
+[tile] 20/48 r3c1 y2976 x896: dit 3.68s dec 0.12s total 3.85s peak 12.74GiB
+[tile] 21/48 r3c2 y2976 x1824: dit 3.67s dec 0.15s total 3.88s peak 12.74GiB
+[tile] 22/48 r3c3 y2976 x2720: dit 3.66s dec 0.13s total 3.87s peak 12.74GiB
+[tile] 23/48 r3c4 y2976 x3648: dit 3.64s dec 0.15s total 3.85s peak 12.74GiB
+[tile] 24/48 r3c5 y2976 x4544: dit 3.64s dec 0.11s total 3.80s peak 12.74GiB
+[tile] 25/48 r4c0 y3936 x0: dit 3.68s dec 0.10s total 3.83s peak 12.74GiB
+[tile] 26/48 r4c1 y3936 x896: dit 3.65s dec 0.15s total 3.86s peak 12.74GiB
+[tile] 27/48 r4c2 y3936 x1824: dit 3.64s dec 0.10s total 3.80s peak 12.74GiB
+[tile] 28/48 r4c3 y3936 x2720: dit 3.65s dec 0.11s total 3.81s peak 12.74GiB
+[tile] 29/48 r4c4 y3936 x3648: dit 3.64s dec 0.11s total 3.80s peak 12.74GiB
+[tile] 30/48 r4c5 y3936 x4544: dit 3.66s dec 0.10s total 3.82s peak 12.74GiB
+[tile] 31/48 r5c0 y4928 x0: dit 4.04s dec 0.11s total 4.22s peak 12.74GiB
+[tile] 32/48 r5c1 y4928 x896: dit 3.68s dec 0.10s total 3.84s peak 12.74GiB
+[tile] 33/48 r5c2 y4928 x1824: dit 3.60s dec 0.11s total 3.80s peak 12.74GiB
+[tile] 34/48 r5c3 y4928 x2720: dit 3.63s dec 0.12s total 3.80s peak 12.74GiB
+[tile] 35/48 r5c4 y4928 x3648: dit 3.67s dec 0.13s total 3.86s peak 12.74GiB
+[tile] 36/48 r5c5 y4928 x4544: dit 3.68s dec 0.18s total 3.93s peak 12.74GiB
+[tile] 37/48 r6c0 y5920 x0: dit 3.66s dec 0.12s total 3.83s peak 12.74GiB
+[tile] 38/48 r6c1 y5920 x896: dit 3.69s dec 0.18s total 3.92s peak 12.74GiB
+[tile] 39/48 r6c2 y5920 x1824: dit 3.67s dec 0.14s total 3.88s peak 12.74GiB
+[tile] 40/48 r6c3 y5920 x2720: dit 3.68s dec 0.17s total 3.90s peak 12.74GiB
+[tile] 41/48 r6c4 y5920 x3648: dit 3.67s dec 0.15s total 3.88s peak 12.74GiB
+[tile] 42/48 r6c5 y5920 x4544: dit 3.66s dec 0.15s total 3.87s peak 12.74GiB
+[tile] 43/48 r7c0 y6912 x0: dit 3.70s dec 0.14s total 3.89s peak 12.74GiB
+[tile] 44/48 r7c1 y6912 x896: dit 3.68s dec 0.17s total 3.90s peak 12.74GiB
+[tile] 45/48 r7c2 y6912 x1824: dit 3.67s dec 0.12s total 3.85s peak 12.74GiB
+[tile] 46/48 r7c3 y6912 x2720: dit 3.68s dec 0.19s total 3.94s peak 12.74GiB
+[tile] 47/48 r7c4 y6912 x3648: dit 3.65s dec 0.12s total 3.84s peak 12.74GiB
+[tile] 48/48 r7c5 y6912 x4544: dit 3.69s dec 0.14s total 3.88s peak 12.74GiB
+[tile] wrote D:\recavsr_imgtest\x4\recavsr4_x4.png 5672x8060 tiles=48 loop=186.1s wall=218.6s peak=12.74GiB

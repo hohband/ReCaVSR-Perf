@@ -1,0 +1,18 @@
+[tile] input 1418x2015 -> 2836x4030, padded 2848x4032, prep 0.70s
+tile grid x= [0, 832, 1696] y= [0, 960, 1920, 2880]
+[tile] model load 10.47s
+C:\Users\hohba\anaconda3\envs\video\Lib\site-packages\torch\nn\functional.py:2954: UserWarning: Mismatch dtype between input and weight: input dtype = struct c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\pytorch\aten\src\ATen\native\layer_norm.cpp:347.)
+  return torch.rms_norm(input, normalized_shape, weight, eps)
+[tile] 1/12 r0c0 y0 x0: dit 4.20s dec 0.14s total 4.65s peak 12.85GiB
+[tile] 2/12 r0c1 y0 x832: dit 3.65s dec 0.09s total 3.77s peak 12.85GiB
+[tile] 3/12 r0c2 y0 x1696: dit 3.58s dec 0.09s total 3.71s peak 12.85GiB
+[tile] 4/12 r1c0 y960 x0: dit 3.42s dec 0.09s total 3.54s peak 12.85GiB
+[tile] 5/12 r1c1 y960 x832: dit 3.65s dec 0.09s total 3.77s peak 12.85GiB
+[tile] 6/12 r1c2 y960 x1696: dit 3.60s dec 0.09s total 3.73s peak 12.85GiB
+[tile] 7/12 r2c0 y1920 x0: dit 3.67s dec 0.10s total 3.81s peak 12.85GiB
+[tile] 8/12 r2c1 y1920 x832: dit 3.63s dec 0.15s total 3.82s peak 12.85GiB
+[tile] 9/12 r2c2 y1920 x1696: dit 3.65s dec 0.12s total 3.86s peak 12.85GiB
+[tile] 10/12 r3c0 y2880 x0: dit 4.01s dec 0.13s total 4.18s peak 12.85GiB
+[tile] 11/12 r3c1 y2880 x832: dit 3.64s dec 0.13s total 3.83s peak 12.85GiB
+[tile] 12/12 r3c2 y2880 x1696: dit 3.65s dec 0.11s total 3.82s peak 12.85GiB
+[tile] wrote D:\recavsr_imgtest\recavsr_x2.png 2836x4030 in 62.1s

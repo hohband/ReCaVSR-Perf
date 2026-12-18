@@ -1,0 +1,14 @@
+{
+  "input": "E:/PycharmProjects/SR_Deblur_DeNoise/testfiles/hd-model/原图.png",
+  "input_size": [1418, 2015],
+  "output": "E:/PycharmProjects/SR_Deblur_DeNoise/testfiles/hd-model/ReCaVSR-2倍输出.png",
+  "output_size": [2836, 4030],
+  "scale": 2.0,
+  "method": "PyTorch BF16 runtime, FlashDecoder, tiled 1152x1152 output tiles (36x36 tokens), seed=42, window 22x40, no compile; 12 tiles blended with 96px feather, starts x=[0,832,1696], y=[0,960,1920,2880]",
+  "tile_count": 12,
+  "tile_seconds_total": 62.1,
+  "wall_seconds_incl_load": 84.0,
+  "peak_alloc_gib": 12.85,
+  "decoder_first_frame_only": true,
+  "quality_note": "single-image repeated frames; no reference GT; vs bicubic 2x whole-image PSNR 28.37 dB, mean_abs 6.79; visual/sample and seam checks passed"
+}
