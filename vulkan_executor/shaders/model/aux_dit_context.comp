@@ -1,0 +1,40 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(push_constant) uniform PC { uint p[24]; } pc;
+float rbf(float v){ uint u=floatBitsToUint(v); uint r=(u+0x7FFFu+((u>>16u)&1u))&0xFFFF0000u; return uintBitsToFloat(r); }
+// h0 pastK, h1 pastV, h2 curK_sp, h3 qkv, h4 ctxK out, h5 ctxV out, f0 f32 arena, u0 meta.
+// p:0 ppast,1 H,2 W,3 PW,4 meta_tpos_off,5 tcos_off,6 tsin_off,7 ctxK_off,8 ctxV_off,9 span
+layout(set=0,binding=0) readonly buffer B0 { float16_t h0[]; };
+layout(set=0,binding=1) readonly buffer B1 { float16_t h1[]; };
+layout(set=0,binding=2) readonly buffer B2 { float16_t h2[]; };
+layout(set=0,binding=3) readonly buffer B3 { float16_t h3[]; };
+layout(set=0,binding=4) writeonly buffer B4 { float16_t h4[]; };
+layout(set=0,binding=5) writeonly buffer B5 { float16_t h5[]; };
+layout(set=0,binding=6) readonly buffer F0 { float f0[]; };
+layout(set=0,binding=8) readonly buffer U0 { uint u0[]; };
+layout(local_size_x=128) in;
+void main(){
+    uint b=gl_WorkGroupID.x, tid=gl_LocalInvocationIndex, H=pc.p[1], W=pc.p[2], PW=pc.p[3], span=pc.p[9];
+    uint x=b%PW, t=b/PW, y=t%H, p=t/H, span2=pc.p[9];
+    uint out_row=(p*H*PW+y*PW+x)*3072u;
+    bool vx=x<W; uint src_local=0, voff=0, vstride=3072; bool is_past=(p<pc.p[0]);
+    if(is_past) src_local=p*span+y*W+x;
+    else { uint cp=p-pc.p[0]; src_local=cp*span+y*W+x; vstride=9216u; voff=6144u; }
+    uint tpos=u0[pc.p[4]+p];
+    for(uint pr=tid;pr<1536u;pr+=128u){
+        uint h=pr>>6u, pair=pr&63u, d0=h*128u+pair*2u, d1=d0+1u;
+        float k0o=0.0,k1o=0.0,v0o=0.0,v1o=0.0;
+        if(vx){
+            uint kr=(is_past?(src_local*3072u):(src_local*3072u))+d0;
+            float k0,k1;
+            if(is_past){ k0=float(h0[kr]); k1=float(h0[kr+1u]); }
+            else { k0=float(h2[kr]); k1=float(h2[kr+1u]); }
+            if(pair<22u){ float tc=f0[pc.p[5]+tpos*22u+pair], ts=f0[pc.p[6]+tpos*22u+pair]; k0o=k0*tc-k1*ts; k1o=k0*ts+k1*tc; }
+            else { k0o=k0; k1o=k1; }
+            uint vr=(is_past?(src_local*3072u):(src_local*vstride))+voff+d0;
+            v0o=is_past?float(h1[vr]):float(h3[vr]); v1o=is_past?float(h1[vr+1u]):float(h3[vr+1u]);
+        }
+        h4[pc.p[7]+out_row+d0]=float16_t(rbf(k0o)); h4[pc.p[7]+out_row+d1]=float16_t(rbf(k1o));
+        h5[pc.p[8]+out_row+d0]=float16_t(v0o); h5[pc.p[8]+out_row+d1]=float16_t(v1o);
+    }
+}

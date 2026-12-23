@@ -81,6 +81,58 @@ struct Model {
     char* d_arena = nullptr;
     bool stream_weights = false;
     int partial_resident_pct = 0;
+    bool layer_stream_mode = false;
+    long long weight_cache_budget_bytes = 0, resident_weight_bytes = 0;
+    static constexpr size_t LAYER_W_STRIDE = 289406976ULL;
+    static constexpr size_t LAYER_W_OFF[6] = {0ULL, 56623104ULL, 75497472ULL, 94371840ULL, 113246208ULL, 201326592ULL};
+    void* layer_slots[8] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    int ls_slots = 2, ls_next_prefetch = 1;
+    unsigned char* host_layer_pinned = nullptr;
+    cudaStream_t ls_stream = nullptr;
+    cudaEvent_t ls_init_done[8] = {nullptr}, ls_slot_done[8] = {nullptr};
+    cudaEvent_t ls_ready[30];
+    std::vector<cudaEvent_t> ls_evpool;
+    size_t ls_pool_idx = 0;
+    int ls_cur_slot = 0;
+    int ls_resident_layers = 0;
+    size_t host_layer_bytes = 0;
+    void* resident_layer_pool = nullptr;
+    size_t compact_resident_bytes = 0;
+
+    static bool is_ls_weight(const std::string& name) {
+        if (name.size() < 5 || name[0] != 'b') return false;
+        size_t dot = name.find('.');
+        if (dot == std::string::npos || dot < 2) return false;
+        for (size_t i = 1; i < dot; ++i) if (!isdigit((unsigned char)name[i])) return false;
+        std::string suf = name.substr(dot);
+        return suf == ".qkv.w" || suf == ".selfout.w" || suf == ".cq.w" || suf == ".crossout.w" || suf == ".ff1.w" || suf == ".ff2.w";
+    }
+    void* dit_w(int li, int slot_idx, const std::string& resident_name) {
+        if (!layer_stream_mode) return w(resident_name);
+        if (li < ls_resident_layers) return (char*)resident_layer_pool + (size_t)li * LAYER_W_STRIDE + LAYER_W_OFF[slot_idx];
+        return (char*)layer_slots[ls_cur_slot] + LAYER_W_OFF[slot_idx];
+    }
+    void linear_ptr(const void* A, const void* wptr, const std::string& bname, void* out_bf, int M, int N, int K) {
+        run_gemm(A, wptr, gemm_c, M, N, K);
+        launch_bias_bf16(gemm_c, bname.empty() ? nullptr : w(bname), out_bf, (long long)M * N, N);
+    }
+    void reset_ls_for_run() {
+        if (!layer_stream_mode) return;
+        ls_pool_idx = 0;
+        for (int i = 0; i < ls_slots; ++i) ls_slot_done[i] = ls_init_done[i];
+    }
+    void ls_prefetch(int layer_idx, int slot) {
+        // layer_idx is an actual layer index in [ls_resident_layers, 30).
+        if (layer_idx < ls_resident_layers || layer_idx >= 30) throw std::runtime_error("Bad ls_prefetch layer index");
+        size_t slot_host_off = (size_t)(layer_idx - ls_resident_layers) * LAYER_W_STRIDE;
+        CK(cudaEventSynchronize(ls_slot_done[slot]));
+        CK(cudaMemcpyAsync(layer_slots[slot], host_layer_pinned + slot_host_off,
+                           LAYER_W_STRIDE, cudaMemcpyHostToDevice, ls_stream));
+        if (ls_pool_idx >= ls_evpool.size()) throw std::runtime_error("Layer stream event pool exhausted");
+        cudaEvent_t re = ls_evpool[ls_pool_idx++];
+        CK(cudaEventRecord(re, ls_stream));
+        ls_ready[layer_idx] = re;
+    }
     unsigned char* host_pack = nullptr;
     void* d_wslot = nullptr;
     void* d_wslots[2] = {nullptr, nullptr};
@@ -164,6 +216,60 @@ struct Model {
     NVMLApi nvml;
     uint64_t nvml_base_used = 0;
 
+    // Diagnostic-only interval profiler (disabled in timed production runs).
+    bool prof_enabled = false;
+    bool defer_save = false;
+    std::vector<unsigned char*> defer_host;
+    int prof_step = 0;
+    size_t prof_interval_count = 0, prof_ev_next = 0;
+    std::vector<cudaEvent_t> prof_pool;
+    std::vector<std::pair<int,int>> prof_ev_pairs;
+    std::vector<int> prof_stage_ids;
+    std::vector<std::string> prof_names = {
+        "lq_total", "front_patch_sr", "norms_all", "qkv_linear", "qprep_context", "self_attention",
+        "self_out_linear_gate", "norm2_crossq_rms", "cross_attention", "crossout_add",
+        "norm3_ff1_gelu", "ff2_residual", "final_norm_proj_unpatch", "decoder_total"
+    };
+    static const int NUM_PROF_STAGES = 14;
+    void enable_profiling() {
+        prof_enabled = true;
+        prof_pool.resize(40000);
+        for (auto& e : prof_pool) CK(cudaEventCreateWithFlags(&e, cudaEventDefault));
+    }
+    void pstart(int st) {
+        if (!prof_enabled) return;
+        int e = (int)prof_ev_next++;
+        CK(cudaEventRecord(prof_pool[e]));
+        prof_ev_pairs.push_back({e, -1});
+        prof_stage_ids.push_back(st);
+        prof_interval_count++;
+    }
+    void pend(int st) {
+        if (!prof_enabled) return;
+        int e = (int)prof_ev_next++;
+        CK(cudaEventRecord(prof_pool[e]));
+        prof_ev_pairs[prof_interval_count - 1].second = e;
+    }
+    std::string stage_profile_json() {
+        CK(cudaDeviceSynchronize());
+        double acc_s0[14] = {0}, acc_body[14] = {0};
+        int cnt_s0[14] = {0}, cnt_body[14] = {0};
+        for (size_t i = 0; i < prof_ev_pairs.size(); ++i) {
+            float ms = 0; CK(cudaEventElapsedTime(&ms, prof_pool[prof_ev_pairs[i].first], prof_pool[prof_ev_pairs[i].second]));
+            // Determine whether interval belonged to step 0 using stored flag packed in stage? Track via separate vector below.
+        }
+        // Re-run using per-interval step vector if present; fallback computes all intervals total only.
+        double total[14] = {0}; int cnt[14] = {0};
+        for (size_t i = 0; i < prof_ev_pairs.size(); ++i) {
+            float ms = 0; cudaEventElapsedTime(&ms, prof_pool[prof_ev_pairs[i].first], prof_pool[prof_ev_pairs[i].second]);
+            int st = prof_stage_ids[i]; total[st] += ms / 1000.0; cnt[st]++;
+        }
+        (void)acc_s0; (void)acc_body; (void)cnt_s0; (void)cnt_body;
+        std::ostringstream o; o.precision(7); o << std::fixed << "{";
+        for (int i = 0; i < NUM_PROF_STAGES; ++i) { if (i) o << ","; o << "\"" << prof_names[i] << "\":{\"total_s\":" << total[i] << ",\"calls\":" << cnt[i] << "}"; }
+        return o.str() + "}";
+    }
+
     struct KVLayer { std::string action; int cap = 0; void *k = nullptr, *v = nullptr; std::vector<int> ids; };
     std::vector<KVLayer> kv;
     struct FDCache { void *k = nullptr, *v = nullptr; int max_tokens = 0; };
@@ -172,7 +278,98 @@ struct Model {
     static constexpr int fspan = 60 * 80; // FlashDecoder latent token plane (60 x 80)
     static constexpr int PW = 64;     // padded DiT context width (multiple of 32)
 
+    void load_layer_stream_pack() {
+        std::ifstream mf(pack_dir + "/pack_manifest.txt");
+        if (!mf) throw std::runtime_error("Cannot open pack_manifest.txt");
+        std::string magic; long long nent = 0;
+        mf >> magic >> nent >> pack_total_bytes;
+        if (magic != "RCVPACK1") throw std::runtime_error("Bad pack magic");
+        std::vector<Entry> resident_entries;
+        std::map<std::string, Entry> all_entries;
+        for (long long i = 0; i < nent; ++i) {
+            std::string name, dtype; long long off, bytes; mf >> name >> off >> bytes >> dtype;
+            Entry e{off, bytes, dtype}; all_entries[name] = e;
+            if (!is_ls_weight(name)) resident_entries.push_back(e);
+        }
+        size_t compact = 0;
+        // Map names sorted by original file offset for sequential disk read.
+        std::vector<std::pair<long long, std::string>> order;
+        for (auto& kv : all_entries) if (!is_ls_weight(kv.first)) order.push_back({kv.second.offset, kv.first});
+        std::sort(order.begin(), order.end());
+        for (auto& pr : order) {
+            Entry e = all_entries[pr.second];
+            compact = (compact + 255) & ~size_t(255);
+            offsets[pr.second] = compact; compact += (size_t)e.bytes;
+        }
+        compact = (compact + 255) & ~size_t(255);
+        compact_resident_bytes = compact;
+        d_arena = (char*)alloc(compact);
+        if (ls_slots < 2 || ls_slots > 8) throw std::runtime_error("layer slots must be in [2,8]");
+        if (ls_resident_layers < 0 || ls_resident_layers > 28) throw std::runtime_error("layer cache layers must be in [0,28]");
+        for (int i = 0; i < ls_slots; ++i) layer_slots[i] = alloc(LAYER_W_STRIDE);
+        if (ls_resident_layers > 0) resident_layer_pool = alloc((size_t)ls_resident_layers * LAYER_W_STRIDE);
+        resident_weight_bytes = compact + (size_t)(ls_slots + ls_resident_layers) * LAYER_W_STRIDE;
+
+        double t0 = now_s();
+        FILE* f = fopen((pack_dir + "/dit_bf16.pack").c_str(), "rb");
+        if (!f) throw std::runtime_error("Cannot open pack file");
+        size_t st_chunk = 64ULL << 20; void* hstage = nullptr;
+        CK(cudaHostAlloc(&hstage, st_chunk, cudaHostAllocDefault));
+        for (auto& pr : order) {
+            Entry e = all_entries[pr.second];
+            size_t dst_off = offsets[pr.second];
+            CK(cudaStreamSynchronize(0));
+            fseek(f, 0, SEEK_SET); // avoid 32-bit seek; use _fseeki64 below
+            _fseeki64(f, e.offset, SEEK_SET);
+            size_t left = (size_t)e.bytes, done = 0;
+            while (left) {
+                size_t want = std::min(st_chunk, left);
+                if (fread(hstage, 1, want, f) != want) throw std::runtime_error("Short read resident tensor");
+                CK(cudaMemcpyAsync(d_arena + dst_off + done, hstage, want, cudaMemcpyHostToDevice, 0));
+                CK(cudaStreamSynchronize(0));
+                done += want; left -= want;
+            }
+        }
+        CK(cudaFreeHost(hstage));
+        // Pinned host pool only for streamed layers; persistent layers live on device and are not pinned on host.
+        size_t n_streamed_host = (size_t)(30 - ls_resident_layers);
+        host_layer_bytes = n_streamed_host * LAYER_W_STRIDE;
+        CK(cudaHostAlloc((void**)&host_layer_pinned, host_layer_bytes, cudaHostAllocDefault));
+        const char* wnames[6] = {"qkv.w", "selfout.w", "cq.w", "crossout.w", "ff1.w", "ff2.w"};
+        const size_t expected_sz[6] = {56623104ULL, 18874368ULL, 18874368ULL, 18874368ULL, 88080384ULL, 88080384ULL};
+        std::vector<unsigned char> persist_buf;
+        if (ls_resident_layers > 0) persist_buf.resize(LAYER_W_STRIDE);
+        for (int li = 0; li < 30; ++li) {
+            bool persist_layer = (li < ls_resident_layers);
+            unsigned char* dst_base = persist_layer ? persist_buf.data() : (host_layer_pinned + (size_t)(li - ls_resident_layers) * LAYER_W_STRIDE);
+            for (int s = 0; s < 6; ++s) {
+                std::string nm = "b" + std::to_string(li) + "." + wnames[s];
+                Entry e = all_entries.at(nm);
+                if ((size_t)e.bytes != expected_sz[s]) throw std::runtime_error("Layer weight size mismatch");
+                _fseeki64(f, e.offset, SEEK_SET);
+                if (fread(dst_base + LAYER_W_OFF[s], 1, (size_t)e.bytes, f) != (size_t)e.bytes)
+                    throw std::runtime_error("Short read layer stream weight");
+            }
+            if (persist_layer) {
+                CK(cudaMemcpyAsync((char*)resident_layer_pool + (size_t)li * LAYER_W_STRIDE, dst_base,
+                                   LAYER_W_STRIDE, cudaMemcpyHostToDevice, 0));
+                CK(cudaStreamSynchronize(0));
+            }
+        }
+        fclose(f);
+        // Verify no overlap by expected offsets table.
+        const size_t expected_off[6] = {0, 56623104ULL, 75497472ULL, 94371840ULL, 113246208ULL, 201326592ULL};
+        for (int i = 0; i < 6; ++i) if (LAYER_W_OFF[i] != expected_off[i]) throw std::runtime_error("Bad layer offset table");
+        CK(cudaStreamCreateWithFlags(&ls_stream, cudaStreamNonBlocking));
+        ls_evpool.resize(512);
+        for (auto& e : ls_evpool) CK(cudaEventCreateWithFlags(&e, cudaEventDisableTiming));
+        for (int i = 0; i < ls_slots; ++i) { CK(cudaEventCreateWithFlags(&ls_init_done[i], cudaEventDisableTiming)); CK(cudaEventRecord(ls_init_done[i], 0)); }
+        CK(cudaDeviceSynchronize()); CK(cudaStreamSynchronize(ls_stream));
+        last_pack_load_s = now_s() - t0;
+    }
+
     void load_pack() {
+        if (layer_stream_mode) { load_layer_stream_pack(); return; }
         std::ifstream mf(pack_dir + "/pack_manifest.txt");
         if (!mf) throw std::runtime_error("Cannot open pack_manifest.txt");
         std::string magic; long long nent = 0;
@@ -304,6 +501,7 @@ struct Model {
         for (int i = 0; i < 12; ++i) { FDCache c; c.max_tokens = fspan; c.k = alloc((size_t)fspan * 128 * 2); c.v = alloc((size_t)fspan * 128 * 2); fd_b_cache.push_back(c); }
         for (int i = 0; i < 2; ++i) { FDCache c; c.max_tokens = 4 * fspan; c.k = alloc((size_t)4 * fspan * 128 * 2); c.v = alloc((size_t)4 * fspan * 128 * 2); fd_r_cache.push_back(c); }
 
+        if (!layer_stream_mode) resident_weight_bytes = (size_t)pack_total_bytes;
         precompute_metadata();
         for (int i = 0; i < 128; ++i) CK(cudaEventCreate(&ev[i]));
         CK(cudaDeviceSynchronize());
@@ -425,14 +623,23 @@ struct Model {
 
         CK(cudaEventRecord(ev[102]));
         for (int step = 0; step < 6; ++step) {
+            if (layer_stream_mode) {
+                int n_streamed = 30 - ls_resident_layers;
+                int init_layers = std::min(ls_slots - 1, n_streamed);
+                for (int s = 0; s < init_layers; ++s) ls_prefetch(ls_resident_layers + s, s % ls_slots);
+                ls_next_prefetch = init_layers;
+            }
             int qt = (step == 0) ? 6 : 2;
             int n_tok = qt * span;
             int start_lat = latent_offset;
             CK(cudaEventRecord(ev[2 * step]));
             CK(cudaEventRecord(ev[40 + 2 * step]));
+            pstart(0);
             run_lq_block(step, ls);
+            pend(0);
             CK(cudaEventRecord(ev[40 + 2 * step + 1]));
 
+            pstart(1);
             const float* noise_ptr = (const float*)((char*)d_noise + (long long)noff[step] * 4);
             launch_patchify_f32(noise_ptr, patchA, qt, 60, 80);
             linear(patchA, "patch.w", "patch.b", hidden, n_tok, 3072, 192);
@@ -442,6 +649,7 @@ struct Model {
             linear(rec_patch, "sr.w", "sr.b", sr_out, n_tok, 3072, 3072);
             launch_add_bf16(hidden, lq_out, norm, (long long)n_tok * 3072);
             launch_add_bf16(norm, sr_out, hidden, (long long)n_tok * 3072);
+            pend(1);
 
             int origin = std::max(0, start_lat + qt - 22);
             int qpos[8] = {0};
@@ -452,6 +660,7 @@ struct Model {
                 int ppast = (int)L.ids.size();
                 std::vector<int> sel;
                 int* mptr = (int*)((char*)d_meta_all + (step * 30 + li) * 64 * sizeof(int));
+                if (layer_stream_mode && li >= ls_resident_layers) { ls_cur_slot = (li - ls_resident_layers) % ls_slots; CK(cudaStreamWaitEvent(0, ls_ready[li], 0)); }
                 // Derive selected count from retained ids (same deterministic host schedule, no H2D copy).
                 {
                     std::vector<int> cand = L.ids; for (int t = 0; t < qt; ++t) cand.push_back(start_lat + t);
@@ -460,14 +669,20 @@ struct Model {
 
                 std::string p = "b" + std::to_string(li) + ".";
                 const float* mod = (const float*)w(p + "mod");
+                pstart(2);
                 launch_ln_mod(hidden, nullptr, nullptr, mod + 0, mod + 3072, norm, n_tok, 3072, 1e-6f);
-                linear(norm, p + "qkv.w", p + "qkv.b", qkv_b, n_tok, 9216, 3072);
+                pend(2); pstart(3);
+                linear_ptr(norm, dit_w(li, 0, p + "qkv.w"), p + "qkv.b", qkv_b, n_tok, 9216, 3072);
+                pend(3); pstart(4);
                 launch_dit_q_prep(qkv_b, w(p + "nq"), w(p + "nk"), w("spatial.cos"), w("spatial.sin"),
                                   w("temporal.cos"), w("temporal.sin"), mptr, n_tok, span, 30, 40, q_rot, k_sp);
                 launch_dit_context(L.k ? L.k : ctxK, L.v ? L.v : ctxV, k_sp, qkv_b,
                                    (int*)(mptr + 8), w("temporal.cos"), w("temporal.sin"),
                                    ctxK, ctxV, ppast, qt, 30, 40, PW, span);
+                pend(4); pstart(5);
                 launch_self_attention_dit(q_rot, ctxK, ctxV, attn, qt, 30, 40, PW, ppast + qt, 24, 22, 40);
+                pend(5);
+                pstart(4);
                 if (!sel.empty()) {
                     launch_commit_dit_cache(L.k ? L.k : ctxK, L.v ? L.v : ctxV, k_sp, qkv_b,
                                             (int*)(mptr + 24), nextCacheK, nextCacheV,
@@ -477,22 +692,41 @@ struct Model {
                     CK(cudaMemcpyAsync(L.v, nextCacheV, cb, cudaMemcpyDeviceToDevice, 0));
                 }
                 L.ids = sel;
+                pend(4);
 
-                linear(attn, p + "selfout.w", p + "selfout.b", proj, n_tok, 3072, 3072);
+                pstart(6);
+                linear_ptr(attn, dit_w(li, 1, p + "selfout.w"), p + "selfout.b", proj, n_tok, 3072, 3072);
                 launch_gated_residual(hidden, proj, mod + 2 * 3072, n_tok, 3072);
+                pend(6); pstart(7);
 
                 launch_ln_mod(hidden, w(p + "ln2w"), w(p + "ln2b"), nullptr, nullptr, norm, n_tok, 3072, 1e-6f);
-                linear(norm, p + "cq.w", p + "cq.b", q_rot, n_tok, 3072, 3072);
+                linear_ptr(norm, dit_w(li, 2, p + "cq.w"), p + "cq.b", q_rot, n_tok, 3072, 3072);
                 launch_rms_rows(q_rot, norm, w(p + "cnq"), n_tok, 3072, 3072, 3072, 1e-6f);
+                pend(7); pstart(8);
                 launch_cross_attention_dit(norm, w(p + "crossk"), w(p + "crossv"), attn, qt, 30, 40, 24, 512);
-                linear(attn, p + "crossout.w", p + "crossout.b", proj, n_tok, 3072, 3072);
+                pend(8); pstart(9);
+                linear_ptr(attn, dit_w(li, 3, p + "crossout.w"), p + "crossout.b", proj, n_tok, 3072, 3072);
                 launch_add_bf16(hidden, proj, hidden, (long long)n_tok * 3072);
+                pend(9); pstart(10);
 
                 launch_ln_mod(hidden, nullptr, nullptr, mod + 3 * 3072, mod + 4 * 3072, norm, n_tok, 3072, 1e-6f);
-                run_gemm(norm, weight_dev(p + "ff1.w"), gemm_c, n_tok, 14336, 3072);
+                run_gemm(norm, dit_w(li, 4, p + "ff1.w"), gemm_c, n_tok, 14336, 3072);
                 launch_gelu_bias(gemm_c, w(p + "ff1.b"), ff1, (long long)n_tok * 14336, 14336);
-                run_gemm(ff1, weight_dev(p + "ff2.w"), gemm_c, n_tok, 3072, 14336);
+                pend(10); pstart(11);
+                run_gemm(ff1, dit_w(li, 5, p + "ff2.w"), gemm_c, n_tok, 3072, 14336);
                 launch_ffn_residual(gemm_c, w(p + "ff2.b"), hidden, mod + 5 * 3072, n_tok, 3072);
+                pend(11);
+                if (layer_stream_mode && li >= ls_resident_layers) {
+                    // Slot finish event for this layer's compute on compute stream.
+                    if (ls_pool_idx >= ls_evpool.size()) throw std::runtime_error("Layer stream slot event pool exhausted");
+                    cudaEvent_t de = ls_evpool[ls_pool_idx++];
+                    CK(cudaEventRecord(de, 0));
+                    ls_slot_done[ls_cur_slot] = de;
+                    if (ls_next_prefetch < 30 - ls_resident_layers) {
+                        ls_prefetch(ls_resident_layers + ls_next_prefetch, ls_next_prefetch % ls_slots);
+                        ++ls_next_prefetch;
+                    }
+                }
             }
 
             launch_ln_mod(hidden, nullptr, nullptr, w("out.shift"), w("out.scale"), norm, n_tok, 3072, 1e-6f);
@@ -578,9 +812,10 @@ struct Model {
         size_t free_after = 0, total_mem = 0;
     };
 
-    void run_once(bool save_output_file, const std::string& out_path, RunResult& rr) {
+    void run_once(bool save_output_file, const std::string& out_path, RunResult& rr, int steady_idx = -1) {
         CK(cudaDeviceSynchronize());
         if (stream_weights) reset_stream_events_for_run();
+        reset_ls_for_run();
         double wall0 = now_s();
         CK(cudaEventRecord(ev[101]));
         run_dit_video();
@@ -602,7 +837,9 @@ struct Model {
             cudaEventElapsedTime(&ms, ev[40 + 2 * i], ev[40 + 2 * i + 1]); rr.lq_steps.push_back(ms / 1000.0);
         }
         for (int i = 0; i < 16; ++i) { cudaEventElapsedTime(&ms, ev[60 + 2 * i], ev[60 + 2 * i + 1]); rr.dec_steps.push_back(ms / 1000.0); }
-        if (save_output_file) {
+        if (save_output_file && defer_save && steady_idx >= 0) {
+            CK(cudaMemcpy(defer_host[steady_idx], d_out_u8, h_out_bytes, cudaMemcpyDeviceToHost));
+        } else if (save_output_file) {
             FILE* f = fopen(out_path.c_str(), "wb");
             if (!f) throw std::runtime_error("Cannot write output: " + out_path);
             if (fwrite(h_out_u8, 1, h_out_bytes, f) != h_out_bytes) throw std::runtime_error("Short output write");
@@ -661,9 +898,9 @@ static std::string uarr(const std::vector<uint64_t>& v) {
 int main(int argc, char** argv) {
     std::string pack_dir = "native_cuda/pack", json_path, out_prefix, lq_out;
     int warmups = 2, runs = 3, partial_pct = 0;
-    long long budget_mib = 0;
-    bool lq_only = false, stream_weights = false;
-    for (int i = 1; i < argc; ++i) {
+    long long budget_mib = 0, weight_cache_budget_mib = 0, l2_persist_mib = 0; int layer_cache_layers_cli = 0, sim_int8_group = 0, sim_int8_lq = 0;
+    int layer_slots_cli = 2;
+    bool lq_only = false, stream_weights = false, profile_stages = false, layer_stream_flag = false, defer_save_flag = false;     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { if (i + 1 >= argc) throw std::runtime_error("Missing arg after " + a); return argv[++i]; };
         if (a == "--pack-dir") pack_dir = next();
@@ -672,8 +909,18 @@ int main(int argc, char** argv) {
         else if (a == "--warmups") warmups = std::stoi(next());
         else if (a == "--runs") runs = std::stoi(next());
         else if (a == "--lq-only") lq_only = true;
+        else if (a == "--profile-stages") profile_stages = true;
+        else if (a == "--old-attn") set_fast_attention(0);
         else if (a == "--lq-out") lq_out = next();
         else if (a == "--budget-mib") budget_mib = std::stoll(next());
+        else if (a == "--layer-stream") layer_stream_flag = true;
+        else if (a == "--defer-save") defer_save_flag = true;
+        else if (a == "--sim-int8-group") sim_int8_group = std::stoi(next());
+        else if (a == "--sim-int8-lq") sim_int8_lq = 1;
+        else if (a == "--layer-slots") layer_slots_cli = std::stoi(next());
+        else if (a == "--layer-cache-layers") layer_cache_layers_cli = std::stoi(next());
+        else if (a == "--weight-cache-budget-mib") weight_cache_budget_mib = std::stoll(next());
+        else if (a == "--l2-persist-mib") l2_persist_mib = std::stoll(next());
         else if (a == "--stream-weights") stream_weights = true;
         else if (a == "--partial-resident-pct") { partial_pct = std::stoi(next()); stream_weights = true; }
         else if (a == "--device-info") {
@@ -688,13 +935,49 @@ int main(int argc, char** argv) {
         double proc_t0 = now_s();
         CK(cudaFree(0));
         Model m; m.pack_dir = pack_dir; m.stream_weights = stream_weights; m.partial_resident_pct = partial_pct; m.nvml.load();
+        m.defer_save = defer_save_flag;
+        m.layer_stream_mode = layer_stream_flag; m.ls_slots = layer_slots_cli; m.ls_resident_layers = layer_stream_flag ? layer_cache_layers_cli : 0;
+        m.weight_cache_budget_bytes = weight_cache_budget_mib * 1048576LL;
+        if (l2_persist_mib >= 0) CK(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, (size_t)(l2_persist_mib * 1048576LL)));
+        size_t actual_l2_limit = 0; cudaDeviceGetLimit(&actual_l2_limit, cudaLimitPersistingL2CacheSize);
         double nvml_before = m.nvml.used_bytes() / 1048576.0;
         m.load_pack();
+        if (sim_int8_group > 0) {
+            const char* ws[6] = {"qkv.w","selfout.w","cq.w","crossout.w","ff1.w","ff2.w"};
+            const int NN[6] = {9216,3072,3072,3072,14336,3072};
+            const int KK[6] = {3072,3072,3072,3072,3072,14336};
+            for (int li = 0; li < 30; ++li) for (int j = 0; j < 6; ++j) {
+                std::string nm = "b" + std::to_string(li) + "." + ws[j];
+                launch_sim_int8_quant((char*)m.d_arena + m.offsets[nm], NN[j], KK[j], sim_int8_group);
+            }
+            CK(cudaDeviceSynchronize());
+        }
+        if (sim_int8_lq) {
+            int g = sim_int8_group > 0 ? sim_int8_group : 128;
+            launch_sim_int8_quant((char*)m.d_arena + m.offsets["lq1.w"], 2048, 27648, g);
+            launch_sim_int8_quant((char*)m.d_arena + m.offsets["lq2.w"], 3072, 73728, g);
+            launch_sim_int8_quant((char*)m.d_arena + m.offsets["lqout.w"], 3072, 3072, g);
+            CK(cudaDeviceSynchronize());
+        }
         m.init_buffers(lq_only);
+        if (m.defer_save && !out_prefix.empty()) {
+            m.defer_host.resize(runs, nullptr);
+            for (int i = 0; i < runs; ++i) CK(cudaHostAlloc((void**)&m.defer_host[i], m.h_out_bytes, cudaHostAllocDefault));
+        }
         double load_s = now_s() - proc_t0;
         size_t free_init = 0, total_init = 0; CK(cudaMemGetInfo(&free_init, &total_init));
         double budget_check_bytes = (double)m.allocated_sum;
-        bool budget_ok = !budget_mib || budget_check_bytes <= (size_t)budget_mib * 1048576ULL;
+        bool budget_ok = (!budget_mib || budget_check_bytes <= (size_t)budget_mib * 1048576ULL) &&
+                         (!m.weight_cache_budget_bytes || m.resident_weight_bytes <= (size_t)m.weight_cache_budget_bytes);
+
+        if (profile_stages) {
+            m.enable_profiling();
+            Model::RunResult rr; m.run_once(false, "", rr);
+            std::ostringstream pj;
+            pj << "{\"loop_s\":" << rr.loop_wall << ",\"dit_s\":" << rr.dit_gpu << ",\"dec_s\":" << rr.dec_gpu << ",\"stages\":" << m.stage_profile_json() << "}\n";
+            if (!json_path.empty()) { std::ofstream po(json_path); po << pj.str(); }
+            std::cout << pj.str(); return 0;
+        }
 
         std::atomic<bool> stop_mon{false};
         std::atomic<uint64_t> peak_nvml{0};
@@ -712,8 +995,17 @@ int main(int argc, char** argv) {
             for (int i = 0; i < warmups; ++i) { Model::RunResult r; m.run_once(false, "", r); warm.push_back(r); fprintf(stderr, "[native] warmup %d loop=%.4f dit=%.4f dec=%.4f\n", i, r.loop_wall, r.dit_gpu, r.dec_gpu); }
             for (int i = 0; i < runs; ++i) {
                 std::string op = out_prefix.empty() ? "" : (out_prefix + ".steady_" + std::to_string(i) + ".u8");
-                Model::RunResult r; m.run_once(!op.empty(), op, r); steady.push_back(r);
+                Model::RunResult r; m.run_once(!op.empty(), op, r, i); steady.push_back(r);
                 fprintf(stderr, "[native] steady %d loop=%.4f gpu=%.4f dit=%.4f lq=%.4f dec=%.4f\n", i, r.loop_wall, r.total_gpu, r.dit_gpu, r.lq_gpu, r.dec_gpu);
+            }
+        }
+        if (m.defer_save && !out_prefix.empty()) {
+            for (int i = 0; i < runs; ++i) {
+                std::string op = out_prefix + ".steady_" + std::to_string(i) + ".u8";
+                FILE* f = fopen(op.c_str(), "wb");
+                if (!f) throw std::runtime_error("Cannot write deferred output");
+                if (fwrite(m.defer_host[i], 1, m.h_out_bytes, f) != m.h_out_bytes) throw std::runtime_error("Short deferred write");
+                fclose(f);
             }
         }
         stop_mon.store(true); if (mon.joinable()) mon.join();
@@ -735,11 +1027,20 @@ int main(int argc, char** argv) {
            << ",\"cuda_total_mib\":" << total_init / 1048576.0
            << ",\"cuda_free_end_mib\":" << free_end / 1048576.0
            << ",\"nvml_peak_used_mib\":" << peak_nvml.load() / 1048576.0
-           << ",\"weight_streaming\":" << (stream_weights ? "true" : "false")
+           << ",\"weight_streaming\":" << (stream_weights || layer_stream_flag ? "true" : "false")
+           << ",\"layer_weight_streaming\":" << (layer_stream_flag ? "true" : "false")
+           << ",\"resident_weight_cache_bytes\":" << (uint64_t)m.resident_weight_bytes
+           << ",\"resident_weight_cache_gib\":" << (double)m.resident_weight_bytes / 1073741824.0
+           << ",\"weight_cache_budget_bytes\":" << m.weight_cache_budget_bytes
+           << ",\"l2_persist_limit_bytes\":" << (uint64_t)actual_l2_limit
+           << ",\"layer_cache_resident_layers\":" << m.ls_resident_layers
            << ",\"partial_resident_pct\":" << partial_pct
-           << ",\"host_weight_pack_mib\":" << m.host_pack_bytes / 1048576.0
-           << ",\"pinned_host_bytes\":" << (uint64_t)((m.h_out_u8 ? (m.h_out_bytes + (size_t)48*16*60*80*2 + 512) : 0) + m.host_pack_bytes)
+           << ",\"host_weight_pack_mib\":" << (m.host_pack_bytes + m.host_layer_bytes) / 1048576.0
+           << ",\"pinned_host_bytes\":" << (uint64_t)((m.h_out_u8 ? (m.h_out_bytes + (size_t)48*16*60*80*2 + 512) : 0) + m.host_pack_bytes + m.host_layer_bytes + (m.defer_host.empty() ? 0ULL : (uint64_t)(m.defer_host.size() * m.h_out_bytes)))
+           << ",\"defer_save\":" << (m.defer_save ? "true" : "false")
            << ",\"budget_mib\":" << budget_mib_out << ",\"budget_ok\":" << (budget_ok ? "true" : "false")
+           << ",\"sim_int8_group\":" << sim_int8_group << ",\"sim_int8_lq\":" << (sim_int8_lq ? "true" : "false")
+           << ",\"defer_save_host_pinned_bytes\":" << (uint64_t)(m.defer_host.empty() ? 0 : m.defer_host.size() * m.h_out_bytes)
            << ",\"lq_only\":" << (lq_only ? "true" : "false")
            << ",\"warmups_loop_s\":" << "[";
         for (size_t i = 0; i < warm.size(); ++i) { if (i) js << ","; js << warm[i].loop_wall; }
@@ -757,7 +1058,7 @@ int main(int argc, char** argv) {
         if (!json_path.empty()) { std::ofstream o(json_path); o << js.str(); }
         std::cout << js.str();
         if (!budget_ok) {
-            fprintf(stderr, "Simulated budget exceeded: allocated %.1f MiB > budget %lld MiB\n", budget_check_bytes / 1048576.0, budget_mib);
+            fprintf(stderr, "Budget exceeded: allocated %.1f / budget %lld MiB; resident weight cache %.1f / weight cache budget %.1f MiB\n", budget_check_bytes / 1048576.0, budget_mib, m.resident_weight_bytes / 1048576.0, m.weight_cache_budget_bytes / 1048576.0);
             return 42;
         }
         return 0;

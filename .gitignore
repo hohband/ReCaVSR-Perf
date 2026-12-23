@@ -30,3 +30,5 @@ __pycache__/
 /vulkan_executor/evidence/*.bin
 /native_cuda/evidence/
 /vulkan_executor/evidence/
+/vulkan_executor/pack_*/
+/vulkan_executor/pack_b1*/

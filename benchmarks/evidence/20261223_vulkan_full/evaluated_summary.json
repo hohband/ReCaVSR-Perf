@@ -1,0 +1,117 @@
+{
+  "device": "AMD Radeon RX 9060 XT (remote win-6800xt, real 8GB hardware; driver 32.0.32029.2010, Vulkan 1.4.359)",
+  "prebuilt_binary": {
+    "path": "vulkan_executor/prebuilt/vk_b1_executor.exe",
+    "sha256": "e488fe1e13ed1e79239f8676242cce30913d1944690aa53ef44fa484b9b85ccb",
+    "bytes": 512512,
+    "static_imports": [
+      "KERNEL32.dll"
+    ],
+    "dynamic_runtime_modules": "vulkan-1.dll loader + AMD Vulkan ICD + OS DLLs"
+  },
+  "native_report": {
+    "mode": "vulkan_full_b1_model",
+    "device": "AMD Radeon RX 9060 XT",
+    "driver_version": 8389024,
+    "timing_method": "wall_clock_per_loop_with_batch2_sync_and_d2h",
+    "group": 128,
+    "lq_int8": true,
+    "f32_scales": true,
+    "host_stream_layers": 20,
+    "load_seconds": 3.9200438,
+    "device_local_allocated_bytes": 5289706496,
+    "device_local_peak_allocated_bytes": 5289706496,
+    "device_local_gib": 4.9264231,
+    "device_local_peak_gib": 4.9264231,
+    "device_local_heap_size_bytes": 8539602944,
+    "host_visible_persistent_bytes": 4468162560,
+    "budget_mib": 8192,
+    "budget_ok": true,
+    "steady_loop_wall_s": {
+      "median": 14.053463,
+      "min": 14.034653,
+      "max": 14.082991,
+      "values": [
+        14.074114,
+        14.053463,
+        14.035172,
+        14.034653,
+        14.041615,
+        14.082501,
+        14.082991
+      ]
+    },
+    "fps_from_wall_median": 4.340567
+  },
+  "steady_sha256_hashes": [
+    {
+      "file": "out.steady_0.u8",
+      "bytes": 224870400,
+      "sha256": "eb9092831c9ac393a34d08a483c9808861905377fe759e18b93a942ea106b0c2"
+    },
+    {
+      "file": "out.steady_1.u8",
+      "bytes": 224870400,
+      "sha256": "eb9092831c9ac393a34d08a483c9808861905377fe759e18b93a942ea106b0c2"
+    },
+    {
+      "file": "out.steady_2.u8",
+      "bytes": 224870400,
+      "sha256": "eb9092831c9ac393a34d08a483c9808861905377fe759e18b93a942ea106b0c2"
+    },
+    {
+      "file": "out.steady_3.u8",
+      "bytes": 224870400,
+      "sha256": "eb9092831c9ac393a34d08a483c9808861905377fe759e18b93a942ea106b0c2"
+    },
+    {
+      "file": "out.steady_4.u8",
+      "bytes": 224870400,
+      "sha256": "eb9092831c9ac393a34d08a483c9808861905377fe759e18b93a942ea106b0c2"
+    },
+    {
+      "file": "out.steady_5.u8",
+      "bytes": 224870400,
+      "sha256": "eb9092831c9ac393a34d08a483c9808861905377fe759e18b93a942ea106b0c2"
+    },
+    {
+      "file": "out.steady_6.u8",
+      "bytes": 224870400,
+      "sha256": "eb9092831c9ac393a34d08a483c9808861905377fe759e18b93a942ea106b0c2"
+    }
+  ],
+  "determinism_all_7_identical": true,
+  "external_pdh_adapter_dedicated_peak_bytes": 5337649152,
+  "external_pdh_adapter_dedicated_peak_gib": 4.971073150634766,
+  "external_pdh_note": "Windows GPU Adapter Memory Dedicated Usage counter sum; this final clean run (4.971 GiB) matches Vulkan device-local allocator bytes (4.926 GiB) closely. During some earlier runs a concurrent external process sm_vk.exe from another job inflated adapter-wide counters and WDDM budget pressure.",
+  "quality_full_model": {
+    "psnr_y_mean": 41.79006567043865,
+    "psnr_y_min": 28.979392585946933,
+    "psnr_y_worst_frame": 0,
+    "ssim_y_mean": 0.9932539219798087,
+    "ssim_y_min": 0.9668455102475122,
+    "rgb_psnr_mean": 41.485045959354906,
+    "mean_abs": 1.313890120709529,
+    "max_abs": 69.29508196721312,
+    "psnr_gate_pass": false,
+    "ssim_gate_pass": false,
+    "quality_gate_pass": false,
+    "array_sha256": "eb9092831c9ac393a34d08a483c9808861905377fe759e18b93a942ea106b0c2"
+  },
+  "quality_fd_control_on_cuda_latents": {
+    "psnr_y_mean": 45.789859800888955,
+    "psnr_y_min": 29.170136019364552,
+    "psnr_y_worst_frame": 0,
+    "ssim_y_mean": 0.9963497819271082,
+    "ssim_y_min": 0.9708668852055607,
+    "rgb_psnr_mean": 45.33544568490834,
+    "mean_abs": 0.8518784464295878,
+    "max_abs": 54.77049180327869,
+    "psnr_gate_pass": true,
+    "ssim_gate_pass": true,
+    "quality_gate_pass": true,
+    "array_sha256": "4d38be5871f333037dfc2721f1785a2208f5fa2ec3216289440c0e976271bce3"
+  },
+  "speed_beats_nvidia_trt_fp16_13_5718s": false,
+  "quality_gates_pass": false
+}

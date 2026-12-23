@@ -12,6 +12,7 @@ void launch_rms_rows(const void* x, void* out, const void* weight, int rows, int
 void launch_gated_residual(void* hidden, const void* proj, const void* gate, int rows, int N);
 void launch_ffn_residual(const void* cfloat, const void* bias, void* hidden, const void* gate, int rows, int N);
 void launch_bias_silu(const void* cfloat, const void* bias, void* out, long long n, int N);
+void launch_sim_int8_quant(void* w_bf, int N, int K, int G);
 void launch_gelu_bias(const void* cfloat, const void* bias, void* out, long long n, int N);
 void launch_swiglu_bias(const void* cfloat, const void* bias, void* out, int rows, int hiddenN);
 void launch_dit_q_prep(const void* qkv, const void* nq, const void* nk,
@@ -52,3 +53,5 @@ void launch_fd_pixels_u8(const void* sp2_out, void* out_u8, int step, int span, 
 void launch_dit_unpatch_noise(const void* cfloat, const void* bias, const void* noise, void* latents_full,
                               int T, int start_latent, int span, int lh, int lw);
 
+
+void set_fast_attention(int enabled);

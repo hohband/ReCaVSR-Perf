@@ -1,0 +1,31 @@
+{
+  "generated_local_time": "2026-12-23 18:05:25 +0800",
+  "branch": "other-model-opt",
+  "strict_base_commit": "dcafe7c0259bb4f830d01fb688003b3d772b7a53",
+  "prebuilt_binary": {
+    "path": "vulkan_executor/prebuilt/vk_b1_executor.exe",
+    "sha256": "e488fe1e13ed1e79239f8676242cce30913d1944690aa53ef44fa484b9b85ccb",
+    "bytes": 512512,
+    "static_imports": [
+      "KERNEL32.dll"
+    ],
+    "dynamic_runtime_modules": "vulkan-1.dll loader + AMD Vulkan ICD + OS DLLs"
+  },
+  "full_model_verified": true,
+  "full_model_deterministic_7_runs": true,
+  "full_model_quality_gate_pass": false,
+  "full_model_speed_beats_trt_fp16": false,
+  "fd_control_quality_gate_pass": true,
+  "note": "Full native Vulkan B1 completed and verified on real RX 9060 XT 8GB; deterministic and fits VRAM well under 8 GiB, but speed (~14.05s) and full-model mean quality (PSNR-Y 41.79, SSIM-Y 0.99325) did NOT meet targets. FD control on CUDA latents passes quality gates (45.79 / 0.99635).",
+  "files_sha256": {
+    "evaluated_summary.json": "ef38a8b421a79bb267749cccfc5acca740b21fa1e15393335911c94465488152",
+    "mma_peak_fp16.json": "5ba15584dcdf7c2d26b4a4fda96cfa792f15169c72fcf36a565389606a373eb6",
+    "native_vk_report.json": "6e15202759209d8b4f43797322305e6af62fbf8112f4a9e193e1480174e76c03",
+    "patched_weights_hash.txt": "3accc375abd75b8d712d7424b1a39b7821cbbaf7e4cdf2172c4698089f972df2",
+    "pdh_max_dedicated_bytes.txt": "003e6dc420518238d8c0b9d0a4a3345f321c49599048dbad46860fa5c80ebbc7",
+    "qkv_gemm_fp16_256pipe16_best.json": "e9ae36034333322abc50c54d1a2196a401cf0f5bacebaf72ca5ab1b8eb95fba2",
+    "run.log": "753b7e31bcd5806c60c0864fe4451ad1aac7092412ac787c6a735d91b5e131d1",
+    "steady_hashes.json": "08df6966659b63f279b65416cced12d40a5ead2d6ccc6432ce96257071d75e59",
+    "subgraph_and_stream_evidence.json": "05aad7d0e3d7bd5d499eb37f628860c48b27c01fd9201897650c6a3115c61259"
+  }
+}

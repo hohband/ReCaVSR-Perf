@@ -1,0 +1,20 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(push_constant) uniform PC { uint p[24]; } pc;
+float rbf(float v){ uint u=floatBitsToUint(v); uint r=(u+0x7FFFu+((u>>16u)&1u))&0xFFFF0000u; return uintBitsToFloat(r); }
+
+layout(set=0,binding=0) readonly buffer B0 { float16_t h0[]; };
+layout(set=0,binding=1) writeonly buffer B1 { float16_t h1[]; };
+layout(set=0,binding=6) readonly buffer F0 { float f0[]; };
+layout(local_size_x=256) in;
+shared float red[256];
+void main(){
+    uint row=gl_WorkGroupID.x; if(row>=pc.p[0]) return;
+    uint tid=gl_LocalInvocationIndex, N=pc.p[1];
+    uint xo=pc.p[4]+row*pc.p[2], yo=pc.p[5]+row*pc.p[3];
+    float sq=0.0; for(uint j=tid;j<N;j+=256u){ float v=float(h0[xo+j]); sq+=v*v; }
+    red[tid]=sq; barrier();
+    for(uint st=128u;st>0u;st>>=1u){ if(tid<st) red[tid]+=red[tid+st]; barrier(); }
+    float inv=1.0/sqrt(red[0]/float(N)+uintBitsToFloat(pc.p[7]));
+    for(uint j=tid;j<N;j+=256u) h1[yo+j]=float16_t(rbf(float(h0[xo+j])*inv*f0[pc.p[6]+j]));
+}

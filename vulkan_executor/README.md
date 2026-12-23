@@ -54,3 +54,19 @@ vk_gemm_bench.exe --mode single --spv gemm_fp16.spv --a single_a_fp16.bin --b si
 ## 结果摘要与证据
 
 详见 `docs/性能优化报告-20261223-other-model-opt.md` 和 `benchmarks/evidence/20261223_opt/vulkan_*.json`。关键事实：单 QKV 算子在 RX 9060 XT 上为 30.07 ms（13.56 TFLOPS），大矩阵约 12.8–13.8 TFLOPS，抽样行与 FP16 矩阵乘法参考 MAE 约 1e-7 量级；6 步 DiT 线性子图（1080 个 GEMM，不含 LQ/注意力/归一化/残差/FlashDecoder）compute-only 为 10.758 s，主机权重池流式为 18.546 s。显式 device-local Vulkan 分配峰值 0.659 GiB，外部 PDH Dedicated Usage 峰值 7.02 GiB（含驱动记账），低于 8 GiB，但完整 B1 速度/质量验收未完成。
+
+---
+
+## 2026-12-23 v2 更新：端到端原生 Vulkan B1 模型（真实 RX 9060 XT 8GB）
+
+新增完整模型执行器源码：`src/vk_b1_executor.cpp`、`src/vk_model_common.hpp`、24 个模型 shader（`shaders/model/`，预编译 `.spv` 在 `spv_model/`）以及预编译 `prebuilt/vk_b1_executor.exe`。
+静态导入仅 `KERNEL32.dll`；运行时只动态加载 `vulkan-1.dll`（Vulkan loader + AMD ICD + 系统 DLL），不使用 PyTorch/ORT/TRT/cuBLAS/cuDNN。
+
+### 结果定位（诚实说明）
+- 在真实 AMD RX 9060 XT 8GB 上完成 DiT（LQ + 30 层 + KV cache + local attention + cross attention + FFN）与 FlashDecoder 的完整端到端推理，7 个稳态输出 SHA-256 完全一致。
+- 设备常驻显存（Vulkan allocator）约 **4.93 GiB**，外部 Windows PDH 适配器显存峰值在同次干净运行中为 **4.97 GiB**，远低于 8 GiB 预算。
+- 稳态 loop wall（含 batch host sync 与 D2H）中位数约 **14.05 s**，**未达到** ≥NVIDIA（~7.1s）的速度目标，也略慢于 TRT FP16（13.57s）。
+- 全模型质量均值约 **PSNR-Y 41.79 / SSIM-Y 0.9932**，略低于冻结质量门（42.99 / 0.9940）。对照实验：将 CUDA 的 latents 输入同一 Vulkan FlashDecoder，得到 **PSNR-Y 45.79 / SSIM-Y 0.99635**，说明 FlashDecoder 实现满足质量门，差距主要来自 INT8 量化与 FP16/BF16 数值差异经 DiT 累积后的 latent 偏差。
+- 计算核心改进：FP16 coopmat GEMM 从 ~15 TFLOPS 提升到 ~44 TFLOPS（`gemm_fp16_256pipe16`），INT8 权重在 LDS 反量化后走 FP16 coopmat（~41 TFLOPS），6 步线性纯计算从 10.76s 降到 ~3.74–3.76s。
+
+详细数据、原始循环值、哈希与复现步骤见 `benchmarks/evidence/20261223_vulkan_full/` 和 `docs/性能优化报告-20261223-v2-other-model-opt.md`。

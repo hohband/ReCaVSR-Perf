@@ -1,0 +1,21 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(push_constant) uniform PC { uint p[24]; } pc;
+float rbf(float v){ uint u=floatBitsToUint(v); uint r=(u+0x7FFFu+((u>>16u)&1u))&0xFFFF0000u; return uintBitsToFloat(r); }
+
+layout(set=0,binding=0) readonly buffer B0 { float16_t h0[]; };
+layout(set=0,binding=1) writeonly buffer B1 { float16_t h1[]; };
+layout(local_size_x=256) in;
+void main(){
+    uint Kt=4u*3u*3u*2048u, mrows=pc.p[1], tid=gl_WorkGroupID.x*256u+gl_LocalInvocationIndex;
+    if(tid>=mrows*Kt) return;
+    uint row=tid/Kt, k=tid%Kt, mr=pc.p[0]+row, span=30u*40u, ot=mr/span, s=mr%span, y=s/40u, x=s%40u;
+    uint ci=k%2048u, rem=k/2048u, kw=rem%3u, kh=(rem/3u)%3u, kt=rem/9u;
+    int e2=int(pc.p[2]+2u*ot), f1=e2-3+int(kt); if(f1<0)f1=0;
+    int yin=int(y)*2+int(kh)-1, xin=int(x)*2+int(kw)-1; float v=0.0;
+    if(yin>=0&&yin<60&&xin>=0&&xin<80){
+        uint sf=(pc.p[3]>0u)?(uint(f1)%pc.p[3]):uint(f1);
+        v=float(h0[(sf*4800u+uint(yin)*80u+uint(xin))*2048u+ci]);
+    }
+    h1[row*Kt+k]=float16_t(rbf(v));
+}

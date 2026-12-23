@@ -51,7 +51,8 @@ int main(int argc, char** argv) {
         VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
         VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
         VkPhysicalDeviceCooperativeMatrixFeaturesKHR cmf{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR};
-        f2.pNext = &f11; f11.pNext = &f12; f12.pNext = &f13; f13.pNext = &cmf;
+        VkPhysicalDeviceShaderFloat8FeaturesEXT f8{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT8_FEATURES_EXT};
+        f2.pNext = &f11; f11.pNext = &f12; f12.pNext = &f13; f13.pNext = &cmf; cmf.pNext = &f8;
         vkGetPhysicalDeviceFeatures2(devs[d], &f2);
         uint32_t ne = 0; vkEnumerateDeviceExtensionProperties(devs[d], nullptr, &ne, nullptr);
         std::vector<VkExtensionProperties> exts(ne); vkEnumerateDeviceExtensionProperties(devs[d], nullptr, &ne, exts.data());
@@ -93,7 +94,7 @@ int main(int argc, char** argv) {
           << ",\"memory_heaps\":[{\"size\":" << mem.memoryHeaps[0].size << ",\"flags\":" << mem.memoryHeaps[0].flags << "}],\"memory_heaps_count\":" << mem.memoryHeapCount << ",\"memory_heaps_list\":[";
         for (uint32_t h = 0; h < mem.memoryHeapCount; ++h) { if (h) f << ","; f << "{\"size\":" << mem.memoryHeaps[h].size << ",\"flags\":" << mem.memoryHeaps[h].flags << "}"; }
         f << "],\"relevant_extensions\":["; bool first = true;
-        for (auto& e : exts) if (strstr(e.extensionName, "cooperative") || strstr(e.extensionName, "float16") || strstr(e.extensionName, "bf16") || strstr(e.extensionName, "bfloat") || strstr(e.extensionName, "int8") || strstr(e.extensionName, "subgroup")) { if (!first) f << ","; first = false; f << "\"" << e.extensionName << "\""; }
+        for (auto& e : exts) if (strstr(e.extensionName, "cooperative") || strstr(e.extensionName, "float") || strstr(e.extensionName, "bf16") || strstr(e.extensionName, "bfloat") || strstr(e.extensionName, "int8") || strstr(e.extensionName, "subgroup")) { if (!first) f << ","; first = false; f << "\"" << e.extensionName << "\""; }
         f << "]}" << (d + 1 < nd ? "," : "") << "\n";
     }
     f << "  ]\n}\n"; f.close();

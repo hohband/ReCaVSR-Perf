@@ -185,6 +185,27 @@ __global__ void k_gelu_bias(const float* c, const float* b, bf16* out, long long
     long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) out[i] = f2bf(gelu_tanh_f(bf2f(f2bf(c[i] + (b ? b[i % N] : 0.0f)))));
 }
+__global__ void k_sim_int8_quant(bf16* w, int K, int G) {
+    int n = blockIdx.y, g0 = blockIdx.x * G;
+    float v = (threadIdx.x < G) ? fabsf(__bfloat162float(w[n * (long long)K + g0 + threadIdx.x])) : 0.0f;
+    __shared__ float red[1024];
+    red[threadIdx.x] = v; __syncthreads();
+    for (int st = blockDim.x / 2; st > 0; st >>= 1) { if (threadIdx.x < st) red[threadIdx.x] = fmaxf(red[threadIdx.x], red[threadIdx.x + st]); __syncthreads(); }
+    float mx = red[0];
+    if (mx > 0.0f) {
+        float scale = mx / 127.0f;
+        if (threadIdx.x < G) {
+            float x = __bfloat162float(w[n * (long long)K + g0 + threadIdx.x]) / scale;
+            float q = fminf(127.0f, fmaxf(-127.0f, roundf(x)));
+            w[n * (long long)K + g0 + threadIdx.x] = __float2bfloat16(q * scale);
+        }
+    }
+}
+void launch_sim_int8_quant(void* w_bf, int N, int K, int G) {
+    dim3 grid(K / G, N);
+    k_sim_int8_quant<<<grid, G>>>((bf16*)w_bf, K, G);
+}
+
 void launch_gelu_bias(const void* cfloat, const void* bias, void* out, long long n, int N) {
     k_gelu_bias<<<(int)((n + 255) / 256), 256>>>((const float*)cfloat, (const float*)bias, (bf16*)out, n, N);
     CUDA_CHECK_KERNEL();
@@ -445,8 +466,10 @@ __global__ void k_attention_tile(const bf16* Q, const bf16* K, const bf16* V, bf
     int* sQsrc = ctrl + 2 * BM;      // BM
     int* sKy = ctrl + 3 * BM;        // BN
     int* sKx = ctrl + 3 * BM + BN;   // BN
-    int* sBounds = ctrl + 3 * BM + 2 * BN; // 8
-    float* sM = reinterpret_cast<float*>(sBounds + 8);
+    int* sValid = ctrl + 3 * BM + 2 * BN; // BN
+    int* sBounds = sValid + BN;           // 8
+    long long* sRowOff = reinterpret_cast<long long*>((reinterpret_cast<uintptr_t>(sBounds + 8) + 15) & ~uintptr_t(15));
+    float* sM = reinterpret_cast<float*>(sRowOff + BN);
     float* sD = sM + NW * 16;
     float* sCorr = sD + NW * 16;
 
@@ -528,33 +551,34 @@ __global__ void k_attention_tile(const bf16* Q, const bf16* K, const bf16* V, bf
     const float* myScoreBase = nullptr;
 
     auto do_tile = [&](int p0, int plane, int Nrect, int cols_rect, int uy0, int ux0) {
-        // Cooperative gather of K/V candidate tile into shared memory.
-        for (int kj = tid >> 2; kj < BN; kj += (blockDim.x >> 2)) {
-            int qpart = tid & 3;
-            int idx = p0 + kj;
-            int ky = 0, kx = 0;
-            bool vk = idx < Nrect;
+        // Compute per-key offsets/validity once, then coalesced 16-byte vector loads into LDS.
+        for (int kj = tid; kj < BN; kj += blockDim.x) {
+            int idx = p0 + kj, ky = 0, kx = 0;
+            bool vk = (idx < Nrect);
             long long ctx_row = 0;
-            // Cross mode is selected by ww < 0.
             if (ww < 0) {
-                vk = (idx < nctx);
-                ctx_row = idx;
+                vk = (idx < nctx); ctx_row = idx;
             } else {
                 int rr = idx / cols_rect, cc = idx % cols_rect;
                 ky = uy0 + rr; kx = ux0 + cc;
                 vk = (idx < Nrect) && ky >= 0 && ky < H && kx >= 0 && kx < W;
                 ctx_row = (long long)plane * H * PW + (long long)ky * PW + kx;
             }
-            if (qpart == 0) { sKy[kj] = ky; sKx[kj] = kx; }
-            const bf16* kp = K + ctx_row * ldkv + kv_head * D;
-            const bf16* vp = V + ctx_row * ldkv + kv_head * D;
-            int dstart = qpart * (D / 4);
-            for (int d = dstart; d < dstart + D / 4; ++d) {
-                bf16 kval = vk ? kp[d] : bf16(0);
-                bf16 vval = vk ? vp[d] : bf16(0);
-                sK[kj * LDK + d] = kval;
-                sV[kj * LDK + d] = vval;
+            sKy[kj] = ky; sKx[kj] = kx; sValid[kj] = vk ? 1 : 0;
+            sRowOff[kj] = (vk ? ctx_row : 0) * (long long)ldkv + (vk ? (long long)kv_head * D : 0);
+        }
+        __syncthreads();
+        constexpr int VPR = D / 8; // uint4 = 8 bf16
+        for (int v = tid; v < BN * VPR; v += blockDim.x) {
+            int kj = v / VPR, d = (v % VPR) * 8;
+            bool ok = sValid[kj] != 0;
+            uint4 kv4 = make_uint4(0, 0, 0, 0), vv4 = make_uint4(0, 0, 0, 0);
+            if (ok) {
+                kv4 = *reinterpret_cast<const uint4*>(K + sRowOff[kj] + d);
+                vv4 = *reinterpret_cast<const uint4*>(V + sRowOff[kj] + d);
             }
+            *reinterpret_cast<uint4*>(sK + kj * LDK + d) = kv4;
+            *reinterpret_cast<uint4*>(sV + kj * LDK + d) = vv4;
         }
         __syncthreads();
 
@@ -680,7 +704,7 @@ static size_t attention_smem_bytes() {
     constexpr int PR_BYTES = NW * 16 * LDS * sizeof(bf16);
     constexpr int WORK_BYTES = ((Q_BYTES > (SC_BYTES + PR_BYTES) ? Q_BYTES : (SC_BYTES + PR_BYTES)) + 255) & ~255;
     constexpr int KV_BYTES = BN * LDK * sizeof(bf16);
-    int ctrl_bytes = (5 * BM + 2 * BN + 16) * sizeof(int) + (3 * NW * 16) * sizeof(float) + 256;
+    int ctrl_bytes = (5 * BM + 4 * BN + 32) * sizeof(int) + (3 * NW * 16) * sizeof(float) + 512;
     return WORK_BYTES + 2 * KV_BYTES + ctrl_bytes;
 }
 
@@ -706,18 +730,241 @@ static void launch_attn_common(const void* Q, const void* K, const void* V, void
     CUDA_CHECK_KERNEL();
 }
 
+// Register-softmax WMMA attention: score -> P fragments in registers, no shared score/prob state.
+static bool g_fast_attention = true;
+void set_fast_attention(int enabled) { g_fast_attention = (enabled != 0); }
+
+template <int D, bool FLASH_MODE>
+__global__ __launch_bounds__(WmmaConfig<D>::BM * 2, 2) void k_attention_reg(const bf16* __restrict__ Q, const bf16* __restrict__ K, const bf16* __restrict__ V,
+                               bf16* __restrict__ O, int q_tokens, int H, int W, int PW, int num_planes, int nctx,
+                               int ldq, int ldkv, int ldo, int wh, int ww, int sg_per_wg) {
+    using namespace nvcuda;
+    constexpr int BM = WmmaConfig<D>::BM, BH = WmmaConfig<D>::BH, BW = WmmaConfig<D>::BW, BN = WmmaConfig<D>::BN;
+    constexpr int NW = BM / 16, NT = BN / 16, LDQ = D + 8, LDK = D + 8;
+    constexpr int Q_BYTES = BM * LDQ * sizeof(bf16);
+    constexpr int KV_BYTES = 2 * BN * LDK * sizeof(bf16);
+    constexpr int WORK_BYTES = ((Q_BYTES > KV_BYTES ? Q_BYTES : KV_BYTES) + 255) & ~255;
+
+    extern __shared__ __align__(16) unsigned char smem[];
+    bf16* sQ = reinterpret_cast<bf16*>(smem); // reused as sK below
+    bf16* sK = reinterpret_cast<bf16*>(smem);
+    bf16* sV = sK + BN * LDK;
+    int* ctrl = reinterpret_cast<int*>(smem + WORK_BYTES);
+    int* sQy = ctrl, *sQx = ctrl + BM, *sQsrc = ctrl + 2 * BM;
+    int* sBounds = ctrl + 3 * BM;       // 8 ints
+    int* sKy = sBounds + 8;             // BN ints
+    int* sKx = sKy + BN;                // BN ints
+
+    const int tid = threadIdx.x, lane = tid & 31, wid = tid >> 5, head = blockIdx.y;
+    const int kv_head = head / (FLASH_MODE ? 4 : 1);
+    const int tilesY = (H + BH - 1) / BH, tilesX = (W + BW - 1) / BW, tilesPerFrame = tilesY * tilesX;
+    const int tile_id = blockIdx.x, t_frame = tile_id / tilesPerFrame, tr = tile_id % tilesPerFrame;
+    const int ty = (tr / tilesX) * BH, tx = (tr % tilesX) * BW;
+
+    for (int r = tid; r < BM; r += blockDim.x) {
+        int dy = r / BW, dx = r % BW, qy = ty + dy, qx = tx + dx;
+        bool good = (t_frame * H * W + qy * W + qx < q_tokens) && qy < H && qx < W;
+        sQy[r] = good ? qy : -1; sQx[r] = qx; sQsrc[r] = good ? (t_frame * H * W + qy * W + qx) : 0;
+    }
+    __syncthreads();
+    for (int e = tid; e < BM * D; e += blockDim.x) {
+        int r = e / D, d = e % D;
+        sQ[r * LDQ + d] = (sQy[r] >= 0) ? Q[(long long)sQsrc[r] * ldq + head * D + d] : bf16(0);
+    }
+    __syncthreads();
+    wmma::fragment<wmma::matrix_a, 16, 16, 16, bf16, wmma::row_major> qa[D / 16];
+#pragma unroll
+    for (int kk = 0; kk < D / 16; ++kk) wmma::load_matrix_sync(qa[kk], sQ + (wid * 16) * LDQ + kk * 16, LDQ);
+    // sQ/sK now alias; last CTA barrier after bounds ensures all warps finished reading sQ.
+    if (tid == 0) {
+        int miny = H, maxy = 0, minx = W, maxx = 0;
+        for (int r = 0; r < BM; ++r) if (sQy[r] >= 0) {
+            miny = min(miny, sQy[r]); maxy = max(maxy, sQy[r]); minx = min(minx, sQx[r]); maxx = max(maxx, sQx[r]);
+        }
+        int uy0, uy1, ux0, ux1;
+        if (ww < 0) { uy0 = 0; uy1 = 1; ux0 = 0; ux1 = 1; }
+        else if (FLASH_MODE) {
+            uy0 = max(0, miny - wh / 2); uy1 = min(H, maxy + (wh + 1) / 2);
+            ux0 = max(0, minx - ww / 2); ux1 = min(W, maxx + (ww + 1) / 2);
+        } else {
+            uy0 = min(max(miny - wh / 2, 0), H - wh); uy1 = min(H, min(max(maxy - wh / 2, 0), H - wh) + wh);
+            ux0 = min(max(minx - ww / 2, 0), W - ww); ux1 = min(W, min(max(maxx - ww / 2, 0), W - ww) + ww);
+        }
+        sBounds[0] = uy0; sBounds[1] = uy1; sBounds[2] = ux0; sBounds[3] = ux1;
+        sBounds[4] = max(1, ux1 - ux0); sBounds[5] = max(0, uy1 - uy0) * max(0, ux1 - ux0);
+    }
+    __syncthreads();
+
+    const int g = lane >> 2, rla = wid * 16 + g, rlb = rla + 8;
+    const int qya = sQy[rla], qyb = sQy[rlb];
+    const bool vqa = qya >= 0, vqb = qyb >= 0;
+    const float qxa = vqa ? (float)sQx[rla] : 0.0f, qxb = vqb ? (float)sQx[rlb] : 0.0f;
+    const long long qsrc_a = sQsrc[rla], qsrc_b = sQsrc[rlb];
+    float top_a = 0, left_a = 0, top_b = 0, left_b = 0;
+    if (!FLASH_MODE && ww >= 0) {
+        top_a = (float)min(max(qya - wh / 2, 0), H - wh); left_a = (float)min(max(qya - ww / 2, 0), W - ww);
+        top_b = (float)min(max(qyb - wh / 2, 0), H - wh); left_b = (float)min(max(qyb - ww / 2, 0), W - ww);
+    }
+
+    wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc[D / 16];
+#pragma unroll
+    for (int i = 0; i < D / 16; ++i) wmma::fill_fragment(acc[i], 0.0f);
+    float M_a = -INFINITY, M_b = -INFINITY, D_a = 0.0f, D_b = 0.0f;
+    const float scale_log2e = (D == 128 ? 0.08838834764831845f : 0.125f) * 1.4426950408889634f;
+    const int uy0 = sBounds[0], ux0 = sBounds[2], Nrect = sBounds[5], cols_rect = sBounds[4];
+    (void)uy0;
+
+    auto do_tile = [&](int p0, int plane, int nrect_local) {
+        constexpr int VPR = D / 8;
+        for (int v = tid; v < BN * VPR; v += blockDim.x) {
+            int kj = v / VPR, d = (v % VPR) * 8;
+            int idx = p0 + kj, ky = 0, kx = 0;
+            bool vk; long long crow = 0;
+            if (ww < 0) { vk = (idx < nctx); crow = idx; }
+            else {
+                int rr = idx / cols_rect, cc = idx % cols_rect;
+                ky = uy0 + rr; kx = ux0 + cc;
+                vk = (idx < nrect_local) && ky >= 0 && ky < H && kx >= 0 && kx < W;
+                crow = (long long)plane * H * PW + (long long)ky * PW + kx;
+            }
+            if ((v % VPR) == 0) { sKy[kj] = ky; sKx[kj] = kx; }
+            uint4 ka = make_uint4(0,0,0,0), va = make_uint4(0,0,0,0);
+            if (vk) {
+                ka = *reinterpret_cast<const uint4*>(K + crow * ldkv + kv_head * D + d);
+                va = *reinterpret_cast<const uint4*>(V + crow * ldkv + kv_head * D + d);
+            }
+            *reinterpret_cast<uint4*>(sK + kj * LDK + d) = ka;
+            *reinterpret_cast<uint4*>(sV + kj * LDK + d) = va;
+        }
+        __syncthreads();
+
+        wmma::fragment<wmma::accumulator, 16, 16, 16, float> sc[NT];
+        float ma = -INFINITY, mb = -INFINITY;
+#pragma unroll
+        for (int nt = 0; nt < NT; ++nt) {
+            wmma::fragment<wmma::matrix_b, 16, 16, 16, bf16, wmma::col_major> kb;
+            wmma::fill_fragment(sc[nt], 0.0f);
+#pragma unroll
+            for (int kk = 0; kk < D / 16; ++kk) {
+                wmma::load_matrix_sync(kb, sK + (nt * 16) * LDK + kk * 16, LDK);
+                wmma::mma_sync(sc[nt], qa[kk], kb, sc[nt]);
+            }
+#pragma unroll
+            for (int z = 0; z < 8; ++z) {
+                int col = nt * 16 + (lane & 3) * 2 + (z & 1) + ((z & 4) ? 8 : 0);
+                int idx = p0 + col, ky = sKy[col], kx = sKx[col];
+                bool isb = (z & 2) != 0;
+                float qy = isb ? (float)qyb : (float)qya, qx = isb ? qxb : qxa;
+                bool vq = isb ? vqb : vqa;
+                float t = isb ? top_b : top_a, l = isb ? left_b : left_a;
+                bool allowed = vq && (ww < 0 ? (idx < nctx) : (idx < nrect_local && ky >= 0 && ky < H && kx >= 0 && kx < W && (FLASH_MODE ? (ky >= qy - wh / 2 && ky < qy + wh / 2 && kx >= qx - ww / 2 && kx < qx + ww / 2) : (ky >= t && ky < t + wh && kx >= l && kx < l + ww))));
+                float v = allowed ? (sc[nt].x[z] * scale_log2e) : -INFINITY;
+                sc[nt].x[z] = v;
+                if (!isb) ma = max(ma, v); else mb = max(mb, v);
+            }
+        }
+        // Reduce row maxima inside each 4-lane row group (lanes 4g..4g+3).
+        ma = max(ma, __shfl_xor_sync(0xffffffffu, ma, 1)); ma = max(ma, __shfl_xor_sync(0xffffffffu, ma, 2));
+        mb = max(mb, __shfl_xor_sync(0xffffffffu, mb, 1)); mb = max(mb, __shfl_xor_sync(0xffffffffu, mb, 2));
+        float nma = max(M_a, ma), nmb = max(M_b, mb);
+        float sa_max = (nma == -INFINITY) ? 0.0f : nma, sb_max = (nmb == -INFINITY) ? 0.0f : nmb;
+        float ca = (M_a == -INFINITY) ? 0.0f : exp2f(M_a - sa_max);
+        float cb = (M_b == -INFINITY) ? 0.0f : exp2f(M_b - sb_max);
+        M_a = nma; M_b = nmb;
+
+        wmma::fragment<wmma::matrix_a, 16, 16, 16, bf16, wmma::row_major> pf[NT];
+        float psa = 0.0f, psb = 0.0f;
+#pragma unroll
+        for (int nt = 0; nt < NT; ++nt) {
+#pragma unroll
+            for (int z = 0; z < 8; ++z) {
+                bool isb = (z & 2) != 0;
+                float p = exp2f(sc[nt].x[z] - (isb ? sb_max : sa_max));
+                pf[nt].x[z] = f2bf(p);
+                if (!isb) psa += p; else psb += p;
+            }
+        }
+        psa += __shfl_xor_sync(0xffffffffu, psa, 1); psa += __shfl_xor_sync(0xffffffffu, psa, 2);
+        psb += __shfl_xor_sync(0xffffffffu, psb, 1); psb += __shfl_xor_sync(0xffffffffu, psb, 2);
+        D_a = D_a * ca + psa; D_b = D_b * cb + psb;
+
+#pragma unroll
+        for (int ntd = 0; ntd < D / 16; ++ntd) {
+#pragma unroll
+            for (int z = 0; z < 8; ++z) acc[ntd].x[z] *= (z & 2) ? cb : ca;
+#pragma unroll
+            for (int kt = 0; kt < NT; ++kt) {
+                wmma::fragment<wmma::matrix_b, 16, 16, 16, bf16, wmma::row_major> vb;
+                wmma::load_matrix_sync(vb, sV + (kt * 16) * LDK + ntd * 16, LDK);
+                wmma::mma_sync(acc[ntd], pf[kt], vb, acc[ntd]);
+            }
+        }
+        __syncthreads();
+    };
+
+    if (ww < 0) {
+        for (int p0 = 0; p0 < nctx; p0 += BN) do_tile(p0, 0, nctx);
+    } else {
+        for (int p = 0; p < num_planes; ++p) for (int p0 = 0; p0 < Nrect; p0 += BN) do_tile(p0, p, Nrect);
+    }
+
+#pragma unroll
+    for (int nt = 0; nt < D / 16; ++nt) {
+#pragma unroll
+        for (int z = 0; z < 8; z += 2) {
+            bool isb = (z & 2) != 0;
+            long long orow = isb ? qsrc_b : qsrc_a;
+            float den = max(isb ? D_b : D_a, 1e-20f);
+            bool ok = isb ? vqb : vqa;
+            int cbase = nt * 16 + (lane & 3) * 2 + ((z & 4) ? 8 : 0);
+            if (ok) {
+                O[orow * ldo + head * D + cbase] = f2bf(acc[nt].x[z] / den);
+                O[orow * ldo + head * D + cbase + 1] = f2bf(acc[nt].x[z + 1] / den);
+            }
+        }
+    }
+}
+
+template <int D, bool FLASH_MODE>
+static void launch_reg_attn(const void* Q, const void* K, const void* V, void* O,
+                            int QT, int H, int W, int PW, int num_planes, int heads, int wh, int ww, int nctx) {
+    constexpr int BH = WmmaConfig<D>::BH, BW = WmmaConfig<D>::BW;
+    int tiles = ((H + BH - 1) / BH) * ((W + BW - 1) / BW) * QT;
+    size_t q_bytes = WmmaConfig<D>::BM * (D + 8) * sizeof(bf16);
+    size_t kv_bytes = 2ULL * WmmaConfig<D>::BN * (D + 8) * sizeof(bf16);
+    size_t work = ((q_bytes > kv_bytes ? q_bytes : kv_bytes) + 255) & ~size_t(255);
+    size_t smem = work + ((3 * WmmaConfig<D>::BM + 2 * WmmaConfig<D>::BN + 8) * 4) + 64;
+    static bool init = false;
+    if (!init) {
+        cudaFuncSetAttribute(k_attention_reg<D, FLASH_MODE>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)smem);
+        cudaFuncAttributes attr{}; cudaFuncGetAttributes(&attr, k_attention_reg<D, FLASH_MODE>);
+        (void)attr;
+        init = true;
+    }
+    int ldq = D * heads, ldo = D * heads, ldkv = (ww < 0 ? 3072 : (FLASH_MODE ? 128 : 3072));
+    dim3 grid(tiles, heads);
+    k_attention_reg<D, FLASH_MODE><<<grid, WmmaConfig<D>::BM * 2, smem>>>((const bf16*)Q, (const bf16*)K, (const bf16*)V, (bf16*)O,
+        QT * H * W, H, W, PW, num_planes, nctx, ldq, ldkv, ldo, wh, ww, 0);
+    CUDA_CHECK_KERNEL();
+}
+
+
 void launch_self_attention_dit(const void* Q, const void* ctxK, const void* ctxV, void* O,
                                int QT, int H, int W, int PW, int num_planes, int heads, int wh, int ww) {
-    launch_attn_common<128, false>(Q, ctxK, ctxV, O, QT, H, W, PW, num_planes, heads, wh, ww, 0);
+    if (g_fast_attention) launch_reg_attn<128, false>(Q, ctxK, ctxV, O, QT, H, W, PW, num_planes, heads, wh, ww, 0);
+    else launch_attn_common<128, false>(Q, ctxK, ctxV, O, QT, H, W, PW, num_planes, heads, wh, ww, 0);
 }
 void launch_cross_attention_dit(const void* Q, const void* crossK, const void* crossV, void* O,
                                 int QT, int H, int W, int heads, int nctx) {
-    launch_attn_common<128, false>(Q, crossK, crossV, O, QT, H, W, W, 1, heads, 22, -1, nctx);
+    if (g_fast_attention) launch_reg_attn<128, false>(Q, crossK, crossV, O, QT, H, W, W, 1, heads, 22, -1, nctx);
+    else launch_attn_common<128, false>(Q, crossK, crossV, O, QT, H, W, W, 1, heads, 22, -1, nctx);
 }
 void launch_self_attention_fd(const void* Q, const void* ctxK, const void* ctxV, void* O,
                               int QT, int H, int W, int PW, int num_planes) {
-    launch_attn_common<64, true>(Q, ctxK, ctxV, O, QT, H, W, PW, num_planes, 8, 24, 24, 0);
+    if (g_fast_attention) launch_reg_attn<64, true>(Q, ctxK, ctxV, O, QT, H, W, PW, num_planes, 8, 24, 24, 0);
+    else launch_attn_common<64, true>(Q, ctxK, ctxV, O, QT, H, W, PW, num_planes, 8, 24, 24, 0);
 }
+
 
 // ------------------------------ FlashDecoder helpers ------------------------------
 

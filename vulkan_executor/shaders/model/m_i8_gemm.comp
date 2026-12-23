@@ -1,0 +1,88 @@
+#version 450
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(local_size_x = 768) in;
+layout(set = 0, binding = 0) readonly buffer ABuf { f16vec4 a4[]; };      // FP16 activations
+layout(set = 0, binding = 2) buffer CBuf { float16_t c[]; };             // FP16 output
+layout(set = 0, binding = 3) readonly buffer SBuf { float s32[]; };   // FP16 scales [K/128, N]
+layout(set = 0, binding = 6) readonly buffer BiasBuf { float bias[]; };
+layout(set = 0, binding = 8) readonly buffer BBuf { uint b32[]; };        // INT8 weights [K,N] packed 4/uint
+layout(push_constant) uniform PC { uint p[24]; } pc;
+float rbf(float v){ uint u=floatBitsToUint(v); uint r=(u+0x7FFFu+((u>>16u)&1u))&0xFFFF0000u; return uintBitsToFloat(r); }
+// p: 0 M,1 N,2 K,3 flags(bit0 bias; bits8-15 act:0 none,1 gelu,2 silu),4 a_off,5 b_byte_off,6 c_off,7 s_off,8 bias_off
+shared float16_t sa[2 * 3072];
+shared float16_t sb[2 * 4096];
+uint g_pm, g_pn;
+
+float gelu_tanh(float x) { return 0.5f*x*(1.0f+tanh(0.7978845608f*(x+0.044715f*x*x*x))); }
+
+void store_elem(uint r, uint col, float v, uint flag) {
+    if (r >= pc.p[0] || col >= pc.p[1]) return;
+    if ((flag & 1u) != 0u) v += bias[pc.p[8] + col];
+    v = rbf(v);
+    uint act = (flag >> 8u) & 255u;
+    if (act == 1u) v = gelu_tanh(v); else if (act == 2u) v = v / (1.0f + exp(-v));
+    c[pc.p[6] + r * pc.p[1] + col] = float16_t(rbf(v));
+}
+void store_direct(coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> av, uint rblk, uint cblk, uint flag) {
+    uint l = gl_SubgroupInvocationID, sg = gl_SubgroupID;
+    uint row0 = ((l >> 4u) & 1u) * 8u + (l >> 5u) * 4u;
+    uint gm = g_pm * 192u + (sg % 3u) * 64u + rblk * 16u + row0;
+    uint gn = g_pn * 256u + (sg / 3u) * 64u + cblk * 16u + (l & 15u);
+    store_elem(gm, gn, av[0], flag); store_elem(gm+1u, gn, av[1], flag);
+    store_elem(gm+2u, gn, av[2], flag); store_elem(gm+3u, gn, av[3], flag);
+}
+void load_tile(uint buf, uint k0) {
+    uint aoff = buf * 3072u, boff = buf * 4096u, tid = gl_LocalInvocationIndex, n0 = g_pn * 256u;
+    for (uint vi = tid; vi < 768u; vi += 768u) {
+        uint r = vi >> 2u, c4 = (vi & 3u) * 4u, ar = min(g_pm*192u + r, pc.p[0] - 1u), ak = min(k0 + c4, pc.p[2] - 4u);
+        f16vec4 v = a4[(pc.p[4] + ar * pc.p[2] + ak) >> 2u];
+        uint o = aoff + r * 16u + c4; sa[o]=v.x; sa[o+1u]=v.y; sa[o+2u]=v.z; sa[o+3u]=v.w;
+    }
+    for (uint vi = tid; vi < 1024u; vi += 768u) {
+        uint k = vi >> 6u, c4 = (vi & 63u) * 4u, bn4 = min(n0 + c4, pc.p[1] - 4u);
+        uint bi = pc.p[5] + (k0 + k) * pc.p[1] + bn4;
+        uint pk = b32[bi >> 2u];
+        int q0 = int(pk << 24u) >> 24, q1 = int(pk << 16u) >> 24, q2 = int(pk << 8u) >> 24, q3 = int(pk) >> 24;
+        uint sb0 = pc.p[7] + (k0 / 128u) * pc.p[1] + bn4;
+        float sc0 = s32[sb0], sc1 = s32[sb0 + 1u], sc2 = s32[sb0 + 2u], sc3 = s32[sb0 + 3u];
+        uint o = boff + k * 256u + c4;
+        sb[o] = float16_t(rbf(float(q0)*sc0)); sb[o+1u] = float16_t(rbf(float(q1)*sc1)); sb[o+2u] = float16_t(rbf(float(q2)*sc2)); sb[o+3u] = float16_t(rbf(float(q3)*sc3));
+    }
+}
+void main() {
+    const uint gridN = (pc.p[1] + 255u) / 256u, gridM = (pc.p[0] + 191u) / 192u;
+    uint tidLin = gl_WorkGroupID.y * gridN + gl_WorkGroupID.x;
+    const uint GROUP_M = 8u, numInGroup = GROUP_M * gridN;
+    uint groupId = tidLin / numInGroup, firstM = groupId * GROUP_M, groupSize = min(gridM - firstM, GROUP_M);
+    g_pm = firstM + (tidLin % groupSize); g_pn = (tidLin % numInGroup) / groupSize;
+    const uint sg = gl_SubgroupID, rb = (sg % 3u) * 64u, cb = (sg / 3u) * 64u, flag = pc.p[3];
+    load_tile(0u, 0u); barrier(); uint cur = 0u;
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> z = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c00=z,c01=z,c02=z,c03=z,c10=z,c11=z,c12=z,c13=z,c20=z,c21=z,c22=z,c23=z,c30=z,c31=z,c32=z,c33=z;
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> ma0,ma1,ma2,ma3;
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> mb0,mb1,mb2,mb3;
+    for (uint k0 = 0u; k0 < pc.p[2]; k0 += 16u) {
+        if (k0 + 16u < pc.p[2]) load_tile(cur ^ 1u, k0 + 16u);
+        uint aoff = cur * 3072u, boff = cur * 4096u;
+        coopMatLoad(ma0, sa, aoff + (rb + 0u) * 16u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+        coopMatLoad(ma1, sa, aoff + (rb + 16u) * 16u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+        coopMatLoad(ma2, sa, aoff + (rb + 32u) * 16u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+        coopMatLoad(ma3, sa, aoff + (rb + 48u) * 16u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+        coopMatLoad(mb0, sb, boff + cb + 0u, 256u, gl_CooperativeMatrixLayoutRowMajor);
+        c00=coopMatMulAdd(ma0,mb0,c00); c10=coopMatMulAdd(ma1,mb0,c10); c20=coopMatMulAdd(ma2,mb0,c20); c30=coopMatMulAdd(ma3,mb0,c30);
+        coopMatLoad(mb1, sb, boff + cb + 16u, 256u, gl_CooperativeMatrixLayoutRowMajor);
+        c01=coopMatMulAdd(ma0,mb1,c01); c11=coopMatMulAdd(ma1,mb1,c11); c21=coopMatMulAdd(ma2,mb1,c21); c31=coopMatMulAdd(ma3,mb1,c31);
+        coopMatLoad(mb2, sb, boff + cb + 32u, 256u, gl_CooperativeMatrixLayoutRowMajor);
+        c02=coopMatMulAdd(ma0,mb2,c02); c12=coopMatMulAdd(ma1,mb2,c12); c22=coopMatMulAdd(ma2,mb2,c22); c32=coopMatMulAdd(ma3,mb2,c32);
+        coopMatLoad(mb3, sb, boff + cb + 48u, 256u, gl_CooperativeMatrixLayoutRowMajor);
+        c03=coopMatMulAdd(ma0,mb3,c03); c13=coopMatMulAdd(ma1,mb3,c13); c23=coopMatMulAdd(ma2,mb3,c23); c33=coopMatMulAdd(ma3,mb3,c33);
+        barrier(); cur ^= 1u;
+    }
+    store_direct(c00,0u,0u,flag); store_direct(c01,0u,1u,flag); store_direct(c02,0u,2u,flag); store_direct(c03,0u,3u,flag);
+    store_direct(c10,1u,0u,flag); store_direct(c11,1u,1u,flag); store_direct(c12,1u,2u,flag); store_direct(c13,1u,3u,flag);
+    store_direct(c20,2u,0u,flag); store_direct(c21,2u,1u,flag); store_direct(c22,2u,2u,flag); store_direct(c23,2u,3u,flag);
+    store_direct(c30,3u,0u,flag); store_direct(c31,3u,1u,flag); store_direct(c32,3u,2u,flag); store_direct(c33,3u,3u,flag);
+}

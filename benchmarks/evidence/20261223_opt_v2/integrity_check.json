@@ -1,0 +1,216 @@
+{
+  "weights_and_code_sha256_ok": true,
+  "weights_details": {
+    "transformer.safetensors": {
+      "path": "checkpoints/transformer.safetensors",
+      "sha256": "a43bc91689de37d286bfb1068e90049b2e121bbabb1cf4e6f5e9a801107e23ae",
+      "matches_reference": true
+    },
+    "flashdecoder.safetensors": {
+      "path": "checkpoints/flashdecoder.safetensors",
+      "sha256": "f4feb3e7b0b65f98e15bb709a1ba28dfaada7c06bf7fc0ce4cdbcb58803034e8",
+      "matches_reference": true
+    },
+    "prompt.safetensors": {
+      "path": "checkpoints/prompt.safetensors",
+      "sha256": "325ee3b5ec7d8bd43bc7ab186be5272dec0877c04e7c01a46fd0893260c9c6a5",
+      "matches_reference": true
+    },
+    "model_config.json": {
+      "path": "checkpoints/model_config.json",
+      "sha256": "00508a746df4417f71aa1a8d433de862f0c938b1c309df0c73d34b1d205468e7",
+      "matches_reference": true
+    },
+    "flashdecoder_config.json": {
+      "path": "checkpoints/flashdecoder_config.json",
+      "sha256": "ab4ba793589431951ad7c39f037676b5b16915be4dba00cc95093bc1041a05e6",
+      "matches_reference": true
+    },
+    "vae_config.json": {
+      "path": "checkpoints/vae_config.json",
+      "sha256": "687deddcf2b123e412a93e00ce5b29fc4b1dc2fa6c553d5cea0a6637c3e131c7",
+      "matches_reference": true
+    },
+    "recavsr_infer/runtime/transformer.py": {
+      "path": "recavsr_infer/runtime/transformer.py",
+      "sha256": "0f7bc45f3e51b23fc572cce267257d377af1a40bc4d9f5f29cd3f93d74718ea3",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/__init__.py": {
+      "path": "recavsr_infer/__init__.py",
+      "sha256": "9b90ef27536e972fb890cde63f5c1f1ebc732ffcba7f13a078e9051649c6f0bb",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/color_fix.py": {
+      "path": "recavsr_infer/color_fix.py",
+      "sha256": "545b055d52de5462928326090a6ae2593de83f1fdc4f1a964cf12abeb92e857b",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/kernels/__init__.py": {
+      "path": "recavsr_infer/kernels/__init__.py",
+      "sha256": "44356d83591f29e4e36fe27e283bfc21f055c0a799df85e98ff68a6e086ec7d7",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/kernels/local_attention.py": {
+      "path": "recavsr_infer/kernels/local_attention.py",
+      "sha256": "09ccd342b56ab8ae6592640c3215a8ba772bae6af9e21d34d4014fe6477a61fa",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/kernels/native_norm.py": {
+      "path": "recavsr_infer/kernels/native_norm.py",
+      "sha256": "743b6216afc2cbc74d1af1fa325fb0661112021e39245625d3a05a649e229be5",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/models/__init__.py": {
+      "path": "recavsr_infer/models/__init__.py",
+      "sha256": "cd4a1be7d7a7fd9181020a174e204eb44247be6bbaaf4385593d428d2338212f",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/models/autoencoder_kl_wan.py": {
+      "path": "recavsr_infer/models/autoencoder_kl_wan.py",
+      "sha256": "53f07da23b5de684a619cceb783fbf7db6b631dfb31ecdd10ef4f3eb188d9bda",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/models/flashdecoder/__init__.py": {
+      "path": "recavsr_infer/models/flashdecoder/__init__.py",
+      "sha256": "a2be8ae2a2f5fef81a4a1a36823b060b86510f2a1108027d42beaa1e49af957b",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/models/flashdecoder/_local_attention_triton.py": {
+      "path": "recavsr_infer/models/flashdecoder/_local_attention_triton.py",
+      "sha256": "dbd4c3ffaae485b2796fa291c5f4385457264f4578caff77df1091d1d66bd89e",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/models/flashdecoder/flashdecoder_wan22.py": {
+      "path": "recavsr_infer/models/flashdecoder/flashdecoder_wan22.py",
+      "sha256": "9b51eb23bb42f0986feeb3e3f00a0f7d3edf2676294a2e318f3ac944c24883d8",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/models/lq_proj.py": {
+      "path": "recavsr_infer/models/lq_proj.py",
+      "sha256": "cc0f708e70621ff5d2626cff728b90c4753e2d977377cec95ae6608b42e153f1",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/models/transformer_wan.py": {
+      "path": "recavsr_infer/models/transformer_wan.py",
+      "sha256": "14de268cf6e381bbdddccb19dc3fdc10d5d85c0ac259697400e3369b665adbee",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/runtime/__init__.py": {
+      "path": "recavsr_infer/runtime/__init__.py",
+      "sha256": "8e5a353f310a36b3d264a0d4a9f0a66010c603e3bc3df4926ced1832f1dd55d6",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/runtime/cache.py": {
+      "path": "recavsr_infer/runtime/cache.py",
+      "sha256": "38a4507c1d1c826beeef6ab42780cb351685ccb66b3ca2a55b5b3414db1ee6d3",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/runtime/constants.py": {
+      "path": "recavsr_infer/runtime/constants.py",
+      "sha256": "299602ad6ada9db50acecf54876a714642c21d25afad0b278cad780cc3adca31",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/runtime/decoder.py": {
+      "path": "recavsr_infer/runtime/decoder.py",
+      "sha256": "56b2ccd9b90918bc811f18c86f655b4799edd1bbbfe9d74b11a21568e64835a7",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/runtime/flash_norm.py": {
+      "path": "recavsr_infer/runtime/flash_norm.py",
+      "sha256": "f124b29c745ca835e81e5376fa2c6e83943f2fcd2d32addcf86596fd4f8d8ba2",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/runtime/flashdecoder.py": {
+      "path": "recavsr_infer/runtime/flashdecoder.py",
+      "sha256": "38770c34429b55a26c4dc7f8bbd45d5701fa4ce25b113b6403eee82a3e2a27bd",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/runtime/rope.py": {
+      "path": "recavsr_infer/runtime/rope.py",
+      "sha256": "ceb6ff68d3b479a8dd786c5475668b3a125a395ef610ed06f45b4b4d54f917c5",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/video.py": {
+      "path": "recavsr_infer/video.py",
+      "sha256": "a7708a315c8c746976e5f6d536e24403c88994bdd5a4d6e4c440f42942e5cb50",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "recavsr_infer/weights.py": {
+      "path": "recavsr_infer/weights.py",
+      "sha256": "a3d4f13214bf28cfc06451b9b11a8e6fa8f2b9247dc1c29140468188898eb516",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "same"
+    },
+    "benchmarks/scripts/bench_pytorch.py": {
+      "path": "benchmarks/scripts/bench_pytorch.py",
+      "sha256": "12f5db33b3a86c2dcde8eddf77caf37b837134f0fca2412c841fc49b41cc79e4",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "differs_from_dcafe7c_expected"
+    },
+    "benchmarks/scripts/common.py": {
+      "path": "benchmarks/scripts/common.py",
+      "sha256": "bc5a90248f845d2c8745083a68f85fdd66d03d9f65aed1468c82e7e7a0b605f2",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "differs_from_dcafe7c_expected"
+    },
+    "benchmarks/scripts/freeze_reference.py": {
+      "path": "benchmarks/scripts/freeze_reference.py",
+      "sha256": "4b0093205897995a8666c0f49f6fb99f390394b18bec1beaae9f23d7402b9420",
+      "matches_dcafe7c_source": true,
+      "freeze_report_sha256_note": "differs_from_dcafe7c_expected"
+    },
+    "inference.py": {
+      "path": "inference.py",
+      "sha256": "39473f9b49818032e8f2b6d65c3792f5cd2bc981643409514630cdbefb19521a",
+      "matches_reference": true
+    }
+  },
+  "reference_freeze_git_commit": "b262e160d471401c4f9984275fe578ca71e5c447",
+  "input_sha256": "18ec399da9018ef5072975660ba888fd723b67ffd0d87b607a8c4ed8edf00319",
+  "input_matches_reference": true,
+  "reference_frames_sha256": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+  "reference_frames_match": true,
+  "reference_noise_all_match": true,
+  "reference_latents_all_match": true,
+  "git_diff_frozen_scripts_and_reference_clean": true,
+  "git_diff_vs_dcafe7c_clean_for_model_and_scripts": true,
+  "cuda_prebuilt": {
+    "path": "native_cuda/prebuilt/recavsr_native_cuda_opt2_sm120.exe",
+    "sha256": "6a0ff689f86a9d2e8a791105752931a007f4658f7948f1b89919ebf345928c4a",
+    "bytes": 1754624,
+    "static_dependents": [
+      "KERNEL32.dll"
+    ]
+  },
+  "vulkan_prebuilt": {
+    "path": "vulkan_executor/prebuilt/vk_b1_executor.exe",
+    "sha256": "e488fe1e13ed1e79239f8676242cce30913d1944690aa53ef44fa484b9b85ccb",
+    "bytes": 512512,
+    "static_dependents": [
+      "KERNEL32.dll"
+    ]
+  },
+  "all_integrity_pass": true
+}

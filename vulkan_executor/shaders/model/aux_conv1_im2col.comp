@@ -1,0 +1,25 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(push_constant) uniform PC { uint p[24]; } pc;
+float rbf(float v){ uint u=floatBitsToUint(v); uint r=(u+0x7FFFu+((u>>16u)&1u))&0xFFFF0000u; return uintBitsToFloat(r); }
+
+layout(set=0,binding=8) readonly buffer U0 { uint u0[]; };
+layout(set=0,binding=1) writeonly buffer B1 { float16_t h1[]; };
+layout(local_size_x=256) in;
+float read_bf(uint idx){ uint w=u0[idx>>1u]; uint h=(idx&1u)!=0u?(w>>16u):(w&65535u); return uintBitsToFloat(h<<16u); }
+void main(){
+    uint Kt=4u*3u*3u*768u, mrows=pc.p[1], tid=gl_WorkGroupID.x*256u+gl_LocalInvocationIndex;
+    if(tid>=mrows*Kt) return;
+    uint row=tid/Kt, k=tid%Kt, mr=pc.p[0]+row, plane=60u*80u, ot=mr/plane, s=mr%plane, y=s/80u, x=s%80u;
+    uint ci=k%768u, rem=k/768u, kw=rem%3u, kh=(rem/3u)%3u, kt=rem/9u;
+    int gt=int(pc.p[5]+2u*ot)+int(kt)-3; if(gt<0)gt=0; if(gt>=int(pc.p[2]))gt=int(pc.p[2])-1;
+    int yu=int(y)+int(kh)-1, xu=int(x)+int(kw)-1; float v=0.0;
+    if(yu>=0&&yu<int(pc.p[3])&&xu>=0&&xu<int(pc.p[4])){
+        uint oc=ci/256u, rc=ci%256u, ph=rc/16u, pw=rc%16u, Hv=pc.p[3], Wv=pc.p[4], tl=pc.p[2];
+        uint src=oc*(tl*Hv*Wv)+uint(gt)*(Hv*Wv)+uint(yu)*16u*Wv+uint(ph)*Wv+uint(xu)*16u+uint(pw);
+        // Explicit formula matching CUDA: (yu*16+ph)*Wv + (xu*16+pw)
+        src=oc*(tl*Hv*Wv)+uint(gt)*(Hv*Wv)+uint(yu*16u+ph)*Wv+uint(xu*16u+pw);
+        v=read_bf(src);
+    }
+    h1[row*Kt+k]=float16_t(rbf(v));
+}

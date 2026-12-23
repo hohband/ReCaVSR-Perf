@@ -1,0 +1,37 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(push_constant) uniform PC { uint p[24]; } pc;
+float rbf(float v){ uint u=floatBitsToUint(v); uint r=(u+0x7FFFu+((u>>16u)&1u))&0xFFFF0000u; return uintBitsToFloat(r); }
+
+layout(set=0,binding=0) readonly buffer B0 { float16_t h0[]; };
+layout(set=0,binding=1) readonly buffer B1 { float16_t h1[]; };
+layout(set=0,binding=2) readonly buffer B2 { float16_t h2[]; };
+layout(set=0,binding=3) writeonly buffer B3 { float16_t h3[]; };
+layout(set=0,binding=4) writeonly buffer B4 { float16_t h4[]; };
+layout(set=0,binding=6) readonly buffer F0 { float f0[]; };
+layout(local_size_x=128) in;
+shared float krow[128];
+void main(){
+    uint b=gl_WorkGroupID.x, tid=gl_LocalInvocationIndex, H=pc.p[1], W=pc.p[2], PW=pc.p[3];
+    uint x=b%PW, y=(b/PW)%H, p=b/(H*PW);
+    uint out_idx=(p*H*PW+y*PW+x)*128u+tid;
+    bool vx=x<W; uint hw=H*W, src_row=(p*hw)+(y*W+x);
+    float kv=0.0;
+    if(vx){
+        if(p<pc.p[0]) kv=float(h0[src_row*128u+tid]);
+        else { uint cp=p-pc.p[0]; kv=float(h2[(cp*hw+y*W+x)*768u+512u+tid]); }
+    }
+    krow[tid]=kv; barrier();
+    float kout=0.0;
+    if(vx){
+        uint dih=tid&63u, partner=(tid&~63u)+(dih^1u);
+        uint ti=(p*hw+(y*W+x))*64u+dih;
+        float c=f0[pc.p[4]+ti], s=f0[pc.p[5]+ti];
+        if((tid&1u)==0u) kout=krow[tid]*c-krow[partner]*s; else kout=krow[partner]*s+krow[tid]*c;
+    }
+    uint vidx=(p*H*PW+y*PW+x)*128u+tid, vout=0u;
+    float vv=0.0;
+    if(vx) vv=(p<pc.p[0])?float(h1[src_row*128u+tid]):float(h2[((p-pc.p[0])*hw+y*W+x)*768u+640u+tid]);
+    h3[pc.p[6]+vidx]=float16_t(rbf(kout));
+    h4[pc.p[7]+vidx]=float16_t(vv);
+}

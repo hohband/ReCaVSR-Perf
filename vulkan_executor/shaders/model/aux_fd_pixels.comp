@@ -1,0 +1,25 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(push_constant) uniform PC { uint p[24]; } pc;
+
+layout(set=0,binding=0) readonly buffer B0 { float16_t h0[]; };
+layout(set=0,binding=8) writeonly buffer U0 { uint u0[]; };
+layout(local_size_x=256) in;
+uint pval(uint i){
+    uint H=pc.p[1], W=pc.p[2], Wpix=pc.p[3], step=pc.p[0];
+    uint c=i%3u, t1=i/3u, x=t1%Wpix, y=(t1/Wpix)%(H*16u), fo=t1/(Wpix*H*16u);
+    uint fsrc=(step==0u)?3u:fo;
+    uint y0=y/16u, x0=x/16u, dy=y%16u, dx=x%16u, sr=(fsrc*H+y0)*W+x0;
+    float v=clamp(float(h0[sr*768u+c*256u+dy*16u+dx]),-1.0,1.0);
+    int u=clamp(int(floor((v+1.0)*127.5+0.5)),0,255);
+    uint dst_byte=((uint((step==0u)?0u:(4u*step-3u+fo))*H*16u*Wpix+uint(y)*Wpix+x)*3u+c);
+    // Pack into word index dst_byte/4 at byte position dst_byte%4 so byte order matches CUDA byte buffer exactly.
+    return u << ((dst_byte&3u)*8u);
+}
+void main(){
+    uint emit=(pc.p[0]==0u)?1u:4u, Wpix=pc.p[3], H=pc.p[1], total=emit*H*16u*Wpix*3u;
+    uint base_i=gl_WorkGroupID.x*256u+gl_LocalInvocationIndex; base_i*=4u;
+    if(base_i>=total) return;
+    uint acc=pval(base_i)|pval(base_i+1u)|pval(base_i+2u)|pval(base_i+3u);
+    u0[pc.p[4]+base_i/4u]=acc;
+}

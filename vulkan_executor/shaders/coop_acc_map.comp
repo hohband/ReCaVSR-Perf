@@ -1,0 +1,16 @@
+#version 450
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_KHR_shader_subgroup_basic : require
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 2) buffer CBuf { float c[]; };
+shared float s[256];
+void main() {
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> av;
+    uint l = gl_SubgroupInvocationID;
+    av[0] = float(l * 100u + 0u); av[1] = float(l * 100u + 1u); av[2] = float(l * 100u + 2u); av[3] = float(l * 100u + 3u);
+    coopMatStore(av, s, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+    barrier();
+    for (uint i = gl_LocalInvocationIndex; i < 256u; i += 64u) c[i] = s[i];
+}

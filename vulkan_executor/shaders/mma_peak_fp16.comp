@@ -1,0 +1,69 @@
+#version 450
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+
+// Pure register cooperative-matrix throughput probe: 32 independent 16x16x16 MMA tiles per workgroup per iteration.
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer ABuf { float16_t a[]; };
+layout(set = 0, binding = 1) readonly buffer BBuf { float16_t b[]; };
+layout(set = 0, binding = 2) buffer CBuf { float c[]; };
+layout(push_constant) uniform PC { uint M; uint N; uint K; uint s; uint a0; uint b0; uint c0; } pc;
+shared float16_t sa[256];
+shared float16_t sb[256];
+shared float sc[4 * 256];
+
+void store_all(coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> x0,
+               coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> x1,
+               coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> x2,
+               coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> x3,
+               coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> x4,
+               coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> x5,
+               coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> x6,
+               coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> x7) {
+    uint sg = gl_SubgroupID;
+    uint wg = gl_WorkGroupID.x;
+    coopMatStore(x0, sc, sg*256u, 16u, gl_CooperativeMatrixLayoutRowMajor); barrier();
+    for (uint e = gl_LocalInvocationIndex; e < 1024u; e += 256u) { uint sl=e>>8u, i=e&255u; c[wg*8192u + sl*2048u + i] = sc[sl*256u+i]; }
+    barrier();
+    coopMatStore(x1, sc, sg*256u, 16u, gl_CooperativeMatrixLayoutRowMajor); barrier();
+    for (uint e = gl_LocalInvocationIndex; e < 1024u; e += 256u) { uint sl=e>>8u, i=e&255u; c[wg*8192u + sl*2048u + 256u + i] = sc[sl*256u+i]; }
+    barrier();
+    coopMatStore(x2, sc, sg*256u, 16u, gl_CooperativeMatrixLayoutRowMajor); barrier();
+    for (uint e = gl_LocalInvocationIndex; e < 1024u; e += 256u) { uint sl=e>>8u, i=e&255u; c[wg*8192u + sl*2048u + 512u + i] = sc[sl*256u+i]; }
+    barrier();
+    coopMatStore(x3, sc, sg*256u, 16u, gl_CooperativeMatrixLayoutRowMajor); barrier();
+    for (uint e = gl_LocalInvocationIndex; e < 1024u; e += 256u) { uint sl=e>>8u, i=e&255u; c[wg*8192u + sl*2048u + 768u + i] = sc[sl*256u+i]; }
+    barrier();
+    coopMatStore(x4, sc, sg*256u, 16u, gl_CooperativeMatrixLayoutRowMajor); barrier();
+    for (uint e = gl_LocalInvocationIndex; e < 1024u; e += 256u) { uint sl=e>>8u, i=e&255u; c[wg*8192u + sl*2048u + 1024u + i] = sc[sl*256u+i]; }
+    barrier();
+    coopMatStore(x5, sc, sg*256u, 16u, gl_CooperativeMatrixLayoutRowMajor); barrier();
+    for (uint e = gl_LocalInvocationIndex; e < 1024u; e += 256u) { uint sl=e>>8u, i=e&255u; c[wg*8192u + sl*2048u + 1280u + i] = sc[sl*256u+i]; }
+    barrier();
+    coopMatStore(x6, sc, sg*256u, 16u, gl_CooperativeMatrixLayoutRowMajor); barrier();
+    for (uint e = gl_LocalInvocationIndex; e < 1024u; e += 256u) { uint sl=e>>8u, i=e&255u; c[wg*8192u + sl*2048u + 1536u + i] = sc[sl*256u+i]; }
+    barrier();
+    coopMatStore(x7, sc, sg*256u, 16u, gl_CooperativeMatrixLayoutRowMajor); barrier();
+    for (uint e = gl_LocalInvocationIndex; e < 1024u; e += 256u) { uint sl=e>>8u, i=e&255u; c[wg*8192u + sl*2048u + 1792u + i] = sc[sl*256u+i]; }
+    barrier();
+}
+
+void main() {
+    for (uint i = gl_LocalInvocationIndex; i < 256u; i += 256u) {
+        sa[i] = a[i]; sb[i] = b[i];
+    }
+    barrier();
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A;
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> B;
+    coopMatLoad(A, sa, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(B, sb, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c0=coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>(0.0);
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> c1=c0,c2=c0,c3=c0,c4=c0,c5=c0,c6=c0,c7=c0;
+    for (uint it = 0u; it < pc.M; ++it) {
+        c0 = coopMatMulAdd(A, B, c0); c1 = coopMatMulAdd(A, B, c1); c2 = coopMatMulAdd(A, B, c2); c3 = coopMatMulAdd(A, B, c3);
+        c4 = coopMatMulAdd(A, B, c4); c5 = coopMatMulAdd(A, B, c5); c6 = coopMatMulAdd(A, B, c6); c7 = coopMatMulAdd(A, B, c7);
+    }
+    store_all(c0,c1,c2,c3,c4,c5,c6,c7);
+}

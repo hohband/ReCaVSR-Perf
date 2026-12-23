@@ -1,0 +1,22 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(push_constant) uniform PC { uint p[24]; } pc;
+float rbf(float v){ uint u=floatBitsToUint(v); uint r=(u+0x7FFFu+((u>>16u)&1u))&0xFFFF0000u; return uintBitsToFloat(r); }
+
+layout(set=0,binding=0) readonly buffer B0 { float16_t h0[]; };
+layout(set=0,binding=1) writeonly buffer B1 { float16_t h1[]; };
+layout(set=0,binding=6) readonly buffer F0 { float f0[]; };
+layout(local_size_x=256) in;
+void main(){
+    uint H=pc.p[3], W=pc.p[4], span=(H/2u)*(W/2u), ps=H*W, cs=pc.p[2]*ps;
+    uint idx=uint(gl_WorkGroupID.x)*256u+gl_LocalInvocationIndex;
+    uint total=uint(pc.p[0])*span*192u; if(idx>=total) return;
+    uint k=uint(idx%192u), r=uint(idx/192u), s=r%span, t=r/span;
+    uint px2=(k/48u)%2u, py2=k/96u, c=k%48u, y0=(s/(W/2u))*2u, x0=(s%(W/2u))*2u;
+    float v=0.0;
+    if(pc.p[5]!=2u){
+        uint yy=y0+py2, xx=x0+px2, i=pc.p[6]+c*cs+(pc.p[1]+t)*ps+yy*W+xx;
+        v = (pc.p[5]==0u) ? f0[i] : float(h0[i]);
+    }
+    h1[pc.p[7]+uint(idx)]=float16_t(rbf(v));
+}

@@ -1,0 +1,22 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(push_constant) uniform PC { uint p[24]; } pc;
+
+layout(set=0,binding=0) readonly buffer B0 { float16_t h0[]; };
+layout(set=0,binding=1) readonly buffer B1 { float16_t h1[]; };
+layout(set=0,binding=2) readonly buffer B2 { float16_t h2[]; };
+layout(set=0,binding=3) readonly buffer B3 { float16_t h3[]; };
+layout(set=0,binding=4) writeonly buffer B4 { float16_t h4[]; };
+layout(set=0,binding=5) writeonly buffer B5 { float16_t h5[]; };
+layout(set=0,binding=8) readonly buffer U0 { uint u0[]; };
+layout(local_size_x=256) in;
+void main(){
+    uint dp=gl_WorkGroupID.x/pc.p[1], s=gl_WorkGroupID.x%pc.p[1], code=u0[pc.p[2]+dp], span=pc.p[1];
+    uint r=(code>=1000u)?uint(code-1000u)*uint(span)+uint(s):uint(code)*uint(span)+uint(s);
+    uint dr=(uint(dp)*span+s)*3072u;
+    uint kr=(uint(r)*3072u), vr=(code>=1000u)?(uint(r)*9216u+6144u):(uint(r)*3072u);
+    for(uint d=gl_LocalInvocationIndex;d<3072u;d+=256u){
+        h4[pc.p[3]+dr+d]=(code>=1000u)?h2[kr+d]:h0[kr+d];
+        h5[pc.p[4]+dr+d]=(code>=1000u)?h3[vr+d]:h1[vr+d];
+    }
+}

@@ -36,6 +36,7 @@ DEF(vkCmdBindPipeline) DEF(vkCmdBindDescriptorSets) DEF(vkCmdPushConstants)
 DEF(vkCmdDispatch) DEF(vkCmdCopyBuffer) DEF(vkCmdPipelineBarrier) DEF(vkCmdWriteTimestamp)
 DEF(vkCreateQueryPool) DEF(vkDestroyQueryPool) DEF(vkGetQueryPoolResults)
 DEF(vkResetQueryPool) DEF(vkCmdResetQueryPool) DEF(vkQueueSubmit) DEF(vkQueueWaitIdle)
+DEF(vkCreateSemaphore) DEF(vkDestroySemaphore) DEF(vkSignalSemaphore) DEF(vkWaitSemaphores) DEF(vkGetSemaphoreCounterValue) DEF(vkCreateFence) DEF(vkDestroyFence) DEF(vkGetFenceStatus) DEF(vkWaitForFences) DEF(vkResetFences) DEF(vkResetCommandPool)
 
 #define LOAD_I(n) do { n = reinterpret_cast<PFN_##n>(gipa(inst, #n)); if (!(n)) throw std::runtime_error("Missing instance function " #n); } while (0)
 
@@ -69,11 +70,12 @@ public:
     VkInstance inst = VK_NULL_HANDLE; VkDevice dev = VK_NULL_HANDLE; VkPhysicalDevice pdev = VK_NULL_HANDLE;
     VkPhysicalDeviceProperties props{}; VkPhysicalDeviceMemoryProperties mem{};
     VkQueue queue = VK_NULL_HANDLE; uint32_t qfamily = 0;
+    VkQueue xqueue = VK_NULL_HANDLE; uint32_t xfamily = 0;
     VkCommandPool cmdpool = VK_NULL_HANDLE; VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
     VkPipelineLayout pl = VK_NULL_HANDLE; VkPipeline pipe = VK_NULL_HANDLE;
     VkDescriptorPool dpool = VK_NULL_HANDLE; VkDescriptorSet dset = VK_NULL_HANDLE;
     VkQueryPool qpool = VK_NULL_HANDLE;
-    uint32_t subgroup_size = 64, sg_per_wg = 4;
+    uint32_t subgroup_size = 64, sg_per_wg = 4, req_sg = 0, sg_min = 0, sg_max = 0, sg_stages = 0, tile_n = 64, tile_m = 64;
     uint64_t cur_alloc = 0, peak_alloc = 0;
     uint64_t heap_cur[32] = {0}, heap_peak[32] = {0};
     std::vector<VkCooperativeMatrixPropertiesKHR> coop_props;
@@ -122,22 +124,38 @@ public:
         VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
         VkPhysicalDeviceCooperativeMatrixFeaturesKHR cmf{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR};
         VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2}; f2.pNext = &f11; f11.pNext = &f12; f12.pNext = &cmf;
+        VkPhysicalDeviceSubgroupSizeControlFeatures fsg{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES}; cmf.pNext = &fsg;
         vkGetPhysicalDeviceFeatures2(pdev, &f2);
         if (!f12.shaderFloat16 || !f11.storageBuffer16BitAccess || !cmf.cooperativeMatrix) throw std::runtime_error("Missing float16/coopmat features");
         VkPhysicalDeviceSubgroupProperties sub{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
-        VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2}; p2.pNext = &sub; vkGetPhysicalDeviceProperties2(pdev, &p2);
+        VkPhysicalDeviceSubgroupSizeControlProperties sgcp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES};
+        VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2}; p2.pNext = &sub; sub.pNext = &sgcp; vkGetPhysicalDeviceProperties2(pdev, &p2);
+        sg_min = sgcp.minSubgroupSize; sg_max = sgcp.maxSubgroupSize; sg_stages = sgcp.requiredSubgroupSizeStages;
         subgroup_size = sub.subgroupSize; sg_per_wg = 256u / subgroup_size;
 
         VkPhysicalDeviceShaderFloat16Int8Features cf16{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES}; cf16.shaderFloat16 = VK_TRUE;
         VkPhysicalDevice16BitStorageFeatures cs16{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES}; cs16.storageBuffer16BitAccess = VK_TRUE; cs16.uniformAndStorageBuffer16BitAccess = VK_TRUE;
         VkPhysicalDeviceCooperativeMatrixFeaturesKHR ccmf{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR}; ccmf.cooperativeMatrix = VK_TRUE;
-        cf16.pNext = &cs16; cs16.pNext = &ccmf;
+        VkPhysicalDeviceSubgroupSizeControlFeatures csgs{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES};
+        cf16.pNext = &cs16; cs16.pNext = &ccmf; ccmf.pNext = &csgs;
         std::vector<const char*> extv;
-        for (const char* en : {"VK_KHR_cooperative_matrix", "VK_KHR_shader_float16_int8", "VK_KHR_16bit_storage"}) {
+        for (const char* en : {"VK_KHR_cooperative_matrix", "VK_KHR_shader_float16_int8", "VK_KHR_16bit_storage", "VK_EXT_subgroup_size_control"}) {
             for (auto& e : exts) if (!strcmp(e.extensionName, en)) extv.push_back(e.extensionName);
         }
         float prio = 1.0f; VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO}; qci.queueFamilyIndex = qfamily; qci.queueCount = 1; qci.pQueuePriorities = &prio;
-        VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO}; dci.pNext = &cf16; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci; dci.enabledExtensionCount = (uint32_t)extv.size(); dci.ppEnabledExtensionNames = extv.data();
+        xfamily = qfamily;
+        for (uint32_t i = 0; i < nq; ++i) {
+            if (i != (uint32_t)qfamily && (qps[i].queueFlags & VK_QUEUE_TRANSFER_BIT) && (qps[i].queueFlags & VK_QUEUE_COMPUTE_BIT)) { xfamily = i; break; }
+        }
+        VkDeviceQueueCreateInfo qci2{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO}; qci2.queueFamilyIndex = xfamily; qci2.queueCount = 1; qci2.pQueuePriorities = &prio;
+        VkDeviceQueueCreateInfo qcis[2] = {qci, qci2};
+        VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO}; dci.pNext = &cf16; dci.queueCreateInfoCount = (xfamily != (uint32_t)qfamily) ? 2 : 1; dci.pQueueCreateInfos = qcis; dci.enabledExtensionCount = (uint32_t)extv.size(); dci.ppEnabledExtensionNames = extv.data();
+        if (req_sg) {
+            bool has_ext = false; for (auto& e : exts) if (!strcmp(e.extensionName, "VK_EXT_subgroup_size_control")) has_ext = true;
+            if (!has_ext || !fsg.subgroupSizeControl || req_sg < sg_min || req_sg > sg_max || !(sg_stages & VK_SHADER_STAGE_COMPUTE_BIT))
+                throw std::runtime_error("Requested requiredSubgroupSize unsupported");
+            csgs.subgroupSizeControl = VK_TRUE;
+        }
         VKC(createD(pdev, &dci, nullptr, &dev));
 
         PFN_vkGetDeviceProcAddr getD = reinterpret_cast<PFN_vkGetDeviceProcAddr>(gipa(inst, "vkGetDeviceProcAddr"));
@@ -152,9 +170,11 @@ public:
         DADDR(vkCmdBindPipeline); DADDR(vkCmdBindDescriptorSets); DADDR(vkCmdPushConstants); DADDR(vkCmdDispatch); DADDR(vkCmdCopyBuffer);
         DADDR(vkCmdPipelineBarrier); DADDR(vkCmdWriteTimestamp); DADDR(vkCreateQueryPool); DADDR(vkDestroyQueryPool); DADDR(vkGetQueryPoolResults);
         DADDR(vkResetQueryPool); DADDR(vkCmdResetQueryPool); DADDR(vkQueueSubmit); DADDR(vkQueueWaitIdle);
+        DADDR(vkCreateSemaphore); DADDR(vkDestroySemaphore); DADDR(vkSignalSemaphore); DADDR(vkWaitSemaphores); DADDR(vkGetSemaphoreCounterValue); DADDR(vkCreateFence); DADDR(vkDestroyFence); DADDR(vkGetFenceStatus); DADDR(vkWaitForFences); DADDR(vkResetFences);
         #undef DADDR
 
         vkGetDeviceQueue(dev, qfamily, 0, &queue);
+        if (xfamily != (uint32_t)qfamily) vkGetDeviceQueue(dev, xfamily, 0, &xqueue); else xqueue = queue;
         VkCommandPoolCreateInfo cpi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO}; cpi.queueFamilyIndex = qfamily; VKC(vkCreateCommandPool(dev, &cpi, nullptr, &cmdpool));
         VkQueryPoolCreateInfo qpi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO}; qpi.queryType = VK_QUERY_TYPE_TIMESTAMP; qpi.queryCount = 16; VKC(vkCreateQueryPool(dev, &qpi, nullptr, &qpool));
     }
@@ -163,28 +183,36 @@ public:
         auto raw = read_file(spv_path);
         VkShaderModuleCreateInfo smi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO}; smi.codeSize = raw.size(); smi.pCode = reinterpret_cast<const uint32_t*>(raw.data());
         VkShaderModule sm; VKC(vkCreateShaderModule(dev, &smi, nullptr, &sm));
-        VkDescriptorSetLayoutBinding binds[3]{};
-        for (int i = 0; i < 3; ++i) { binds[i].binding = i; binds[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; binds[i].descriptorCount = 1; binds[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; }
-        VkDescriptorSetLayoutCreateInfo dli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO}; dli.bindingCount = 3; dli.pBindings = binds;
+        VkDescriptorSetLayoutBinding binds[4]{};
+        for (int i = 0; i < 4; ++i) { binds[i].binding = i; binds[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; binds[i].descriptorCount = 1; binds[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; }
+        VkDescriptorSetLayoutCreateInfo dli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO}; dli.bindingCount = 4; dli.pBindings = binds;
         VKC(vkCreateDescriptorSetLayout(dev, &dli, nullptr, &dsl));
         VkPushConstantRange pcr{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PC)};
         VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO}; pli.setLayoutCount = 1; pli.pSetLayouts = &dsl; pli.pushConstantRangeCount = 1; pli.pPushConstantRanges = &pcr;
         VKC(vkCreatePipelineLayout(dev, &pli, nullptr, &pl));
+        VkPipelineShaderStageRequiredSubgroupSizeCreateInfo rsg{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO}; rsg.requiredSubgroupSize = req_sg;
         VkPipelineShaderStageCreateInfo st{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}; st.stage = VK_SHADER_STAGE_COMPUTE_BIT; st.module = sm; st.pName = "main";
+        if (req_sg) st.pNext = &rsg;
         VkComputePipelineCreateInfo pci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO}; pci.stage = st; pci.layout = pl;
         VKC(vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &pci, nullptr, &pipe));
         vkDestroyShaderModule(dev, sm, nullptr);
-        VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3};
+        VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO}; dpi.maxSets = 1; dpi.poolSizeCount = 1; dpi.pPoolSizes = &ps;
         VKC(vkCreateDescriptorPool(dev, &dpi, nullptr, &dpool));
         VkDescriptorSetAllocateInfo dai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO}; dai.descriptorPool = dpool; dai.descriptorSetCount = 1; dai.pSetLayouts = &dsl;
         VKC(vkAllocateDescriptorSets(dev, &dai, &dset));
     }
 
-    void bind(VkBuffer A, VkBuffer B, VkBuffer C) {
-        VkBuffer arr[3] = {A, B, C}; VkDescriptorBufferInfo bi[3]; VkWriteDescriptorSet w[3]{};
-        for (int i = 0; i < 3; ++i) { bi[i] = {arr[i], 0, VK_WHOLE_SIZE}; w[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}; w[i].dstSet = dset; w[i].dstBinding = i; w[i].descriptorCount = 1; w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[i].pBufferInfo = &bi[i]; }
-        vkUpdateDescriptorSets(dev, 3, w, 0, nullptr);
+    VkSemaphore make_timeline_semaphore(uint64_t init_val = 0) {
+        VkSemaphoreTypeCreateInfo ti{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO}; ti.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE; ti.initialValue = init_val;
+        VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO}; sci.pNext = &ti;
+        VkSemaphore sem{}; VKC(vkCreateSemaphore(dev, &sci, nullptr, &sem)); return sem;
+    }
+
+    void bind(VkBuffer A, VkBuffer B, VkBuffer C, VkBuffer D = VK_NULL_HANDLE) {
+        VkBuffer arr[4] = {A, B, C, D ? D : C}; VkDescriptorBufferInfo bi[4]; VkWriteDescriptorSet w[4]{};
+        for (int i = 0; i < 4; ++i) { bi[i] = {arr[i], 0, VK_WHOLE_SIZE}; w[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}; w[i].dstSet = dset; w[i].dstBinding = i; w[i].descriptorCount = 1; w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[i].pBufferInfo = &bi[i]; }
+        vkUpdateDescriptorSets(dev, 4, w, 0, nullptr);
     }
 
     Buf alloc(VkDeviceSize size, VkBufferUsageFlags usage, bool host) {
@@ -211,7 +239,13 @@ public:
         }
         if (best == 0xFFFFFFFFu) throw std::runtime_error("No compatible Vulkan memory type");
         VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO}; mai.allocationSize = mr.size; mai.memoryTypeIndex = best;
-        VKC(vkAllocateMemory(dev, &mai, nullptr, &o.m)); VKC(vkBindBufferMemory(dev, o.b, o.m, 0));
+        VkResult ares = VK_SUCCESS;
+        for (int attempt = 0; attempt < 20; ++attempt) {
+            ares = vkAllocateMemory(dev, &mai, nullptr, &o.m);
+            if (ares != VK_NOT_READY) break;
+            Sleep(25);
+        }
+        VKC(ares); VKC(vkBindBufferMemory(dev, o.b, o.m, 0));
         o.type_idx = best; o.heap_idx = mem.memoryTypes[best].heapIndex; o.heap_flags = mem.memoryHeaps[o.heap_idx].flags;
         cur_alloc += mr.size; peak_alloc = std::max(peak_alloc, cur_alloc);
         heap_cur[o.heap_idx] += mr.size; heap_peak[o.heap_idx] = std::max(heap_peak[o.heap_idx], heap_cur[o.heap_idx]);
@@ -257,7 +291,7 @@ public:
     }
     void gemm(VkCommandBuffer c, uint32_t M, uint32_t N, uint32_t K) {
         PC pc{M, N, K, sg_per_wg, 0, 0, 0}; vkCmdPushConstants(c, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PC), &pc);
-        vkCmdDispatch(c, (N + 63u) / 64u, (M + 63u) / 64u, 1);
+        vkCmdDispatch(c, (N + tile_n - 1u) / tile_n, (M + tile_m - 1u) / tile_m, 1);
     }
     VkCommandBuffer record_single(uint32_t M, uint32_t N, uint32_t K, int reps, uint32_t q0) {
         (void)q0;
@@ -302,20 +336,21 @@ static double median(std::vector<double> v) { std::sort(v.begin(), v.end()); ret
 static std::string jarr(const std::vector<double>& v) { std::ostringstream o; o.precision(8); o << std::fixed << "["; for (size_t i=0;i<v.size();++i){if(i)o<<",";o<<v[i];} return o.str()+"]"; }
 
 int main(int argc, char** argv) {
-    std::string mode = "single", spv = "gemm_fp16.spv", json_out = "vk_bench.json", match = "discrete", a_path, b_path, out_path, weight_file, manifest_path;
+    std::string mode = "single", spv = "gemm_fp16.spv", json_out = "vk_bench.json", match = "discrete", a_path, b_path, out_path, weight_file, manifest_path, scale_file;
+    int req_sg_cli = 0, tile_n_cli = 64, tile_m_cli = 64, wg_cli = 512, mma_per_wg_cli = 32;
     int device_index = -1, reps = 20, warmups = 2, runs = 5, M = 7200, N = 3072, K = 3072, active_layers = 30;
     long long budget_bytes = 8LL * 1024 * 1024 * 1024;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i]; auto nx = [&]() -> std::string { return argv[++i]; };
         if (a == "--mode") mode = nx(); else if (a == "--spv") spv = nx(); else if (a == "--json") json_out = nx();
         else if (a == "--device-match") match = nx(); else if (a == "--device-index") device_index = std::stoi(nx());
-        else if (a == "--a") a_path = nx(); else if (a == "--b") b_path = nx(); else if (a == "--out") out_path = nx();
+        else if (a == "--scale-file") scale_file = nx(); else if (a == "--a") a_path = nx(); else if (a == "--b") b_path = nx(); else if (a == "--out") out_path = nx();
         else if (a == "--M") M = std::stoi(nx()); else if (a == "--N") N = std::stoi(nx()); else if (a == "--K") K = std::stoi(nx());
         else if (a == "--reps") reps = std::stoi(nx()); else if (a == "--warmups") warmups = std::stoi(nx()); else if (a == "--runs") runs = std::stoi(nx());
-        else if (a == "--weight-file") weight_file = nx(); else if (a == "--manifest") manifest_path = nx(); else if (a == "--budget-bytes") budget_bytes = std::stoll(nx()); else if (a == "--active-layers") active_layers = std::stoi(nx());
+        else if (a == "--weight-file") weight_file = nx(); else if (a == "--manifest") manifest_path = nx(); else if (a == "--budget-bytes") budget_bytes = std::stoll(nx()); else if (a == "--active-layers") active_layers = std::stoi(nx()); else if (a == "--subgroup-size") req_sg_cli = std::stoi(nx()); else if (a == "--tile-n") tile_n_cli = std::stoi(nx()); else if (a == "--workgroups") wg_cli = std::stoi(nx()); else if (a == "--tile-m") tile_m_cli = std::stoi(nx()); else if (a == "--mma-per-wg") mma_per_wg_cli = std::stoi(nx());
     }
     try {
-        Bench b; b.init(match, device_index); b.make_pipeline(spv);
+        Bench b; b.req_sg = (uint32_t)req_sg_cli; b.tile_n = (uint32_t)tile_n_cli; b.tile_m = (uint32_t)tile_m_cli; b.init(match, device_index); if (b.tile_n == 128 && b.subgroup_size != 64) throw std::runtime_error("wide tile shader requires subgroup_size=64"); b.make_pipeline(spv);
         VkPhysicalDeviceProperties prop{}; vkGetPhysicalDeviceProperties(b.pdev, &prop);
         std::ostringstream extra;
         // Cooperative matrix capability list (diagnostic JSON).
@@ -326,6 +361,23 @@ int main(int argc, char** argv) {
         }
         extra << "]";
 
+        if (mode == "mma-peak") {
+            // M iterations per dispatch, wg_cli workgroups, 32 16x16x16 MMA tiles/WG/iter.
+            uint32_t iters = (uint32_t)M;
+            VkBufferUsageFlags use = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+            Buf dA = b.alloc(4096, use, false), dB = b.alloc(4096, use, false), dC = b.alloc((uint64_t)wg_cli * 16384ULL * 4ULL, use, false);
+            std::vector<uint16_t> z(2048, 0x3c00); b.upload(dA, z.data(), z.size()*2); b.upload(dB, z.data(), z.size()*2); b.bind(dA.b, dB.b, dC.b);
+            VkCommandBuffer c = b.begin();
+            vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, b.pipe); vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_COMPUTE, b.pl, 0, 1, &b.dset, 0, nullptr);
+            for (int i = 0; i < reps; ++i) { if (i) Bench::barrier(c, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT); PC pc{iters,0,0,0,0,0,0}; vkCmdPushConstants(c, b.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc); vkCmdDispatch(c, (uint32_t)wg_cli, 1, 1); }
+            VKC(vkEndCommandBuffer(c));
+            std::vector<double> ms;
+            for (int i = 0; i < warmups; ++i) { double w; b.run_timed(c, 0, &w); }
+            for (int i = 0; i < runs; ++i) { double w; b.run_timed(c, 0, &w); ms.push_back(w / reps); }
+            double med = median(ms); double flops = (double)wg_cli * (double)mma_per_wg_cli * iters * (2.0*16*16*16);
+            std::ofstream o(json_out); o.precision(8); o << "{\"mode\":\"mma_peak\",\"device\":\"" << prop.deviceName << "\",\"workgroups\":" << wg_cli << ",\"iters\":" << iters << ",\"ms_values\":" << jarr(ms) << ",\"median_ms\":" << med << ",\"tflops\":" << (flops/(med*1e-3)/1e12) << "}\n";
+            return 0;
+        }
         if (mode == "fill") {
             Buf dC = b.alloc(64 * 64 * 4ULL, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false);
             b.bind(dC.b, dC.b, dC.b);
@@ -337,6 +389,31 @@ int main(int argc, char** argv) {
         if (mode == "info") {
             std::ofstream o(json_out); o << "{\"device\":\"" << prop.deviceName << "\",\"subgroup_size\":" << b.subgroup_size << ",\"coop_props\":" << b.coop_json() << ",\"heaps\":" << b.heap_json() << "}\n";
             std::cout << "info written\n"; return 0;
+        }
+        if (mode == "int8-single") {
+            if (K % 16) throw std::runtime_error("K must be a multiple of 16");
+            auto A = read_file(a_path), B = read_file(b_path), S = read_file(scale_file);
+            if (A.size() != (size_t)M * K * 2 || B.size() != (size_t)K * N) throw std::runtime_error("A/int8-B file byte size mismatch");
+            VkBufferUsageFlags use = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+            Buf dA = b.alloc(M * K * 2ULL, use, false), dB = b.alloc(K * N, use, false), dC = b.alloc((uint64_t)M * N * 4ULL, use, false), dS = b.alloc(S.size(), use, false);
+            b.upload(dA, A.data(), A.size()); b.upload(dB, B.data(), B.size()); b.upload(dS, S.data(), S.size());
+            b.bind(dA.b, dB.b, dC.b, dS.b);
+            VkCommandBuffer cmd = b.record_single(M, N, K, reps, 0);
+            std::vector<double> gms, wms;
+            for (int i = 0; i < warmups; ++i) { double wm; b.run_timed(cmd, 0, &wm); }
+            for (int i = 0; i < runs; ++i) { double wm; double gm = b.run_timed(cmd, 0, &wm); gms.push_back(gm / reps); wms.push_back(wm / reps); }
+            double med = median(gms);
+            double flops = 2.0 * M * N * K;
+            uint64_t dl_cur = b.device_local_current_bytes(), dl_peak = b.device_local_peak_bytes();
+            std::ofstream o(json_out); o.precision(8);
+            o << "{\n  \"mode\":\"int8_single_gemm\",\"device\":\"" << prop.deviceName << "\",\"subgroup_size\":" << b.subgroup_size
+              << ",\"M\":" << M << ",\"N\":" << N << ",\"K\":" << K << ",\"reps\":" << reps
+              << ",\"per_gemm_wall_batch_ms\":{\"median\":" << med << ",\"values\":" << jarr(gms) << "}"
+              << ",\"per_gemm_wall_ms\":" << jarr(wms) << ",\"tflops_median\":" << (flops / (med * 1e-3) / 1e12)
+              << ",\"device_local_allocated_current_bytes\":" << dl_cur << ",\"device_local_allocated_peak_bytes\":" << dl_peak << "\n}\n";
+            if (!out_path.empty()) { std::vector<uint8_t> outc((size_t)M * N * 4); b.download(dC, outc.data(), outc.size()); std::ofstream f(out_path, std::ios::binary); f.write((const char*)outc.data(), outc.size()); }
+            std::cout << "int8-single median ms " << med << " TFLOPS " << (flops / (med * 1e-3) / 1e12) << "\n";
+            return 0;
         }
         if (mode == "single") {
             if (K % 16) throw std::runtime_error("K must be a multiple of 16");

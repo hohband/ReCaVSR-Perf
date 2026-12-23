@@ -39,6 +39,7 @@ def main() -> None:
     ap.add_argument("--extra", nargs="*", default=[], help="Extra native flags (e.g. --stream-weights --budget-mib 8192)")
     ap.add_argument("--out-dir", type=Path, default=None)
     ap.add_argument("--delete-raw", action="store_true", help="Delete large raw output files after hashing")
+    ap.add_argument("--smi-interval", type=float, default=0.15, help="external nvidia-smi monitor interval; spawning nvidia-smi stalls GPU, use >=1.0s for clean timing")
     args, unknown = ap.parse_known_args()
     args.extra = list(args.extra or []) + list(unknown)
 
@@ -68,7 +69,7 @@ def main() -> None:
             v = nvidia_smi_used_mib()
             if v is not None:
                 mem_samples.append(v)
-            stop.wait(0.15)
+            stop.wait(args.smi_interval)
 
     th = threading.Thread(target=mon, daemon=True)
     t0 = time.perf_counter()
@@ -89,27 +90,40 @@ def main() -> None:
     raw_hashes = []
     file_hashes = []
     all_run_gates_pass = True
+    first_arr = None
+    first_q_summary = None
+    quality_compute_runs = 0
     for i in range(args.runs):
         p = Path(f"{prefix}.steady_{i}.u8")
         arr = np.fromfile(p, dtype=np.uint8).reshape(ref.shape)
         h = hashlib.sha256(arr.tobytes()).hexdigest()
         raw_hashes.append(h)
         file_hashes.append({"path": str(p.relative_to(ROOT)), "bytes": p.stat().st_size, "sha256": sha256_file(p), "array_sha256": h})
-        q = compare_videos(arr, ref)
-        s = q["summary"]
-        summary = {
-            "psnr_y_mean": s["psnr_y"]["mean"],
-            "psnr_y_min": s["psnr_y"]["min"],
-            "psnr_y_worst_frame": s["psnr_y"]["worst_frame"],
-            "ssim_y_mean": s["ssim_y"]["mean"],
-            "ssim_y_min": s["ssim_y"]["min"],
-            "rgb_psnr_mean": s["psnr_rgb"]["mean"],
-            "mean_abs": s["mean_abs"]["mean"],
-            "max_abs": s["max_abs"]["mean"],
-        }
-        ok = summary["psnr_y_mean"] >= 42.99 and summary["ssim_y_mean"] >= 0.9940
-        summary["quality_gate_pass"] = ok
-        all_run_gates_pass = all_run_gates_pass and ok
+        # Byte-identical steady outputs have mathematically identical quality; avoid repeating
+        # 61 float64 Gaussian filter passes per duplicate while still verifying byte equality.
+        if first_arr is not None and h == hashlib.sha256(first_arr.tobytes()).hexdigest() and np.array_equal(arr, first_arr):
+            summary = dict(first_q_summary)
+            summary["quality_gate_pass"] = bool(summary["quality_gate_pass"])
+        else:
+            q = compare_videos(arr, ref)
+            s = q["summary"]
+            summary = {
+                "psnr_y_mean": s["psnr_y"]["mean"],
+                "psnr_y_min": s["psnr_y"]["min"],
+                "psnr_y_worst_frame": s["psnr_y"]["worst_frame"],
+                "ssim_y_mean": s["ssim_y"]["mean"],
+                "ssim_y_min": s["ssim_y"]["min"],
+                "rgb_psnr_mean": s["psnr_rgb"]["mean"],
+                "mean_abs": s["mean_abs"]["mean"],
+                "max_abs": s["max_abs"]["mean"],
+            }
+            ok = summary["psnr_y_mean"] >= 42.99 and summary["ssim_y_mean"] >= 0.9940
+            summary["quality_gate_pass"] = ok
+            quality_compute_runs += 1
+            if first_arr is None:
+                first_arr = arr
+                first_q_summary = dict(summary)
+        all_run_gates_pass = all_run_gates_pass and bool(summary["quality_gate_pass"])
         runs_q.append(summary)
         if args.delete_raw:
             p.unlink()
@@ -122,6 +136,7 @@ def main() -> None:
     report = {
         "name": args.name,
         "command": cmd,
+        "external_smi_interval_s": args.smi_interval,
         "clean_runtime_path": clean_env["PATH"],
         "python_evaluator": sys.executable,
         "wall_seconds_including_load_write_and_hash": wall,
@@ -148,6 +163,7 @@ def main() -> None:
             "trt_fp16_13_572s_speed_gate": (native.get("steady_loop_wall_s", {}).get("median") or 1e9) < 13.572,
         },
         "raw_files_deleted_after_hashing": bool(args.delete_raw),
+        "quality_metric_compute_passes": quality_compute_runs,
     }
     (out_dir / "evaluated_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps({

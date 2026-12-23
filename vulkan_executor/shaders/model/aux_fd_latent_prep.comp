@@ -1,0 +1,15 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(push_constant) uniform PC { uint p[24]; } pc;
+float rbf(float v){ uint u=floatBitsToUint(v); uint r=(u+0x7FFFu+((u>>16u)&1u))&0xFFFF0000u; return uintBitsToFloat(r); }
+
+layout(set=0,binding=0) readonly buffer B0 { float16_t h0[]; };
+layout(set=0,binding=1) writeonly buffer B1 { float16_t h1[]; };
+layout(set=0,binding=6) readonly buffer F0 { float f0[]; };
+layout(local_size_x=256) in;
+void main(){
+    uint span=pc.p[1]*pc.p[2], i=gl_WorkGroupID.x*256u+gl_LocalInvocationIndex; if(i>=span*48u) return;
+    uint s=i/48u, c=i%48u, idx=c*(16u*span)+pc.p[0]*span+s;
+    float prod=float(h0[pc.p[5]+idx])*f0[pc.p[4]+c];
+    h1[pc.p[6]+s*48u+c]=float16_t(rbf(rbf(prod)+f0[pc.p[3]+c]));
+}

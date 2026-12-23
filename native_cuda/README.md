@@ -70,3 +70,31 @@ python native_cuda/tools/audit_binary.py   # 需要 base Python 的 psutil/numpy
 ```
 
 证据见 `benchmarks/evidence/20261223_opt/` 和总报告 `docs/性能优化报告-20261223-other-model-opt.md`。主机流式档位要求至少约 10–12 GiB 空闲主机内存用于 pinned 权重池与 pinned I/O；建议 32 GiB+（本机 64 GiB）系统内存。同步流式通过 slot 复用与事件队列保持确定性，所有档位 5 次输出 SHA-256 均为 `2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b`。
+
+---
+
+## 2026-12-23 v2 更新（缓存受限档位 + 快速 attention）
+
+新增预编译可执行文件：`prebuilt/recavsr_native_cuda_opt2_sm120.exe`（sm_120，静态 CUDA runtime、静态 MSVC runtime，`dumpbin /dependents` 仅 `KERNEL32.dll`）。
+所有正式评测通过 `tools/run_and_eval.py` 对比冻结 PyTorch BF16 参考，基准脚本 `benchmarks/scripts/` 与参考未修改。
+
+### 新增参数
+- `--defer-save`：稳态循环内只做 D2H 到预分配主机页锁定缓冲区，循环结束后再统一写盘。
+  原因：每轮循环后同步写 ~225 MB 文件会让 GPU 空闲约 0.5s 并掉频，使后续稳态循环从 ~7.07s 变慢到 ~7.6s。
+- `--layer-stream --layer-slots N`（N∈[2,8]）：将每层 6 个权重矩阵（共 276 MiB/层）放在主机页锁定内存，经 `ls_stream` 预取到 N 个循环槽位。
+- `--layer-cache-layers R`：前 R 层额外常驻设备显存（这 R 层不再占用主机 pinned 内存），其余 `30-R` 层继续通过 N 个槽位流式加载。
+- `--weight-cache-budget-mib M`：限制设备常驻权重缓存字节数（紧凑非流式权重 + (R+N)×单层字节），并计入 `budget_ok`。
+- `--budget-mib M`：限制 CUDA 分配器显存预算；JSON 中同时报告 NVML 进程峰值与外部 `nvidia-smi` 监测值（外部轮询建议 `--smi-interval 1.0`）。
+- `--l2-persist-mib M`：设置 CUDA persisting L2 cache 上限（本次限缓存评测设为 0）。
+
+### 正式构建与运行
+```bat
+native_cuda\build.cmd
+```
+评测示例（工作目录为本仓库根目录，使用可读取 cv2/numpy 的 Python 环境）：
+```bat
+native_cuda\prebuilt\recavsr_native_cuda_opt2_sm120.exe --pack-dir native_cuda\pack --layer-stream --layer-slots 4 --budget-mib 8192 --weight-cache-budget-mib 2048 --l2-persist-mib 0 --defer-save --warmups 2 --runs 9 --output-prefix out --json out.json
+```
+完整复现脚本与证据见 `benchmarks/evidence/20261223_opt_v2/` 和 `docs/性能优化报告-20261223-v2-other-model-opt.md`。
+
+补充诊断参数：`--sim-int8-group G`（及 `--sim-int8-lq`）仅用于在 CUDA 上将权重 INT8 量化后反量化回 BF16 做精度模拟实验，官方正式评测档位均未开启这些参数，输出均为未量化 BF16 权重推理结果。

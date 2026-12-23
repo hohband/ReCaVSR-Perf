@@ -1,0 +1,567 @@
+{
+  "int8_gemm_g128": [
+    {
+      "file": "i8_128_dit_ff1_b.json",
+      "M": 2400,
+      "N": 14336,
+      "K": 3072,
+      "median_ms": 5.181855,
+      "tflops": 40.794835,
+      "ms_values": [
+        5.17722,
+        5.177585,
+        5.182515,
+        5.181855,
+        5.18679,
+        5.18486,
+        5.18044
+      ]
+    },
+    {
+      "file": "i8_128_dit_ff1_p.json",
+      "M": 7200,
+      "N": 14336,
+      "K": 3072,
+      "median_ms": 15.5207,
+      "tflops": 40.860191,
+      "ms_values": [
+        15.514275,
+        15.51633,
+        15.51957,
+        15.5399,
+        15.5207,
+        15.524085,
+        15.532555
+      ]
+    },
+    {
+      "file": "i8_128_dit_ff2_b.json",
+      "M": 2400,
+      "N": 3072,
+      "K": 14336,
+      "median_ms": 6.13822,
+      "tflops": 34.438798,
+      "ms_values": [
+        6.13687,
+        6.132735,
+        6.14199,
+        6.13822,
+        6.146325,
+        6.146715,
+        6.130525
+      ]
+    },
+    {
+      "file": "i8_128_dit_ff2_p.json",
+      "M": 7200,
+      "N": 3072,
+      "K": 14336,
+      "median_ms": 19.37778,
+      "tflops": 32.727111,
+      "ms_values": [
+        19.406955,
+        19.385065,
+        19.36291,
+        19.35484,
+        19.356655,
+        19.389815,
+        19.37778
+      ]
+    },
+    {
+      "file": "i8_128_dit_qkv_b.json",
+      "M": 2400,
+      "N": 9216,
+      "K": 3072,
+      "median_ms": 3.316485,
+      "tflops": 40.975747,
+      "ms_values": [
+        3.316995,
+        3.3183,
+        3.31606,
+        3.31402,
+        3.316485,
+        3.31569,
+        3.31752
+      ]
+    },
+    {
+      "file": "i8_128_dit_qkv_p.json",
+      "M": 7200,
+      "N": 9216,
+      "K": 3072,
+      "median_ms": 9.906165,
+      "tflops": 41.154811,
+      "ms_values": [
+        9.899705,
+        9.903315,
+        9.904515,
+        9.909475,
+        9.90882,
+        9.906165,
+        9.913875
+      ]
+    },
+    {
+      "file": "i8_128_dit_xout_b.json",
+      "M": 2400,
+      "N": 3072,
+      "K": 3072,
+      "median_ms": 1.09173,
+      "tflops": 41.492387,
+      "ms_values": [
+        1.092,
+        1.09104,
+        1.09073,
+        1.09269,
+        1.09173,
+        1.092,
+        1.0915
+      ]
+    },
+    {
+      "file": "i8_128_dit_xout_p.json",
+      "M": 7200,
+      "N": 3072,
+      "K": 3072,
+      "median_ms": 3.41277,
+      "tflops": 39.819692,
+      "ms_values": [
+        3.41277,
+        3.4134,
+        3.414355,
+        3.411515,
+        3.412175,
+        3.407585,
+        3.414305
+      ]
+    }
+  ],
+  "int8_gemm_g64": [
+    {
+      "file": "i8_64_dit_ff1_b.json",
+      "M": 2400,
+      "N": 14336,
+      "K": 3072,
+      "median_ms": 5.23825,
+      "tflops": 40.355638
+    },
+    {
+      "file": "i8_64_dit_ff1_p.json",
+      "M": 7200,
+      "N": 14336,
+      "K": 3072,
+      "median_ms": 15.70059,
+      "tflops": 40.392034
+    },
+    {
+      "file": "i8_64_dit_ff2_b.json",
+      "M": 2400,
+      "N": 3072,
+      "K": 14336,
+      "median_ms": 6.00787,
+      "tflops": 35.186001
+    },
+    {
+      "file": "i8_64_dit_ff2_p.json",
+      "M": 7200,
+      "N": 3072,
+      "K": 14336,
+      "median_ms": 18.918165,
+      "tflops": 33.522213
+    },
+    {
+      "file": "i8_64_dit_qkv_b.json",
+      "M": 2400,
+      "N": 9216,
+      "K": 3072,
+      "median_ms": 3.359665,
+      "tflops": 40.449107
+    },
+    {
+      "file": "i8_64_dit_qkv_p.json",
+      "M": 7200,
+      "N": 9216,
+      "K": 3072,
+      "median_ms": 10.049705,
+      "tflops": 40.566997
+    },
+    {
+      "file": "i8_64_dit_xout_b.json",
+      "M": 2400,
+      "N": 3072,
+      "K": 3072,
+      "median_ms": 1.094285,
+      "tflops": 41.395508
+    },
+    {
+      "file": "i8_64_dit_xout_p.json",
+      "M": 7200,
+      "N": 3072,
+      "K": 3072,
+      "median_ms": 3.427805,
+      "tflops": 39.645035
+    }
+  ],
+  "fp16_256pipe16_suite": [
+    {
+      "file": "256pipe16_dit_ff1_b.json",
+      "M": 2400,
+      "N": 14336,
+      "K": 3072,
+      "median_ms": 5.931615,
+      "tflops": 35.638342,
+      "ms_values": [
+        5.719115,
+        5.931615,
+        6.298955,
+        5.232005,
+        5.27514,
+        6.19350499,
+        6.71051
+      ]
+    },
+    {
+      "file": "256pipe16_dit_ff1_p.json",
+      "M": 7200,
+      "N": 14336,
+      "K": 3072,
+      "median_ms": 14.220245,
+      "tflops": 44.596894,
+      "ms_values": [
+        14.25059,
+        14.22552,
+        13.887445,
+        13.91938,
+        14.220245,
+        14.249615,
+        13.527615
+      ]
+    },
+    {
+      "file": "256pipe16_dit_ff2_b.json",
+      "M": 2400,
+      "N": 3072,
+      "K": 14336,
+      "median_ms": 9.001465,
+      "tflops": 23.48428,
+      "ms_values": [
+        8.213345,
+        9.001465,
+        9.455715,
+        7.91521,
+        9.71063,
+        10.14097,
+        6.94523
+      ]
+    },
+    {
+      "file": "256pipe16_dit_ff2_p.json",
+      "M": 7200,
+      "N": 3072,
+      "K": 14336,
+      "median_ms": 21.05516,
+      "tflops": 30.119874,
+      "ms_values": [
+        21.65345,
+        21.08039,
+        21.05516,
+        21.023795,
+        22.74864,
+        20.192395,
+        20.690245
+      ]
+    },
+    {
+      "file": "256pipe16_dit_qkv_b.json",
+      "M": 2400,
+      "N": 9216,
+      "K": 3072,
+      "median_ms": 3.11499,
+      "tflops": 43.626288,
+      "ms_values": [
+        3.10134,
+        3.163345,
+        3.109435,
+        3.14712,
+        3.09341,
+        3.157685,
+        3.11499
+      ]
+    },
+    {
+      "file": "256pipe16_dit_qkv_p.json",
+      "M": 7200,
+      "N": 9216,
+      "K": 3072,
+      "median_ms": 10.763455,
+      "tflops": 37.876904,
+      "ms_values": [
+        9.450575,
+        10.88928,
+        10.754375,
+        10.763455,
+        11.138965,
+        10.98176,
+        10.152565
+      ]
+    },
+    {
+      "file": "256pipe16_dit_xout_b.json",
+      "M": 2400,
+      "N": 3072,
+      "K": 3072,
+      "median_ms": 1.64955,
+      "tflops": 27.461116,
+      "ms_values": [
+        2.28986,
+        1.092185,
+        1.026505,
+        1.64955,
+        2.65635,
+        1.047065,
+        2.387545
+      ]
+    },
+    {
+      "file": "256pipe16_dit_xout_p.json",
+      "M": 7200,
+      "N": 3072,
+      "K": 3072,
+      "median_ms": 5.03626,
+      "tflops": 26.983406,
+      "ms_values": [
+        5.730105,
+        5.03626,
+        4.52299,
+        6.064175,
+        6.233675,
+        3.134115,
+        3.78266
+      ]
+    },
+    {
+      "file": "256pipe16_fd_down_backbone.json",
+      "M": 4800,
+      "N": 512,
+      "K": 2048,
+      "median_ms": 0.349035,
+      "tflops": 28.840459,
+      "ms_values": [
+        0.349035,
+        0.34858,
+        0.34906,
+        0.34881,
+        0.348845,
+        0.349395,
+        0.34926
+      ]
+    },
+    {
+      "file": "256pipe16_fd_gu_backbone.json",
+      "M": 4800,
+      "N": 4096,
+      "K": 512,
+      "median_ms": 0.702655,
+      "tflops": 28.652268,
+      "ms_values": [
+        1.67013,
+        1.50076,
+        0.6055,
+        2.350895,
+        0.635655,
+        0.66793,
+        0.702655
+      ]
+    },
+    {
+      "file": "256pipe16_fd_gu_refine.json",
+      "M": 19200,
+      "N": 4096,
+      "K": 512,
+      "median_ms": 2.46636,
+      "tflops": 32.651615,
+      "ms_values": [
+        2.47276,
+        2.46113,
+        2.4852,
+        2.462,
+        2.46291,
+        2.46636,
+        2.68274
+      ]
+    },
+    {
+      "file": "256pipe16_fd_qkv_backbone.json",
+      "M": 4800,
+      "N": 768,
+      "K": 512,
+      "median_ms": 0.10993,
+      "tflops": 34.338885,
+      "ms_values": [
+        0.10965,
+        0.111555,
+        0.10993,
+        0.109875,
+        0.1094,
+        0.110475,
+        0.112005
+      ]
+    }
+  ],
+  "async_stream_runs": [
+    {
+      "file": "sem_binary_r4_s4.json",
+      "resident_layers": 4,
+      "stream_slots": 4,
+      "compute_only_6step_ms_median": 3760.8143,
+      "streamed_6step_ms": {
+        "median": 7224.1104,
+        "values": [
+          7216.9227,
+          7213.0059,
+          7232.127,
+          7228.7649,
+          7224.1104
+        ]
+      },
+      "pure_dma_6step_ms": 3400.535,
+      "pure_dma_gbps": 13.276584,
+      "device_local_peak_bytes": 3553886208
+    },
+    {
+      "file": "sem_binary_r4_s8.json",
+      "resident_layers": 4,
+      "stream_slots": 8,
+      "compute_only_6step_ms_median": 3753.2453,
+      "streamed_6step_ms": {
+        "median": 7205.3968,
+        "values": [
+          7196.3516,
+          7198.6825,
+          7205.3968,
+          7206.1833,
+          7213.3356
+        ]
+      },
+      "pure_dma_6step_ms": 3401.4451,
+      "pure_dma_gbps": 13.273032,
+      "device_local_peak_bytes": 4711514112
+    },
+    {
+      "file": "sem_binary_r8_s8.json",
+      "resident_layers": 8,
+      "stream_slots": 8,
+      "compute_only_6step_ms_median": 3739.7063,
+      "streamed_6step_ms": {
+        "median": 6668.6136,
+        "values": [
+          6664.9409,
+          6670.5321,
+          6668.3359,
+          6668.6136,
+          6680.5297
+        ]
+      },
+      "pure_dma_6step_ms": 2883.4095,
+      "pure_dma_gbps": 13.248802,
+      "device_local_peak_bytes": 5869142016
+    },
+    {
+      "file": "sq_single_r0_s4.json",
+      "resident_layers": 0,
+      "stream_slots": 4,
+      "compute_only_6step_ms_median": 3774.9214,
+      "streamed_6step_ms": {
+        "median": 7776.6301,
+        "values": [
+          7781.4976,
+          7780.6022,
+          7770.9361,
+          7769.0004,
+          7776.6301
+        ]
+      },
+      "pure_dma_6step_ms": 3927.6254,
+      "pure_dma_gbps": 13.263295,
+      "device_local_peak_bytes": 2685665280
+    },
+    {
+      "file": "sq_single_r0_s8.json",
+      "resident_layers": 0,
+      "stream_slots": 8,
+      "compute_only_6step_ms_median": 3739.9663,
+      "streamed_6step_ms": {
+        "median": 7713.8805,
+        "values": [
+          7708.2814,
+          7715.6665,
+          7712.4152,
+          7713.8805,
+          7730.7424
+        ]
+      },
+      "pure_dma_6step_ms": 3923.0985,
+      "pure_dma_gbps": 13.2786,
+      "device_local_peak_bytes": 3843293184
+    },
+    {
+      "file": "sq_single_r4_s4.json",
+      "resident_layers": 4,
+      "stream_slots": 4,
+      "compute_only_6step_ms_median": 3761.0787,
+      "streamed_6step_ms": {
+        "median": 7216.3398,
+        "values": [
+          7216.3398,
+          7214.4313,
+          7211.6486,
+          7229.3494,
+          7234.9178
+        ]
+      },
+      "pure_dma_6step_ms": 3396.6325,
+      "pure_dma_gbps": 13.291838,
+      "device_local_peak_bytes": 3553886208
+    },
+    {
+      "file": "sq_single_r4_s8.json",
+      "resident_layers": 4,
+      "stream_slots": 8,
+      "compute_only_6step_ms_median": 3753.3684,
+      "streamed_6step_ms": {
+        "median": 7205.1194,
+        "values": [
+          7205.1194,
+          7203.5971,
+          7203.2404,
+          7213.3294,
+          7220.2418
+        ]
+      },
+      "pure_dma_6step_ms": 3405.9365,
+      "pure_dma_gbps": 13.255528,
+      "device_local_peak_bytes": 4711514112
+    },
+    {
+      "file": "sq_single_r8_s8.json",
+      "resident_layers": 8,
+      "stream_slots": 8,
+      "compute_only_6step_ms_median": 3741.0204,
+      "streamed_6step_ms": {
+        "median": 6664.2241,
+        "values": [
+          6663.3772,
+          6664.2241,
+          6655.2459,
+          6664.6778,
+          6672.8744
+        ]
+      },
+      "pure_dma_6step_ms": 2879.78,
+      "pure_dma_gbps": 13.2655,
+      "device_local_peak_bytes": 5869142016
+    }
+  ],
+  "stream_queue_runs": []
+}

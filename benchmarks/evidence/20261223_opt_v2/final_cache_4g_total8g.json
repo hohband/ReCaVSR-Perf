@@ -1,0 +1,385 @@
+{
+  "name": "final_cache_4g_total8g",
+  "command": [
+    "E:\\PycharmProjects\\SR_Deblur_DeNoise\\ReCaVSR-dcafe7c-opt\\native_cuda\\prebuilt\\recavsr_native_cuda_opt2_sm120.exe",
+    "--pack-dir",
+    "E:\\PycharmProjects\\SR_Deblur_DeNoise\\ReCaVSR-dcafe7c-opt\\native_cuda\\pack",
+    "--warmups",
+    "2",
+    "--runs",
+    "9",
+    "--output-prefix",
+    "E:\\PycharmProjects\\SR_Deblur_DeNoise\\ReCaVSR-dcafe7c-opt\\native_cuda\\outputs\\final_cache_4g_total8g\\out",
+    "--json",
+    "E:\\PycharmProjects\\SR_Deblur_DeNoise\\ReCaVSR-dcafe7c-opt\\native_cuda\\outputs\\final_cache_4g_total8g\\native_report.json",
+    "--layer-stream",
+    "--layer-cache-layers",
+    "8",
+    "--layer-slots",
+    "4",
+    "--l2-persist-mib",
+    "0",
+    "--budget-mib",
+    "8192",
+    "--weight-cache-budget-mib",
+    "4500",
+    "--defer-save"
+  ],
+  "external_smi_interval_s": 1.0,
+  "clean_runtime_path": "C:\\Windows\\system32;C:\\Windows",
+  "python_evaluator": "E:\\PycharmProjects\\SR_Deblur_DeNoise\\ReCaVSR\\.venv\\Scripts\\python.exe",
+  "wall_seconds_including_load_write_and_hash": 87.5566684002988,
+  "binary": {
+    "path": "native_cuda\\prebuilt\\recavsr_native_cuda_opt2_sm120.exe",
+    "bytes": 1754624,
+    "sha256": "6a0ff689f86a9d2e8a791105752931a007f4658f7948f1b89919ebf345928c4a"
+  },
+  "input": {
+    "case": "B1",
+    "input": "assets\\bench\\demo_2.mp4",
+    "input_sha256": "18ec399da9018ef5072975660ba888fd723b67ffd0d87b607a8c4ed8edf00319",
+    "seed": 42,
+    "window": [
+      22,
+      40
+    ],
+    "height": 960,
+    "width": 1280,
+    "frames": 61
+  },
+  "reference": {
+    "frames_npy_sha256": "914389bc5d512bdb7899311dff70d59b019e7cc41e7ec2c8786d5ca6911b2637",
+    "array_sha256": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+    "report_sha256": "7aa4997149545e1a2071b24e2e4286fa23b7d3eb296a9ea98c60b3d235dbd708"
+  },
+  "native": {
+    "backend": "native_cuda_cutlass_wmma",
+    "pack_load_s": 4.0236405,
+    "process_to_ready_s": 4.7905923,
+    "nvml_before_load_mib": 445.01953125,
+    "allocated_cuda_bytes_sum": 8026104832,
+    "allocated_cuda_gib": 7.47489262,
+    "cuda_free_after_load_mib": 7390.0,
+    "cuda_total_mib": 16310.5625,
+    "cuda_free_end_mib": 7388.0,
+    "nvml_peak_used_mib": 8229.01953125,
+    "weight_streaming": true,
+    "layer_weight_streaming": true,
+    "resident_weight_cache_bytes": 4411260416,
+    "resident_weight_cache_gib": 4.10830641,
+    "weight_cache_budget_bytes": 4718592000,
+    "l2_persist_limit_bytes": 0,
+    "layer_cache_resident_layers": 8,
+    "partial_resident_pct": 0,
+    "host_weight_pack_mib": 6072.0,
+    "pinned_host_bytes": 8623030784,
+    "defer_save": true,
+    "budget_mib": 8192,
+    "budget_ok": true,
+    "sim_int8_group": 0,
+    "sim_int8_lq": false,
+    "defer_save_host_pinned_bytes": 2023833600,
+    "lq_only": false,
+    "warmups_loop_s": [
+      7.1746344,
+      7.1682091
+    ],
+    "steady_loop_wall_s": {
+      "median": 7.1770769,
+      "min": 7.1604837,
+      "max": 7.19869,
+      "values": [
+        7.171668,
+        7.1604837,
+        7.1734922,
+        7.1672452,
+        7.1770769,
+        7.19869,
+        7.1935105,
+        7.1848821,
+        7.198341
+      ]
+    },
+    "steady_total_gpu_s": [
+      7.17164209,
+      7.16041895,
+      7.17343799,
+      7.16722363,
+      7.17706201,
+      7.19825,
+      7.19348584,
+      7.18486572,
+      7.19740479
+    ],
+    "dit_gpu_s": {
+      "median": 6.15151025,
+      "values": [
+        6.14042822,
+        6.13557324,
+        6.14801807,
+        6.14223047,
+        6.15151025,
+        6.16785693,
+        6.16788477,
+        6.1594209,
+        6.16953662
+      ]
+    },
+    "decoder_gpu_s": {
+      "median": 1.00976227,
+      "values": [
+        1.01545258,
+        1.00902802,
+        1.00963934,
+        1.00920715,
+        1.00976227,
+        1.01461792,
+        1.00982159,
+        1.00967303,
+        1.01208966
+      ]
+    },
+    "steady_lq_gpu_s": [
+      0.63939668,
+      0.63831923,
+      0.63801413,
+      0.63906137,
+      0.64001367,
+      0.63969203,
+      0.6396733,
+      0.64104404,
+      0.64077459
+    ],
+    "fps_from_loop_median": 8.49928193,
+    "steady_fnv": [
+      628136109652438129,
+      628136109652438129,
+      628136109652438129,
+      628136109652438129,
+      628136109652438129,
+      628136109652438129,
+      628136109652438129,
+      628136109652438129,
+      628136109652438129
+    ],
+    "all_steady_fnv_equal": true,
+    "dit_step_values_first_steady_s": [
+      2.37510425,
+      0.72986584,
+      0.73502539,
+      0.74078223,
+      0.74344934,
+      0.75091199
+    ],
+    "decoder_step_values_first_steady_s": [
+      0.04819715,
+      0.0640808,
+      0.06412672,
+      0.06410835,
+      0.06459885,
+      0.06461404,
+      0.06460912,
+      0.06457286,
+      0.06458701,
+      0.06459184,
+      0.06457424,
+      0.06453949,
+      0.06460384,
+      0.06453545,
+      0.06456294,
+      0.06453017
+    ]
+  },
+  "external_nvidia_smi_memory_mib": {
+    "samples": 83,
+    "start_sample": 79.0,
+    "max": 7969.0,
+    "peak_delta_from_min_sample": 7890.0
+  },
+  "gpu_snapshot": {
+    "smi_start": "NVIDIA GeForce RTX 5060 Ti, 595.97, 16311 MiB, 71 MiB, 240 MHz, 405 MHz",
+    "compute_apps_before": "19352, E:\\AVCLabsAI\\avc-ai-blur\\avc_mosaic_video.exe, [N/A]\n52588, E:\\AVCLabsAI\\avc-ai-blur\\avc_objseg_server.exe, [N/A]\n23612, C:\\Program Files\\Tencent\\QQNT\\QQ.exe, [N/A]",
+    "compute_apps_after": "19352, E:\\AVCLabsAI\\avc-ai-blur\\avc_mosaic_video.exe, [N/A]\n52588, E:\\AVCLabsAI\\avc-ai-blur\\avc_objseg_server.exe, [N/A]\n23612, C:\\Program Files\\Tencent\\QQNT\\QQ.exe, [N/A]",
+    "nvidia_smi": "NVIDIA GeForce RTX 5060 Ti, 16311 MiB, 595.97, 12.0, 0 %, 71 MiB"
+  },
+  "quality_vs_frozen_pytorch_bf16": [
+    {
+      "psnr_y_mean": 46.56092841797735,
+      "psnr_y_min": 37.94311597097104,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.9971907028805195,
+      "ssim_y_min": 0.987060879331986,
+      "rgb_psnr_mean": 46.084737995337605,
+      "mean_abs": 0.7286770735499202,
+      "max_abs": 50.01639344262295,
+      "quality_gate_pass": true
+    },
+    {
+      "psnr_y_mean": 46.56092841797735,
+      "psnr_y_min": 37.94311597097104,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.9971907028805195,
+      "ssim_y_min": 0.987060879331986,
+      "rgb_psnr_mean": 46.084737995337605,
+      "mean_abs": 0.7286770735499202,
+      "max_abs": 50.01639344262295,
+      "quality_gate_pass": true
+    },
+    {
+      "psnr_y_mean": 46.56092841797735,
+      "psnr_y_min": 37.94311597097104,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.9971907028805195,
+      "ssim_y_min": 0.987060879331986,
+      "rgb_psnr_mean": 46.084737995337605,
+      "mean_abs": 0.7286770735499202,
+      "max_abs": 50.01639344262295,
+      "quality_gate_pass": true
+    },
+    {
+      "psnr_y_mean": 46.56092841797735,
+      "psnr_y_min": 37.94311597097104,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.9971907028805195,
+      "ssim_y_min": 0.987060879331986,
+      "rgb_psnr_mean": 46.084737995337605,
+      "mean_abs": 0.7286770735499202,
+      "max_abs": 50.01639344262295,
+      "quality_gate_pass": true
+    },
+    {
+      "psnr_y_mean": 46.56092841797735,
+      "psnr_y_min": 37.94311597097104,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.9971907028805195,
+      "ssim_y_min": 0.987060879331986,
+      "rgb_psnr_mean": 46.084737995337605,
+      "mean_abs": 0.7286770735499202,
+      "max_abs": 50.01639344262295,
+      "quality_gate_pass": true
+    },
+    {
+      "psnr_y_mean": 46.56092841797735,
+      "psnr_y_min": 37.94311597097104,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.9971907028805195,
+      "ssim_y_min": 0.987060879331986,
+      "rgb_psnr_mean": 46.084737995337605,
+      "mean_abs": 0.7286770735499202,
+      "max_abs": 50.01639344262295,
+      "quality_gate_pass": true
+    },
+    {
+      "psnr_y_mean": 46.56092841797735,
+      "psnr_y_min": 37.94311597097104,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.9971907028805195,
+      "ssim_y_min": 0.987060879331986,
+      "rgb_psnr_mean": 46.084737995337605,
+      "mean_abs": 0.7286770735499202,
+      "max_abs": 50.01639344262295,
+      "quality_gate_pass": true
+    },
+    {
+      "psnr_y_mean": 46.56092841797735,
+      "psnr_y_min": 37.94311597097104,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.9971907028805195,
+      "ssim_y_min": 0.987060879331986,
+      "rgb_psnr_mean": 46.084737995337605,
+      "mean_abs": 0.7286770735499202,
+      "max_abs": 50.01639344262295,
+      "quality_gate_pass": true
+    },
+    {
+      "psnr_y_mean": 46.56092841797735,
+      "psnr_y_min": 37.94311597097104,
+      "psnr_y_worst_frame": 14,
+      "ssim_y_mean": 0.9971907028805195,
+      "ssim_y_min": 0.987060879331986,
+      "rgb_psnr_mean": 46.084737995337605,
+      "mean_abs": 0.7286770735499202,
+      "max_abs": 50.01639344262295,
+      "quality_gate_pass": true
+    }
+  ],
+  "determinism": {
+    "raw_output_sha256": [
+      "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736"
+    ],
+    "all_sha256_identical": true,
+    "native_fnv_identical": true
+  },
+  "output_files": [
+    {
+      "path": "native_cuda\\outputs\\final_cache_4g_total8g\\out.steady_0.u8",
+      "bytes": 224870400,
+      "sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "array_sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736"
+    },
+    {
+      "path": "native_cuda\\outputs\\final_cache_4g_total8g\\out.steady_1.u8",
+      "bytes": 224870400,
+      "sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "array_sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736"
+    },
+    {
+      "path": "native_cuda\\outputs\\final_cache_4g_total8g\\out.steady_2.u8",
+      "bytes": 224870400,
+      "sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "array_sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736"
+    },
+    {
+      "path": "native_cuda\\outputs\\final_cache_4g_total8g\\out.steady_3.u8",
+      "bytes": 224870400,
+      "sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "array_sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736"
+    },
+    {
+      "path": "native_cuda\\outputs\\final_cache_4g_total8g\\out.steady_4.u8",
+      "bytes": 224870400,
+      "sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "array_sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736"
+    },
+    {
+      "path": "native_cuda\\outputs\\final_cache_4g_total8g\\out.steady_5.u8",
+      "bytes": 224870400,
+      "sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "array_sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736"
+    },
+    {
+      "path": "native_cuda\\outputs\\final_cache_4g_total8g\\out.steady_6.u8",
+      "bytes": 224870400,
+      "sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "array_sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736"
+    },
+    {
+      "path": "native_cuda\\outputs\\final_cache_4g_total8g\\out.steady_7.u8",
+      "bytes": 224870400,
+      "sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "array_sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736"
+    },
+    {
+      "path": "native_cuda\\outputs\\final_cache_4g_total8g\\out.steady_8.u8",
+      "bytes": 224870400,
+      "sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736",
+      "array_sha256": "0dda09c881c42d87ee1d76667fe5332ce9e6773cf7df9bb9a7dd9d7cf48f0736"
+    }
+  ],
+  "gates": {
+    "quality_all_steady_runs": true,
+    "determinism_3plus_sha256": true,
+    "trt_fp16_13_572s_speed_gate": true
+  },
+  "raw_files_deleted_after_hashing": true,
+  "quality_metric_compute_passes": 1,
+  "config_description": "weight cache <=4.4 GiB (8 persistent layers + 4 slots), total <=8 GiB"
+}

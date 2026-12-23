@@ -1,0 +1,35 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(push_constant) uniform PC { uint p[24]; } pc;
+float rbf(float v){ uint u=floatBitsToUint(v); uint r=(u+0x7FFFu+((u>>16u)&1u))&0xFFFF0000u; return uintBitsToFloat(r); }
+
+layout(set=0,binding=0) readonly buffer B0 { float16_t h0[]; };
+layout(set=0,binding=1) writeonly buffer B1 { float16_t h1[]; };
+layout(set=0,binding=2) writeonly buffer B2 { float16_t h2[]; };
+layout(set=0,binding=6) readonly buffer F0 { float f0[]; };
+layout(set=0,binding=8) readonly buffer U0 { uint u0[]; };
+layout(local_size_x=256) in;
+shared float qv[3072], kv[3072], rq[256], rk[256];
+void main(){
+    uint row=gl_WorkGroupID.x; if(row>=pc.p[0]) return;
+    uint tid=gl_LocalInvocationIndex, span=pc.p[1];
+    uint qr=row*9216u;
+    float sq=0.0, sk=0.0;
+    for(uint j=tid;j<3072u;j+=256u){ float a=float(h0[qr+j]), b=float(h0[qr+3072u+j]); qv[j]=a; kv[j]=b; sq+=a*a; sk+=b*b; }
+    rq[tid]=sq; rk[tid]=sk; barrier();
+    for(uint st=128u;st>0u;st>>=1u){ if(tid<st){rq[tid]+=rq[tid+st];rk[tid]+=rk[tid+st];} barrier(); }
+    float iq=1.0/sqrt(rq[0]/3072.0+1e-6), ik=1.0/sqrt(rk[0]/3072.0+1e-6); barrier();
+    for(uint j=tid;j<3072u;j+=256u){ qv[j]=rbf(qv[j]*iq*f0[pc.p[2]+j]); kv[j]=rbf(kv[j]*ik*f0[pc.p[3]+j]); }
+    barrier();
+    uint sp=row%span, tpos=u0[pc.p[8]+row/span];
+    uint qo=row*3072u, ko=qo;
+    for(uint p=tid;p<1536u;p+=256u){
+        uint h=p>>6u, pair=p&63u, d0=h*128u+pair*2u, d1=d0+1u;
+        float c=f0[pc.p[4]+sp*64u+pair], s=f0[pc.p[5]+sp*64u+pair];
+        float q0=qv[d0]*c-qv[d1]*s, q1=qv[d0]*s+qv[d1]*c, k0=kv[d0]*c-kv[d1]*s, k1=kv[d0]*s+kv[d1]*c;
+        q0=rbf(q0); q1=rbf(q1); k0=rbf(k0); k1=rbf(k1);
+        if(pair<22u){ float tc=f0[pc.p[6]+tpos*22u+pair], ts=f0[pc.p[7]+tpos*22u+pair]; h1[qo+d0]=float16_t(rbf(q0*tc-q1*ts)); h1[qo+d1]=float16_t(rbf(q0*ts+q1*tc)); }
+        else { h1[qo+d0]=float16_t(rbf(q0)); h1[qo+d1]=float16_t(rbf(q1)); }
+        h2[ko+d0]=float16_t(rbf(k0)); h2[ko+d1]=float16_t(rbf(k1));
+    }
+}
