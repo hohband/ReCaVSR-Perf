@@ -1,0 +1,3 @@
+ELF file    1: recavsr_native_cuda.1.sm_120.cubin
+ELF file    2: recavsr_native_cuda.2.sm_120.cubin
+ELF file    3: recavsr_native_cuda.3.sm_120.cubin

@@ -1,0 +1,91 @@
+{
+  "binary_sha256": "c3ed88850b76346fb5953a03821087334d7461b16d28fd7da564592ca3345a26",
+  "dumpbin_dependents": "**********************************************************************\n** Visual Studio 2022 Developer Command Prompt v17.6.4\n** Copyright (c) 2022 Microsoft Corporation\n**********************************************************************\n[vcvarsall.bat] Environment initialized for: 'x64'\nMicrosoft (R) COFF/PE Dumper Version 14.36.32535.0\nCopyright (C) Microsoft Corporation.  All rights reserved.\n\n\nDump of file E:\\PycharmProjects\\SR_Deblur_DeNoise\\ReCaVSR-dcafe7c-opt\\native_cuda\\build\\recavsr_native_cuda.exe\n\nFile Type: EXECUTABLE IMAGE\n\n  Image has the following dependencies:\n\n    KERNEL32.dll\n\n  Summary\n\n        6000 .data\n        1000 .nvFatBi\n       AF000 .nv_fatb\n        5000 .pdata\n       2C000 .rdata\n        2000 .reloc\n       71000 .text\n        1000 _RDATA\n",
+  "imported_dlls": [
+    "kernel32.dll"
+  ],
+  "static_banned_imports": [],
+  "cuobjdump_elf": "ELF file    1: recavsr_native_cuda.1.sm_120.cubin\nELF file    2: recavsr_native_cuda.2.sm_120.cubin\nELF file    3: recavsr_native_cuda.3.sm_120.cubin\n",
+  "cuobjdump_ptx": "PTX file    1: recavsr_native_cuda.1.sm_120.ptx\nPTX file    2: recavsr_native_cuda.2.sm_120.ptx\n",
+  "clean_runtime_path": "C:\\Windows\\system32;C:\\Windows",
+  "CUDA_DISABLE_PTX_JIT": "1",
+  "no_jit_run_returncode": 0,
+  "no_jit_wall_s": 50.79526140028611,
+  "loaded_modules_count": 40,
+  "nvidia_driver_modules_loaded": [
+    "C:\\Windows\\System32\\DriverStore\\FileRepository\\nv_dispi.inf_amd64_e980fd2c7c4fce8e\\nvcuda64.dll",
+    "C:\\Windows\\System32\\DriverStore\\FileRepository\\nv_dispi.inf_amd64_e980fd2c7c4fce8e\\nvml.dll",
+    "C:\\Windows\\System32\\nvcuda.dll",
+    "C:\\Windows\\System32\\nvml.dll"
+  ],
+  "loaded_dll_names": [
+    "advapi32.dll",
+    "cfgmgr32.dll",
+    "combase.dll",
+    "crypt32.dll",
+    "cryptbase.dll",
+    "cryptnet.dll",
+    "devobj.dll",
+    "drvstore.dll",
+    "dxcore.dll",
+    "gdi32.dll",
+    "gdi32full.dll",
+    "imm32.dll",
+    "kernel.appcore.dll",
+    "kernel32.dll",
+    "kernelbase.dll",
+    "msasn1.dll",
+    "msvcp_win.dll",
+    "msvcrt.dll",
+    "ntdll.dll",
+    "nvapi64.dll",
+    "nvcuda.dll",
+    "nvcuda64.dll",
+    "nvdxgdmal64.dll",
+    "nvml.dll",
+    "nvml.dll",
+    "ole32.dll",
+    "oleaut32.dll",
+    "psapi.dll",
+    "rpcrt4.dll",
+    "sechost.dll",
+    "setupapi.dll",
+    "shell32.dll",
+    "shlwapi.dll",
+    "ucrtbase.dll",
+    "user32.dll",
+    "version.dll",
+    "win32u.dll",
+    "windows.storage.dll",
+    "wintypes.dll",
+    "wldp.dll"
+  ],
+  "dynamic_banned_modules": [],
+  "output_sha256_3_runs": [
+    "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+    "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+    "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b"
+  ],
+  "all_sha256_identical": true,
+  "quality": [
+    {
+      "psnr_y_mean": 46.525419059762335,
+      "psnr_y_min": 38.04783191863565,
+      "ssim_y_mean": 0.9971566305079471,
+      "rgb_psnr_mean": 46.052307898906946
+    },
+    {
+      "psnr_y_mean": 46.525419059762335,
+      "psnr_y_min": 38.04783191863565,
+      "ssim_y_mean": 0.9971566305079471,
+      "rgb_psnr_mean": 46.052307898906946
+    },
+    {
+      "psnr_y_mean": 46.525419059762335,
+      "psnr_y_min": 38.04783191863565,
+      "ssim_y_mean": 0.9971566305079471,
+      "rgb_psnr_mean": 46.052307898906946
+    }
+  ],
+  "pass": true
+}

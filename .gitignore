@@ -19,3 +19,14 @@ benchmarks/export/
 task_plan.md
 findings.md
 progress.md
+/native_cuda/build/
+/native_cuda/pack/
+/native_cuda/outputs/
+/native_cuda/probe/
+__pycache__/
+/vulkan_executor/build/
+/vulkan_executor/pack/
+/vulkan_executor/evidence/*.u8
+/vulkan_executor/evidence/*.bin
+/native_cuda/evidence/
+/vulkan_executor/evidence/

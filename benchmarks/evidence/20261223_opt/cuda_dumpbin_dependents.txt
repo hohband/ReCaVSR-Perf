@@ -1,0 +1,27 @@
+**********************************************************************
+** Visual Studio 2022 Developer Command Prompt v17.6.4
+** Copyright (c) 2022 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+Microsoft (R) COFF/PE Dumper Version 14.36.32535.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file E:\PycharmProjects\SR_Deblur_DeNoise\ReCaVSR-dcafe7c-opt\native_cuda\build\recavsr_native_cuda.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    KERNEL32.dll
+
+  Summary
+
+        6000 .data
+        1000 .nvFatBi
+       AF000 .nv_fatb
+        5000 .pdata
+       2C000 .rdata
+        2000 .reloc
+       71000 .text
+        1000 _RDATA

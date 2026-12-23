@@ -1,0 +1,2 @@
+PTX file    1: recavsr_native_cuda.1.sm_120.ptx
+PTX file    2: recavsr_native_cuda.2.sm_120.ptx

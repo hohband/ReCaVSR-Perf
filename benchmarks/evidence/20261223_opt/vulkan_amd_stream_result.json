@@ -1,0 +1,252 @@
+{
+  "mode": "dit_linear_6step_schedule",
+  "device": "AMD Radeon RX 9060 XT",
+  "subgroup_size": 64,
+  "dit_gemm_ops_per_6steps": 1080,
+  "logical_layers": 30,
+  "unique_source_layers": 8,
+  "prefix_M": 7200,
+  "body_M": 2400,
+  "compute_only_synthetic_weights": {
+    "wall_ms_median": 10757.841,
+    "wall_ms_values": [
+      10760.53669991,
+      10757.84109998,
+      10751.67540007
+    ],
+    "tflops": 15.495527
+  },
+  "weight_streamed_from_host_pool": {
+    "wall_ms_median": 18546.37,
+    "wall_ms_values": [
+      17408.89349999,
+      18601.20359994,
+      18546.3701
+    ],
+    "tflops": 8.9881965,
+    "host_to_device_bytes": 52093255680,
+    "effective_dma_gbps": 2.8088114
+  },
+  "host_source_unique_weight_bytes": 2315255808,
+  "device_local_allocated_current_bytes": 707395584,
+  "device_local_allocated_peak_bytes": 707395584,
+  "heap_budget_bytes": 8589934592,
+  "heap_budget_pass": true,
+  "timing_basis": "CPU wall sum of 5-layer chunk submissions with queueWaitIdle each",
+  "scope_note": "Linear GEMM schedule only: excludes LQ conv, attention, norms, residuals, FlashDecoder; compute-only reuses synthetic weights. Not a full B1 inference result.",
+  "heaps": [
+    {
+      "heap": 0,
+      "flags": 3,
+      "heap_size_bytes": 8271167488,
+      "current_alloc_bytes": 707395584,
+      "peak_alloc_bytes": 707395584
+    },
+    {
+      "heap": 1,
+      "flags": 0,
+      "heap_size_bytes": 34275000320,
+      "current_alloc_bytes": 2315255808,
+      "peak_alloc_bytes": 2521694208
+    },
+    {
+      "heap": 2,
+      "flags": 3,
+      "heap_size_bytes": 268435456,
+      "current_alloc_bytes": 0,
+      "peak_alloc_bytes": 0
+    }
+  ],
+  "cooperative_matrix_properties": [
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 0,
+      "btype": 0,
+      "ctype": 1,
+      "rtype": 1
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 0,
+      "btype": 0,
+      "ctype": 0,
+      "rtype": 0
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 0,
+      "btype": 0,
+      "ctype": 0,
+      "rtype": 0
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 7,
+      "btype": 7,
+      "ctype": 5,
+      "rtype": 5
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 7,
+      "btype": 7,
+      "ctype": 5,
+      "rtype": 5
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 7,
+      "btype": 3,
+      "ctype": 5,
+      "rtype": 5
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 7,
+      "btype": 3,
+      "ctype": 5,
+      "rtype": 5
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 3,
+      "btype": 7,
+      "ctype": 5,
+      "rtype": 5
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 3,
+      "btype": 7,
+      "ctype": 5,
+      "rtype": 5
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 3,
+      "btype": 3,
+      "ctype": 5,
+      "rtype": 5
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 3,
+      "btype": 3,
+      "ctype": 5,
+      "rtype": 5
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 1000491002,
+      "btype": 1000491002,
+      "ctype": 1,
+      "rtype": 1
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 1000491002,
+      "btype": 1000491003,
+      "ctype": 1,
+      "rtype": 1
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 1000491003,
+      "btype": 1000491002,
+      "ctype": 1,
+      "rtype": 1
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 1000491003,
+      "btype": 1000491003,
+      "ctype": 1,
+      "rtype": 1
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 1000141000,
+      "btype": 1000141000,
+      "ctype": 1000141000,
+      "rtype": 1000141000
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 1000141000,
+      "btype": 1000141000,
+      "ctype": 1000141000,
+      "rtype": 1000141000
+    },
+    {
+      "M": 16,
+      "N": 16,
+      "K": 16,
+      "scope": 3,
+      "atype": 1000141000,
+      "btype": 1000141000,
+      "ctype": 1,
+      "rtype": 1
+    }
+  ],
+  "binary_sha256": "d565f8527b7245ab2be6e7af0b44104dfa9b59743713104d11ea2ff056da4cb9",
+  "spv_sha256": "ff42a2a8ffcad14d9d7db4423bc394a36547487fff38dbd1b23e65fc2dbb1cdd",
+  "external_dedicated_usage_pdh": {
+    "max_bytes_observed": 7543291904,
+    "max_gib": 7.025238037109375,
+    "idle_after_bytes": 16822272,
+    "sampler": "PowerShell Get-Counter GPU Adapter Memory(*)\\Dedicated Usage (adapter luid instances), 150ms nominal interval during 1 warmup + 3 timed runs",
+    "note": "Explicit Vulkan device-local heap allocations are 707,395,584 bytes (0.659 GiB); PDH Dedicated Usage includes driver-reserved/other GPU memory accounting. Both the explicit allocator sum and external PDH peak remain below 8 GiB (8,589,934,592 B). Host source weights (2,315,255,808 B) were allocated in non-device-local heap 1 (system RAM heap)."
+  },
+  "evidence_note": "Linear DiT GEMM schedule benchmark, NOT full B1 model inference. Logical 30 layers x 6 slots x 6 steps; weights streamed from 8 unique real layer weight sets mapped round-robin to logical layers. Quality gate for full B1 on Vulkan was not run/met because a complete Vulkan DiT+FlashDecoder graph was not delivered."
+}

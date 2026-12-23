@@ -1,0 +1,5 @@
+#version 450
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 2) buffer CBuf { float c[]; };
+layout(push_constant) uniform PC { uint M; uint N; uint K; uint s0; uint a0; uint b0; uint c0; } pc;
+void main() { uint i = gl_WorkGroupID.x * 64u + gl_LocalInvocationIndex; if (i < pc.M * pc.N) c[pc.c0 + i] = float((i * 13u) % 97u) * 0.25; }

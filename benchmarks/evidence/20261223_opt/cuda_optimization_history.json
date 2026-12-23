@@ -1,0 +1,98 @@
+[
+  {
+    "experiment": "resident_v0",
+    "decision_note": "First passing BF16 resident build: CUTLASS 128x128x32 stage3, im2col M=2048, 31-slot LQ conv1 feature history, 12-plane context arena. Baseline for later memory tuning.",
+    "binary_sha256": "8ce9b32459957b5837f0a54e1bf014037ecae57fc2abf888b09f6b19a34eba60",
+    "loop_median_s": 9.6509679,
+    "loop_values_s": [
+      9.5912871,
+      9.6885705,
+      9.6509679,
+      9.6473646,
+      9.6730873
+    ],
+    "allocated_cuda_gib": 12.87082767,
+    "nvml_peak_mib": 13764.70703125,
+    "psnr_y": 46.525419059762335,
+    "deterministic": true
+  },
+  {
+    "experiment": "resident_k64",
+    "decision_note": "Rejected: CUTLASS Threadblock 128x128x64, Warp 64x64x64, stages 3. Slower median than resident_v0.",
+    "binary_sha256": "d38b9079d39555b4c0443d86e0750fd18be86051461f9bb2c6f8d934b5eea2c7",
+    "loop_median_s": 9.7736079,
+    "loop_values_s": [
+      9.1616698,
+      9.7736079,
+      9.7751926,
+      9.734291,
+      9.8815166
+    ],
+    "allocated_cuda_gib": 12.87082767,
+    "nvml_peak_mib": 13764.70703125,
+    "psnr_y": 46.525419059762335,
+    "deterministic": true
+  },
+  {
+    "experiment": "resident_m128n256",
+    "decision_note": "Rejected: CUTLASS Threadblock 128x256x32, Warp 64x64x32. Slower median.",
+    "binary_sha256": "2efdfd1d677151e35ff0c9c7ad2e6cd783b63b066de55efc1e317da6946419fe",
+    "loop_median_s": 9.7874929,
+    "loop_values_s": [
+      9.1971832,
+      9.7711728,
+      9.7874929,
+      9.8003479,
+      10.3853541
+    ],
+    "allocated_cuda_gib": 12.87082767,
+    "nvml_peak_mib": 13764.70703125,
+    "psnr_y": 46.525419059762335,
+    "deterministic": true
+  },
+  {
+    "experiment": "resident_im2col1024",
+    "decision_note": "Kept: LQ im2col chunk M reduced 2048->1024; speed neutral, im2col workspace reduced by 144 MiB.",
+    "binary_sha256": "94d5afef3095caff8125d5409d42504166c02bbe7a4ac1c37a8e1d0823503959",
+    "loop_median_s": 9.6524004,
+    "loop_values_s": [
+      9.0594564,
+      9.6571093,
+      9.6515017,
+      9.6524004,
+      9.6537426
+    ],
+    "allocated_cuda_gib": 12.73020267,
+    "nvml_peak_mib": 13620.70703125,
+    "psnr_y": 46.525419059762335,
+    "deterministic": true
+  },
+  {
+    "experiment": "resident_ring16",
+    "decision_note": "Superseded by later combination: 16-plane ring LQ conv1 feature storage reduced LQ feature buffer from 31 to 16 planes.",
+    "binary_sha256": "ea7f498986cba05fce603edd1ed8707b86baf7fdac51052255c438f832597e31",
+    "loop_median_s": 9.6868019,
+    "loop_values_s": [
+      9.0645762,
+      9.6868019,
+      9.6715323,
+      9.7252777,
+      9.7269016
+    ],
+    "allocated_cuda_gib": 12.45554447,
+    "nvml_peak_mib": 13338.70703125,
+    "psnr_y": 46.525419059762335,
+    "deterministic": true
+  },
+  {
+    "experiment": "earlier_debug_findings",
+    "notes": [
+      "WMMA kernel initially missed warp offset in sScore read and used BN=32 PV/score loops for BN=64 tiles; caught by unit tests and racecheck, fixed to attention MAE < 1e-5.",
+      "DiT context builder initially wrote only first 256 of 3072 channels and rotated temporal RoPE only once per token row instead of per head; fixed and verified against reference context.",
+      "Cross-attention Q RMSNorm initially used attn1 norm_q weights instead of attn2 norm_q; fixed by packing cnq.",
+      "Single reusable host pinned metadata buffer caused async H2D race and non-deterministic hashes; eliminated all per-layer H2D metadata copies via precomputed device metadata uploaded once outside loop.",
+      "FlashDecoder Q RoPE indexed cos/sin with global d0 (including head*64) instead of pair offset; fixed, and exported exact model frequencies tables. Flash output then passed quality with PSNR-Y 46.5254.",
+      "Asynchronous double-buffer weight slot streaming produced non-deterministic output hashes; rejected in favor of deterministic synchronous pinned-host weight streaming. Initial partial-residency pack omitted copying resident matrix weights to compact arena; fixed and verified identical SHA256 to full resident."
+    ]
+  }
+]

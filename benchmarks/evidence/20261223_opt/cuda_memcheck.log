@@ -1,0 +1,10 @@
+========= COMPUTE-SANITIZER
+
+[HOST NOTE 2026-12-23T12:32:25+0800] Manual stop after ~6 minutes 45 seconds without completion summary.
+Processes compute-sanitizer.exe (PID 54756) and child recavsr_native_cuda.exe (PID 61704) were terminated.
+Before stopping, log contained no sanitizer error reports (only the COMPUTE-SANITIZER header). Full-model memcheck
+therefore has completion=NOT_COMPLETED and pass=null; it is NOT claimed as a passed memory-safety run.
+Post-kill nvidia-smi showed external non-task processes (AVCLabs avc_mosaic_video.exe, avc_objseg_server.exe, QQ.exe)
+present and a transient 100% GPU utilization reading at only 63 MiB used, so external background activity may also
+have contributed to sanitizer slowdown. Earlier targeted compute-sanitizer racecheck on final DiT attention kernel
+reported 0 hazards, and full B1 outputs were bitwise deterministic across runs/rebuilds.

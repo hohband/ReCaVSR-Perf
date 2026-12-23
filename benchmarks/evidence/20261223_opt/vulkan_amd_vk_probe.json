@@ -1,0 +1,7 @@
+{
+  "instance_api_version":"1.3",
+  "physical_device_count":1,
+  "devices":[
+    {"name":"AMD Radeon RX 9060 XT","vendor_id":4098,"device_id":30096,"device_type":2,"driver_version_raw":8389024,"api_version":"1.4.359","subgroup_size":64,"max_subgroup_size":64,"max_compute_shared_memory_bytes":32768,"shader_float16":true,"storage_buffer_16bit":true,"cooperative_matrix_supported":true,"logical_device_create_with_coop_result":0,"compute_queue_family":0,"memory_heaps":[{"size":8271167488,"flags":3}],"memory_heaps_count":3,"memory_heaps_list":[{"size":8271167488,"flags":3},{"size":34275000320,"flags":0},{"size":268435456,"flags":3}],"relevant_extensions":["VK_KHR_cooperative_matrix","VK_KHR_index_type_uint8","VK_KHR_shader_bfloat16","VK_KHR_shader_float16_int8","VK_KHR_shader_subgroup_extended_types","VK_KHR_shader_subgroup_rotate","VK_KHR_shader_subgroup_uniform_control_flow","VK_EXT_cooperative_matrix_maintenance1","VK_EXT_index_type_uint8","VK_EXT_shader_subgroup_ballot","VK_EXT_shader_subgroup_vote","VK_EXT_subgroup_size_control"]}
+  ]
+}

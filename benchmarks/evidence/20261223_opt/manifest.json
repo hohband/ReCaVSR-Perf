@@ -1,0 +1,320 @@
+{
+  "base_commit": "dcafe7c0259bb4f830d01fb688003b3d772b7a53",
+  "branch": "other-model-opt",
+  "worktree_isolation": "E:\\PycharmProjects\\SR_Deblur_DeNoise\\ReCaVSR-dcafe7c-opt",
+  "cuda_native_profiles": {
+    "cuda_fastest_resident": {
+      "binary_sha256": "c3ed88850b76346fb5953a03821087334d7461b16d28fd7da564592ca3345a26",
+      "binary_matches_prebuilt": true,
+      "median_loop_s": 9.6040249,
+      "quality_all_pass": true,
+      "determinism_pass": true,
+      "sha256_values": [
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b"
+      ],
+      "budget_ok": true
+    },
+    "cuda_balanced_partial65": {
+      "binary_sha256": "c3ed88850b76346fb5953a03821087334d7461b16d28fd7da564592ca3345a26",
+      "binary_matches_prebuilt": true,
+      "median_loop_s": 11.2082561,
+      "quality_all_pass": true,
+      "determinism_pass": true,
+      "sha256_values": [
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b"
+      ],
+      "budget_ok": true
+    },
+    "cuda_lowmem_full_stream": {
+      "binary_sha256": "c3ed88850b76346fb5953a03821087334d7461b16d28fd7da564592ca3345a26",
+      "binary_matches_prebuilt": true,
+      "median_loop_s": 15.9083006,
+      "quality_all_pass": true,
+      "determinism_pass": true,
+      "sha256_values": [
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b"
+      ],
+      "budget_ok": true
+    },
+    "cuda_sim8g_partial33": {
+      "binary_sha256": "c3ed88850b76346fb5953a03821087334d7461b16d28fd7da564592ca3345a26",
+      "binary_matches_prebuilt": true,
+      "median_loop_s": 13.925332,
+      "quality_all_pass": true,
+      "determinism_pass": true,
+      "sha256_values": [
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b",
+        "2928c41c2d0e7733944bd362f852f2347513ae9db5b457cce66ab7b876a04e9b"
+      ],
+      "budget_ok": true
+    }
+  },
+  "native_cuda_acceptance_pass": true,
+  "native_cuda_fastest_beats_trt_fp16": true,
+  "native_cuda_8g_budget_is_simulated_not_real_8gb_card": true,
+  "vulkan_full_b1_completed": false,
+  "vulkan_scope": "Partial native Vulkan GEMM and 8GiB weight-streaming sub-pipeline benchmarks on real RX 9060 XT; full B1 quality/speed/determinism NOT claimed.",
+  "memcheck": {
+    "summary": "manual stop at ~6m45s without sanitizer summary; 0 error lines reported prior to stop; NOT a completed pass",
+    "pass": null,
+    "completed": false
+  },
+  "artifacts": {
+    "native_cuda/prebuilt/recavsr_native_cuda_sm120.exe": {
+      "bytes": 1384448,
+      "sha256": "c3ed88850b76346fb5953a03821087334d7461b16d28fd7da564592ca3345a26",
+      "path": "native_cuda/prebuilt/recavsr_native_cuda_sm120.exe"
+    },
+    "vulkan_executor/prebuilt/vk_gemm_bench.exe": {
+      "bytes": 400896,
+      "sha256": "d565f8527b7245ab2be6e7af0b44104dfa9b59743713104d11ea2ff056da4cb9",
+      "path": "vulkan_executor/prebuilt/vk_gemm_bench.exe"
+    },
+    "vulkan_executor/prebuilt/vk_probe.exe": {
+      "bytes": 290816,
+      "sha256": "ba166eb4e43e14a5afbeb93da03efc6c8d364ad97177b15608d4f444462a0226",
+      "path": "vulkan_executor/prebuilt/vk_probe.exe"
+    },
+    "vulkan_executor/spv/gemm_fp16.spv": {
+      "bytes": 9512,
+      "sha256": "ff42a2a8ffcad14d9d7db4423bc394a36547487fff38dbd1b23e65fc2dbb1cdd",
+      "path": "vulkan_executor/spv/gemm_fp16.spv"
+    },
+    "native_cuda/pack/dit_bf16.pack": {
+      "bytes": 9620585984,
+      "sha256": "8a39d8e6f2117d70f6c548974ab7e8dff7b51dd998a672098b9236968e4a305f",
+      "path": "native_cuda/pack/dit_bf16.pack"
+    }
+  },
+  "evidence_files": {
+    "baseline_verification.json": {
+      "bytes": 144170,
+      "sha256": "b850ebe7a17efa190ecd8bac075532b621c3f6874f4de487bf287aa8228b927e",
+      "path": "benchmarks/evidence/20261223_opt/baseline_verification.json"
+    },
+    "cuda_balanced_partial65.json": {
+      "bytes": 8890,
+      "sha256": "20b0c3914f7be7382492f55b05a6d058b3156296c3ddfe0686506f37b3eb0279",
+      "path": "benchmarks/evidence/20261223_opt/cuda_balanced_partial65.json"
+    },
+    "cuda_cuobjdump_elf.txt": {
+      "bytes": 153,
+      "sha256": "ceee1c7600184e1d25e982ef8b9ce8188496e569f1ead4af9fc576da49041487",
+      "path": "benchmarks/evidence/20261223_opt/cuda_cuobjdump_elf.txt"
+    },
+    "cuda_cuobjdump_ptx.txt": {
+      "bytes": 98,
+      "sha256": "198b6f0a65c1650a49595c6ef07d6d1fec3c86a43a79ca5c74134bb6640f17f1",
+      "path": "benchmarks/evidence/20261223_opt/cuda_cuobjdump_ptx.txt"
+    },
+    "cuda_dumpbin_dependents.txt": {
+      "bytes": 805,
+      "sha256": "54ffb04773a2c98e22429e1fff346d45cf0e41a10423a93e2fdef9ee28f1bf09",
+      "path": "benchmarks/evidence/20261223_opt/cuda_dumpbin_dependents.txt"
+    },
+    "cuda_dumpbin_imports.txt": {
+      "bytes": 5988,
+      "sha256": "3158b3bc46da905d39d300a0a463a6dd0120575d96ffe763ff1031eabc45b202",
+      "path": "benchmarks/evidence/20261223_opt/cuda_dumpbin_imports.txt"
+    },
+    "cuda_fastest_resident.json": {
+      "bytes": 8814,
+      "sha256": "adc68c110840548b75c63ac90f794bf3170fd60641f725c12aa56cfb59993f1e",
+      "path": "benchmarks/evidence/20261223_opt/cuda_fastest_resident.json"
+    },
+    "cuda_lowmem_full_stream.json": {
+      "bytes": 8879,
+      "sha256": "c9f9ab313d0a83a0dd4b5a88ccd26198b14f67312d26c8b8bb83bd99b0456bf6",
+      "path": "benchmarks/evidence/20261223_opt/cuda_lowmem_full_stream.json"
+    },
+    "cuda_memcheck.log": {
+      "bytes": 906,
+      "sha256": "cee45964108481597922c131eab60aa566e222ba11b380e2576fe34f8a3ae6b6",
+      "path": "benchmarks/evidence/20261223_opt/cuda_memcheck.log"
+    },
+    "cuda_optimization_history.json": {
+      "bytes": 4163,
+      "sha256": "240d2ca73f54028ce4a1832f03678050ce010df3700c315816d02d55f789da99",
+      "path": "benchmarks/evidence/20261223_opt/cuda_optimization_history.json"
+    },
+    "cuda_runtime_audit.json": {
+      "bytes": 3589,
+      "sha256": "4f5398cd5a41634c1c0bdcaeaf254d14454ac7adc806a390220e5c7b98d7af77",
+      "path": "benchmarks/evidence/20261223_opt/cuda_runtime_audit.json"
+    },
+    "cuda_sim8g_partial33.json": {
+      "bytes": 8873,
+      "sha256": "d0e06c3ca712d328fb489e8672c6233d7d07820f8f46dbfc6b8e193d77473d2a",
+      "path": "benchmarks/evidence/20261223_opt/cuda_sim8g_partial33.json"
+    },
+    "input_manifest.json": {
+      "bytes": 3315,
+      "sha256": "a61a6ceb0c5a62141c2b906a3054d3b4916979133292d5976188f0a97caf7e96",
+      "path": "benchmarks/evidence/20261223_opt/input_manifest.json"
+    },
+    "pack_manifest.txt": {
+      "bytes": 30067,
+      "sha256": "e95f16fef86994160a15101b6414f23bc98920ee6cce340792e0030b9bdf6f65",
+      "path": "benchmarks/evidence/20261223_opt/pack_manifest.txt"
+    },
+    "pack_summary.json": {
+      "bytes": 2606,
+      "sha256": "80f6aa6f354be6d59c1bbe420e872a3c177f4590ca325dcb87a0404ec4a5e1c5",
+      "path": "benchmarks/evidence/20261223_opt/pack_summary.json"
+    },
+    "README.md": {
+      "bytes": 2280,
+      "sha256": "70b4f8c20dcc7bb6069a0d3dd8724bbfe6292fa389824707e4a4be9281c815b9",
+      "path": "benchmarks/evidence/20261223_opt/README.md"
+    },
+    "repro_pytorch_B1.json": {
+      "bytes": 51449,
+      "sha256": "16868b5acce561be1259a8c6bddb441803ced3f68cf8acf630641564c6d47776",
+      "path": "benchmarks/evidence/20261223_opt/repro_pytorch_B1.json"
+    },
+    "vulkan_amd_audit_run.json": {
+      "bytes": 2274,
+      "sha256": "01da5ae9c49ec688195548f8dde00c8f700f1a63c31daa25b05ab0dda3f9ef84",
+      "path": "benchmarks/evidence/20261223_opt/vulkan_amd_audit_run.json"
+    },
+    "vulkan_amd_coop_info.json": {
+      "bytes": 1841,
+      "sha256": "e4a01269c704d0a5c2aa5f260cbec29f6755aa61685adc3b48ca7b5b9e3609ee",
+      "path": "benchmarks/evidence/20261223_opt/vulkan_amd_coop_info.json"
+    },
+    "vulkan_amd_dependency_audit.json": {
+      "bytes": 2772,
+      "sha256": "475e08330171ebb824b13b90af4afb71ab4649b37016be5c71de56b350699be3",
+      "path": "benchmarks/evidence/20261223_opt/vulkan_amd_dependency_audit.json"
+    },
+    "vulkan_amd_shape_suite.json": {
+      "bytes": 7091,
+      "sha256": "88d086de890f8feacd3a0c26f050e0ee014bb0096ff4fe5fa12baea8c085b22c",
+      "path": "benchmarks/evidence/20261223_opt/vulkan_amd_shape_suite.json"
+    },
+    "vulkan_amd_stream_result.json": {
+      "bytes": 5933,
+      "sha256": "7e81ef857d5186fcf1ce9ab0f139b479c102def6cbdb6d29386ad20e40aaabea",
+      "path": "benchmarks/evidence/20261223_opt/vulkan_amd_stream_result.json"
+    },
+    "vulkan_amd_vk_probe.json": {
+      "bytes": 1059,
+      "sha256": "6525a4dac14e3345f787c030d37a31071e154d20375a7755d39b4f17c8284604",
+      "path": "benchmarks/evidence/20261223_opt/vulkan_amd_vk_probe.json"
+    },
+    "vulkan_dumpbin_dependents.txt": {
+      "bytes": 403,
+      "sha256": "f7fa58b9f0ae338adede86ca686eb3a998a64058030d2758270e22593c877129",
+      "path": "benchmarks/evidence/20261223_opt/vulkan_dumpbin_dependents.txt"
+    }
+  },
+  "source_files": {
+    "native_cuda/src/executor.cu": {
+      "sha256": "266fd4835952fb8681e777597fbff72d256a1dfc2baf69830286a4fe335e1b1d",
+      "bytes": 42308
+    },
+    "native_cuda/src/kernels.cu": {
+      "sha256": "823a2a1bce0df5cdcbfe12b6d164af81f1a7d98842afad3efbee3b4bd424fd60",
+      "bytes": 45383
+    },
+    "native_cuda/src/kernels.h": {
+      "sha256": "46d452e66a6ed36a02ef999ab3cc7c8195078824dbec912dd67dd1eba744c323",
+      "bytes": 4402
+    },
+    "native_cuda/tools/audit_binary.py": {
+      "sha256": "855b715a7cae38b34e6cc12b05dff000418f37da47ec5cb03e7d44a831c55924",
+      "bytes": 5543
+    },
+    "native_cuda/tools/export_pack.py": {
+      "sha256": "bd439e69bd2ecc59986b011ef5a7cbcf603541a0c138519c1b4994e581052431",
+      "bytes": 15697
+    },
+    "native_cuda/tools/run_and_eval.py": {
+      "sha256": "72bc465bdb661f84896a6ecb9c6b8c021ec4505bee55aae000a2431ce341c1de",
+      "bytes": 7947
+    },
+    "native_cuda/tools/run_profiles.py": {
+      "sha256": "bb673b4f12fa40369ce731bed8296f18783430ff9eecb86bed1a4d9cb006026a",
+      "bytes": 1489
+    },
+    "native_cuda/tools/verify_baselines.py": {
+      "sha256": "52cbffae3a91935c483c71bd448251d773595416160af3ec1f43c1deffe99267",
+      "bytes": 4247
+    },
+    "native_cuda/tools/write_manifest.py": {
+      "sha256": "241e9ec515a60baf42b8a12a3c90836bcaa2c359006109c3ee18c9289175f9b2",
+      "bytes": 4619
+    },
+    "native_cuda/build.cmd": {
+      "sha256": "608f5b6f4f15eccae4a32a1d701a65c19835e8976559d4a12e214b8c28e7aba7",
+      "bytes": 1291
+    },
+    "native_cuda/README.md": {
+      "sha256": "440af195d8fd041b7ad54ec1b0356e51a247b197fcb7b0737f314d655c90540e",
+      "bytes": 5508
+    },
+    "vulkan_executor/src/probe.cpp": {
+      "sha256": "29a5890ea3c3e35f612b37d8fa7841c8a088158185cf0aeda509c6dd584c762c",
+      "bytes": 7623
+    },
+    "vulkan_executor/src/vk_gemm_bench.cpp": {
+      "sha256": "c792065a01d10abf9880ec8b89a669267dfafa7552ee4deea70b4699b687086e",
+      "bytes": 37095
+    },
+    "vulkan_executor/shaders/coop_tiny.comp": {
+      "sha256": "3b58e4eb68b38c163284fb973b656dbc2f4ccf4f8bd68d4a5f8e3965d87113c4",
+      "bytes": 1407
+    },
+    "vulkan_executor/shaders/fill_test.comp": {
+      "sha256": "0d0bf27d8078d3ab4bf2e78b61a2bfea549b046c5e70a6341777a3c93dcc64e2",
+      "bytes": 343
+    },
+    "vulkan_executor/shaders/gemm_fp16.comp": {
+      "sha256": "a45c001dc0bb290377b72d1bd7929f2492727e5001202745a7a734474e6a64e0",
+      "bytes": 3430
+    },
+    "vulkan_executor/tools/export_shape_suite.py": {
+      "sha256": "64997dff5609081bd513fef414a7171cb7732322e8a475af52c834b2040208d5",
+      "bytes": 1636
+    },
+    "vulkan_executor/tools/export_stream_subset.py": {
+      "sha256": "b4fb7dadead43904670feb9ccc10f63537ab43299353f7dd9af3f6112345b098",
+      "bytes": 3993
+    },
+    "vulkan_executor/tools/run_remote_benchmarks.py": {
+      "sha256": "a81556684032a4a0131659dbf116f69e78c14293b25a528993c14bf6f43144d8",
+      "bytes": 3723
+    },
+    "vulkan_executor/tools/run_shape_suite_remote.py": {
+      "sha256": "e25aff27db9be884037dd1b97abf40f708a45990f656914a234e4e3e2264bb09",
+      "bytes": 2530
+    },
+    "vulkan_executor/build.cmd": {
+      "sha256": "5ad46294ccf7d6178fd48542cddd87d3a4ba37b6e5cba0ed4398c5553811bfc3",
+      "bytes": 1041
+    },
+    "vulkan_executor/README.md": {
+      "sha256": "89dabfcff74020e17d2f2e55102456ac4ba66fb2605cafb706e29e82e0621234",
+      "bytes": 4557
+    },
+    "docs/性能优化报告-20261223-other-model-opt.md": {
+      "sha256": "58a6ea9d98a170d064af53f4f4d6bb033a21b377b9b3b408d59b0622c1b8bf6c",
+      "bytes": 32877
+    }
+  }
+}

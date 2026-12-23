@@ -1,0 +1,1895 @@
+{
+  "case": "B1",
+  "script": "bench_pytorch.py",
+  "timestamp": "2026-12-23T02:22:33+0800",
+  "env": {
+    "platform": "Windows-10-10.0.26200-SP0",
+    "python": "3.11.14",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 191 Stepping 2, GenuineIntel",
+    "torch": "2.10.0",
+    "torch_cuda": "13.0",
+    "cuda_available": true,
+    "gpu": "NVIDIA GeForce RTX 5060 Ti",
+    "gpu_cc": "12.0",
+    "gpu_total_mib": 16310.5625,
+    "nvidia_smi": "NVIDIA GeForce RTX 5060 Ti, 16311 MiB, 595.97, 12.0, 1 %, 10578 MiB"
+  },
+  "git": {
+    "commit": "",
+    "branch": "",
+    "status": ""
+  },
+  "input": {
+    "path": "assets\\bench\\demo_2.mp4",
+    "sha256": "18ec399da9018ef5072975660ba888fd723b67ffd0d87b607a8c4ed8edf00319",
+    "frames": 61,
+    "height": 960,
+    "width": 1280,
+    "padded_height": 960,
+    "padded_width": 1280
+  },
+  "settings": {
+    "seed": 42,
+    "window": [
+      22,
+      40
+    ],
+    "decoder": "flashdecoder",
+    "color_fix": "none",
+    "compile_blocks": false,
+    "compile_decoder": false,
+    "compile_mode": "default",
+    "warmups": 2,
+    "runs": 3,
+    "torch_threads": 8
+  },
+  "load": {
+    "process_to_loaded_s": 20.445601799990982,
+    "load_model_s": 19.332687799818814,
+    "load_decoder_and_prompt_s": 1.1129111000336707
+  },
+  "warmup": [
+    {
+      "loop_s": 14.250651100184768,
+      "dit_ms": [
+        4178.583984375,
+        1873.58837890625,
+        1321.5855712890625,
+        1314.1129150390625,
+        1303.6055908203125,
+        1302.3482666015625
+      ],
+      "dit_sum_ms": 11293.82470703125,
+      "decoder_ms": [
+        1047.5352783203125,
+        248.27296447753906,
+        236.95167541503906,
+        255.0052490234375,
+        241.8269500732422,
+        231.01817321777344
+      ],
+      "decoder_sum_ms": 2260.6102905273438,
+      "peak_allocated_gib": 12.538265705108643,
+      "peak_reserved_gib": 13.771484375,
+      "external_memory": {
+        "total_mib": 16310.5625,
+        "start_used_mib": 11744.5625,
+        "max_used_mib": 15284.70703125,
+        "min_free_mib": 1025.85546875,
+        "peak_used_delta_mib": 3540.14453125,
+        "peak_total_used_mib": 15284.70703125,
+        "samples": 230
+      },
+      "output_sha256": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+      "output": null,
+      "session_init_s": 0.540062100160867
+    },
+    {
+      "loop_s": 12.286171900108457,
+      "dit_ms": [
+        3424.440185546875,
+        1297.117431640625,
+        1284.019287109375,
+        1285.6776123046875,
+        1280.76953125,
+        1286.597412109375
+      ],
+      "dit_sum_ms": 9858.621459960938,
+      "decoder_ms": [
+        743.3814086914062,
+        225.60818481445312,
+        221.202392578125,
+        225.4969024658203,
+        229.35174560546875,
+        229.57154846191406
+      ],
+      "decoder_sum_ms": 1874.6121826171875,
+      "peak_allocated_gib": 12.538291454315186,
+      "peak_reserved_gib": 13.771484375,
+      "external_memory": {
+        "total_mib": 16310.5625,
+        "start_used_mib": 11746.5625,
+        "max_used_mib": 15284.70703125,
+        "min_free_mib": 1025.85546875,
+        "peak_used_delta_mib": 3538.14453125,
+        "peak_total_used_mib": 15284.70703125,
+        "samples": 199
+      },
+      "output_sha256": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+      "output": null,
+      "session_init_s": 0.03103020042181015
+    }
+  ],
+  "steady": [
+    {
+      "loop_s": 12.311535899993032,
+      "dit_ms": [
+        3448.19384765625,
+        1282.8355712890625,
+        1277.273193359375,
+        1286.697265625,
+        1285.392333984375,
+        1292.80029296875
+      ],
+      "dit_sum_ms": 9873.192504882812,
+      "decoder_ms": [
+        698.572509765625,
+        235.3408660888672,
+        237.95989990234375,
+        229.97158813476562,
+        227.00904846191406,
+        244.4797821044922
+      ],
+      "decoder_sum_ms": 1873.3336944580078,
+      "peak_allocated_gib": 12.538291454315186,
+      "peak_reserved_gib": 13.771484375,
+      "external_memory": {
+        "total_mib": 16310.5625,
+        "start_used_mib": 11746.5625,
+        "max_used_mib": 15284.70703125,
+        "min_free_mib": 1025.85546875,
+        "peak_used_delta_mib": 3538.14453125,
+        "peak_total_used_mib": 15284.70703125,
+        "samples": 199
+      },
+      "output_sha256": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+      "session_init_s": 0.031203499995172024,
+      "quality_vs_reference": {
+        "frame_count": 61,
+        "shape": [
+          61,
+          960,
+          1280,
+          3
+        ],
+        "summary": {
+          "psnr_y": {
+            "mean": Infinity,
+            "std": NaN,
+            "min": Infinity,
+            "max": Infinity,
+            "worst_frame": 0
+          },
+          "ssim_y": {
+            "mean": 1.0,
+            "std": 0.0,
+            "min": 1.0,
+            "max": 1.0,
+            "worst_frame": 0
+          },
+          "psnr_rgb": {
+            "mean": Infinity,
+            "std": NaN,
+            "min": Infinity,
+            "max": Infinity,
+            "worst_frame": 0
+          },
+          "mean_abs": {
+            "mean": 0.0,
+            "std": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "worst_frame": 0
+          },
+          "max_abs": {
+            "mean": 0.0,
+            "std": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "worst_frame": 0
+          }
+        },
+        "per_frame": [
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "loop_s": 12.38229040009901,
+      "dit_ms": [
+        3448.13671875,
+        1290.1240234375,
+        1285.98974609375,
+        1284.52587890625,
+        1284.1907958984375,
+        1294.596435546875
+      ],
+      "dit_sum_ms": 9887.563598632812,
+      "decoder_ms": [
+        727.5738525390625,
+        259.98199462890625,
+        236.74649047851562,
+        225.77305603027344,
+        229.7825927734375,
+        228.16802978515625
+      ],
+      "decoder_sum_ms": 1908.0260162353516,
+      "peak_allocated_gib": 12.538291454315186,
+      "peak_reserved_gib": 13.771484375,
+      "external_memory": {
+        "total_mib": 16310.5625,
+        "start_used_mib": 11746.5625,
+        "max_used_mib": 15284.70703125,
+        "min_free_mib": 1025.85546875,
+        "peak_used_delta_mib": 3538.14453125,
+        "peak_total_used_mib": 15284.70703125,
+        "samples": 200
+      },
+      "output_sha256": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+      "session_init_s": 0.1444445000961423,
+      "quality_vs_reference": {
+        "frame_count": 61,
+        "shape": [
+          61,
+          960,
+          1280,
+          3
+        ],
+        "summary": {
+          "psnr_y": {
+            "mean": Infinity,
+            "std": NaN,
+            "min": Infinity,
+            "max": Infinity,
+            "worst_frame": 0
+          },
+          "ssim_y": {
+            "mean": 1.0,
+            "std": 0.0,
+            "min": 1.0,
+            "max": 1.0,
+            "worst_frame": 0
+          },
+          "psnr_rgb": {
+            "mean": Infinity,
+            "std": NaN,
+            "min": Infinity,
+            "max": Infinity,
+            "worst_frame": 0
+          },
+          "mean_abs": {
+            "mean": 0.0,
+            "std": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "worst_frame": 0
+          },
+          "max_abs": {
+            "mean": 0.0,
+            "std": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "worst_frame": 0
+          }
+        },
+        "per_frame": [
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "loop_s": 11.802698799874634,
+      "dit_ms": [
+        3439.04833984375,
+        1302.850341796875,
+        1064.5299072265625,
+        1316.732421875,
+        1039.230224609375,
+        1244.5924072265625
+      ],
+      "dit_sum_ms": 9406.983642578125,
+      "decoder_ms": [
+        702.377685546875,
+        229.1141815185547,
+        206.85215759277344,
+        230.15084838867188,
+        199.89830017089844,
+        224.5431365966797
+      ],
+      "decoder_sum_ms": 1792.9363098144531,
+      "peak_allocated_gib": 12.538291454315186,
+      "peak_reserved_gib": 13.771484375,
+      "external_memory": {
+        "total_mib": 16310.5625,
+        "start_used_mib": 11746.5625,
+        "max_used_mib": 15284.70703125,
+        "min_free_mib": 1025.85546875,
+        "peak_used_delta_mib": 3538.14453125,
+        "peak_total_used_mib": 15284.70703125,
+        "samples": 191
+      },
+      "output_sha256": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+      "session_init_s": 0.10170289967209101,
+      "quality_vs_reference": {
+        "frame_count": 61,
+        "shape": [
+          61,
+          960,
+          1280,
+          3
+        ],
+        "summary": {
+          "psnr_y": {
+            "mean": Infinity,
+            "std": NaN,
+            "min": Infinity,
+            "max": Infinity,
+            "worst_frame": 0
+          },
+          "ssim_y": {
+            "mean": 1.0,
+            "std": 0.0,
+            "min": 1.0,
+            "max": 1.0,
+            "worst_frame": 0
+          },
+          "psnr_rgb": {
+            "mean": Infinity,
+            "std": NaN,
+            "min": Infinity,
+            "max": Infinity,
+            "worst_frame": 0
+          },
+          "mean_abs": {
+            "mean": 0.0,
+            "std": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "worst_frame": 0
+          },
+          "max_abs": {
+            "mean": 0.0,
+            "std": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "worst_frame": 0
+          }
+        },
+        "per_frame": [
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          },
+          {
+            "psnr_y": Infinity,
+            "ssim_y": 1.0,
+            "psnr_rgb": Infinity,
+            "mean_abs": 0.0,
+            "max_abs": 0.0
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "runs": 3,
+    "loop_s": {
+      "median": 12.311535899993032,
+      "min": 11.802698799874634,
+      "max": 12.38229040009901,
+      "mean": 12.165508366655558,
+      "values": [
+        12.311535899993032,
+        12.38229040009901,
+        11.802698799874634
+      ]
+    },
+    "dit_sum_s": {
+      "median": 9.873192504882812,
+      "min": 9.406983642578124,
+      "max": 9.887563598632813,
+      "values": [
+        9.873192504882812,
+        9.887563598632813,
+        9.406983642578124
+      ]
+    },
+    "decoder_sum_s": {
+      "median": 1.873333694458008,
+      "min": 1.792936309814453,
+      "max": 1.9080260162353515,
+      "values": [
+        1.873333694458008,
+        1.9080260162353515,
+        1.792936309814453
+      ]
+    },
+    "fps": 4.9547026866107355,
+    "peak_allocated_gib": {
+      "median": 12.538291454315186,
+      "max": 12.538291454315186,
+      "values": [
+        12.538291454315186,
+        12.538291454315186,
+        12.538291454315186
+      ]
+    },
+    "peak_reserved_gib": {
+      "median": 13.771484375,
+      "max": 13.771484375,
+      "values": [
+        13.771484375,
+        13.771484375,
+        13.771484375
+      ]
+    },
+    "external_peak_total_mib": {
+      "median": 15284.70703125,
+      "max": 15284.70703125
+    },
+    "external_peak_delta_mib": {
+      "median": 3538.14453125,
+      "max": 3538.14453125
+    }
+  },
+  "warmup_summary": {
+    "runs": 2,
+    "loop_s": {
+      "median": 13.268411500146613,
+      "min": 12.286171900108457,
+      "max": 14.250651100184768,
+      "mean": 13.268411500146613,
+      "values": [
+        14.250651100184768,
+        12.286171900108457
+      ]
+    },
+    "dit_sum_s": {
+      "median": 10.576223083496094,
+      "min": 9.858621459960938,
+      "max": 11.29382470703125,
+      "values": [
+        11.29382470703125,
+        9.858621459960938
+      ]
+    },
+    "decoder_sum_s": {
+      "median": 2.0676112365722656,
+      "min": 1.8746121826171875,
+      "max": 2.2606102905273437,
+      "values": [
+        2.2606102905273437,
+        1.8746121826171875
+      ]
+    },
+    "fps": 4.597385301121085,
+    "peak_allocated_gib": {
+      "median": 12.538278579711914,
+      "max": 12.538291454315186,
+      "values": [
+        12.538265705108643,
+        12.538291454315186
+      ]
+    },
+    "peak_reserved_gib": {
+      "median": 13.771484375,
+      "max": 13.771484375,
+      "values": [
+        13.771484375,
+        13.771484375
+      ]
+    },
+    "external_peak_total_mib": {
+      "median": 15284.70703125,
+      "max": 15284.70703125
+    },
+    "external_peak_delta_mib": {
+      "median": 3539.14453125,
+      "max": 3540.14453125
+    }
+  },
+  "weights": {
+    "transformer.safetensors": {
+      "bytes": 10603673624,
+      "sha256": "a43bc91689de37d286bfb1068e90049b2e121bbabb1cf4e6f5e9a801107e23ae"
+    },
+    "flashdecoder.safetensors": {
+      "bytes": 228723776,
+      "sha256": "f4feb3e7b0b65f98e15bb709a1ba28dfaada7c06bf7fc0ce4cdbcb58803034e8"
+    },
+    "prompt.safetensors": {
+      "bytes": 4194392,
+      "sha256": "325ee3b5ec7d8bd43bc7ab186be5272dec0877c04e7c01a46fd0893260c9c6a5"
+    },
+    "model_config.json": {
+      "bytes": 1205,
+      "sha256": "00508a746df4417f71aa1a8d433de862f0c938b1c309df0c73d34b1d205468e7"
+    },
+    "flashdecoder_config.json": {
+      "bytes": 96,
+      "sha256": "ab4ba793589431951ad7c39f037676b5b16915be4dba00cc95093bc1041a05e6"
+    },
+    "vae_config.json": {
+      "bytes": 1724,
+      "sha256": "687deddcf2b123e412a93e00ce5b29fc4b1dc2fa6c553d5cea0a6637c3e131c7"
+    },
+    "recavsr_infer/runtime/transformer.py": {
+      "sha256": "0f7bc45f3e51b23fc572cce267257d377af1a40bc4d9f5f29cd3f93d74718ea3"
+    },
+    "recavsr_infer/__init__.py": {
+      "sha256": "9b90ef27536e972fb890cde63f5c1f1ebc732ffcba7f13a078e9051649c6f0bb"
+    },
+    "recavsr_infer/color_fix.py": {
+      "sha256": "545b055d52de5462928326090a6ae2593de83f1fdc4f1a964cf12abeb92e857b"
+    },
+    "recavsr_infer/kernels/__init__.py": {
+      "sha256": "44356d83591f29e4e36fe27e283bfc21f055c0a799df85e98ff68a6e086ec7d7"
+    },
+    "recavsr_infer/kernels/local_attention.py": {
+      "sha256": "09ccd342b56ab8ae6592640c3215a8ba772bae6af9e21d34d4014fe6477a61fa"
+    },
+    "recavsr_infer/kernels/native_norm.py": {
+      "sha256": "743b6216afc2cbc74d1af1fa325fb0661112021e39245625d3a05a649e229be5"
+    },
+    "recavsr_infer/models/__init__.py": {
+      "sha256": "cd4a1be7d7a7fd9181020a174e204eb44247be6bbaaf4385593d428d2338212f"
+    },
+    "recavsr_infer/models/autoencoder_kl_wan.py": {
+      "sha256": "53f07da23b5de684a619cceb783fbf7db6b631dfb31ecdd10ef4f3eb188d9bda"
+    },
+    "recavsr_infer/models/flashdecoder/__init__.py": {
+      "sha256": "a2be8ae2a2f5fef81a4a1a36823b060b86510f2a1108027d42beaa1e49af957b"
+    },
+    "recavsr_infer/models/flashdecoder/_local_attention_triton.py": {
+      "sha256": "dbd4c3ffaae485b2796fa291c5f4385457264f4578caff77df1091d1d66bd89e"
+    },
+    "recavsr_infer/models/flashdecoder/flashdecoder_wan22.py": {
+      "sha256": "9b51eb23bb42f0986feeb3e3f00a0f7d3edf2676294a2e318f3ac944c24883d8"
+    },
+    "recavsr_infer/models/lq_proj.py": {
+      "sha256": "cc0f708e70621ff5d2626cff728b90c4753e2d977377cec95ae6608b42e153f1"
+    },
+    "recavsr_infer/models/transformer_wan.py": {
+      "sha256": "14de268cf6e381bbdddccb19dc3fdc10d5d85c0ac259697400e3369b665adbee"
+    },
+    "recavsr_infer/runtime/__init__.py": {
+      "sha256": "8e5a353f310a36b3d264a0d4a9f0a66010c603e3bc3df4926ced1832f1dd55d6"
+    },
+    "recavsr_infer/runtime/cache.py": {
+      "sha256": "38a4507c1d1c826beeef6ab42780cb351685ccb66b3ca2a55b5b3414db1ee6d3"
+    },
+    "recavsr_infer/runtime/constants.py": {
+      "sha256": "299602ad6ada9db50acecf54876a714642c21d25afad0b278cad780cc3adca31"
+    },
+    "recavsr_infer/runtime/decoder.py": {
+      "sha256": "56b2ccd9b90918bc811f18c86f655b4799edd1bbbfe9d74b11a21568e64835a7"
+    },
+    "recavsr_infer/runtime/flash_norm.py": {
+      "sha256": "f124b29c745ca835e81e5376fa2c6e83943f2fcd2d32addcf86596fd4f8d8ba2"
+    },
+    "recavsr_infer/runtime/flashdecoder.py": {
+      "sha256": "38770c34429b55a26c4dc7f8bbd45d5701fa4ce25b113b6403eee82a3e2a27bd"
+    },
+    "recavsr_infer/runtime/rope.py": {
+      "sha256": "ceb6ff68d3b479a8dd786c5475668b3a125a395ef610ed06f45b4b4d54f917c5"
+    },
+    "recavsr_infer/video.py": {
+      "sha256": "a7708a315c8c746976e5f6d536e24403c88994bdd5a4d6e4c440f42942e5cb50"
+    },
+    "recavsr_infer/weights.py": {
+      "sha256": "a3d4f13214bf28cfc06451b9b11a8e6fa8f2b9247dc1c29140468188898eb516"
+    },
+    "benchmarks/scripts/baseline_state.py": {
+      "sha256": "fee87110506c9d117e919a4ff2a2adab486a5b1f46467c52c7d9706c637ac0c0"
+    },
+    "benchmarks/scripts/bench_onnx.py": {
+      "sha256": "9f638ebee41cc5e765e4ee781a895fd30dd0e185f722edeaebabe79dd6b9b623"
+    },
+    "benchmarks/scripts/bench_onnx_fp32.py": {
+      "sha256": "46e7cf5900bec03ebefbfcd28da10d18d395179fcc9ed1d2e82660539c3de4ba"
+    },
+    "benchmarks/scripts/bench_pytorch.py": {
+      "sha256": "12f5db33b3a86c2dcde8eddf77caf37b837134f0fca2412c841fc49b41cc79e4"
+    },
+    "benchmarks/scripts/bench_trt.py": {
+      "sha256": "54c3d8bf4bbefaf73c95b2a6408a5545034570b0f1edf4cef0b1fddbcd7d8d06"
+    },
+    "benchmarks/scripts/build_trt_engine.py": {
+      "sha256": "12226ece2821a84c1bc65e26d5bd3a0ff52acfe64aa3f1fb8b81fb688d5825dc"
+    },
+    "benchmarks/scripts/common.py": {
+      "sha256": "bc5a90248f845d2c8745083a68f85fdd66d03d9f65aed1468c82e7e7a0b605f2"
+    },
+    "benchmarks/scripts/export_onnx.py": {
+      "sha256": "3a8b4b580fbe56fdbee797229502c400efbb0d1bf2ce5d14fbe714bc50ce855d"
+    },
+    "benchmarks/scripts/export_onnx_fp32_stream.py": {
+      "sha256": "cdd42c8723eaa18c38087c6302742df0e62eefa630d2afd6d1551cc094562a8f"
+    },
+    "benchmarks/scripts/freeze_reference.py": {
+      "sha256": "4b0093205897995a8666c0f49f6fb99f390394b18bec1beaae9f23d7402b9420"
+    },
+    "inference.py": {
+      "sha256": "39473f9b49818032e8f2b6d65c3792f5cd2bc981643409514630cdbefb19521a"
+    }
+  }
+}

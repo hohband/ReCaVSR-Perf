@@ -1,0 +1,143 @@
+{
+  "format": "RCVPACK1",
+  "case": "B1",
+  "geometry": {
+    "height": 960,
+    "width": 1280,
+    "th": 30,
+    "tw": 40,
+    "lh": 60,
+    "lw": 80
+  },
+  "pack_file": "dit_bf16.pack",
+  "pack_bytes": 9620585984,
+  "pack_entries": 804,
+  "layer_cache": [
+    {
+      "action": "none",
+      "capacity": 0
+    },
+    {
+      "action": "none",
+      "capacity": 0
+    },
+    {
+      "action": "recent_1",
+      "capacity": 1
+    },
+    {
+      "action": "none",
+      "capacity": 0
+    },
+    {
+      "action": "recent_2",
+      "capacity": 2
+    },
+    {
+      "action": "none",
+      "capacity": 0
+    },
+    {
+      "action": "recent_2",
+      "capacity": 2
+    },
+    {
+      "action": "recent_4",
+      "capacity": 4
+    },
+    {
+      "action": "none",
+      "capacity": 0
+    },
+    {
+      "action": "recent_2_anchor",
+      "capacity": 4
+    },
+    {
+      "action": "recent_4",
+      "capacity": 4
+    },
+    {
+      "action": "recent_4_anchor",
+      "capacity": 6
+    },
+    {
+      "action": "recent_2",
+      "capacity": 2
+    },
+    {
+      "action": "recent_4_anchor",
+      "capacity": 6
+    },
+    {
+      "action": "anchor",
+      "capacity": 2
+    },
+    {
+      "action": "recent_4_anchor",
+      "capacity": 6
+    },
+    {
+      "action": "recent_2",
+      "capacity": 2
+    },
+    {
+      "action": "recent_4_anchor",
+      "capacity": 6
+    },
+    {
+      "action": "recent_2_anchor",
+      "capacity": 4
+    },
+    {
+      "action": "recent_4",
+      "capacity": 4
+    },
+    {
+      "action": "recent_2",
+      "capacity": 2
+    },
+    {
+      "action": "none",
+      "capacity": 0
+    },
+    {
+      "action": "recent_2_anchor",
+      "capacity": 4
+    },
+    {
+      "action": "recent_2",
+      "capacity": 2
+    },
+    {
+      "action": "none",
+      "capacity": 0
+    },
+    {
+      "action": "recent_2",
+      "capacity": 2
+    },
+    {
+      "action": "none",
+      "capacity": 0
+    },
+    {
+      "action": "recent_1",
+      "capacity": 1
+    },
+    {
+      "action": "none",
+      "capacity": 0
+    },
+    {
+      "action": "none",
+      "capacity": 0
+    }
+  ],
+  "export_seconds": 35.89377810014412,
+  "source_weights_sha256": {
+    "transformer.safetensors": "a43bc91689de37d286bfb1068e90049b2e121bbabb1cf4e6f5e9a801107e23ae",
+    "flashdecoder.safetensors": "f4feb3e7b0b65f98e15bb709a1ba28dfaada7c06bf7fc0ce4cdbcb58803034e8",
+    "prompt.safetensors": "325ee3b5ec7d8bd43bc7ab186be5272dec0877c04e7c01a46fd0893260c9c6a5"
+  }
+}
