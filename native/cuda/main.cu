@@ -1,6 +1,7 @@
 // ReCaVSR native CUDA executor (B1 geometry). Driver-only at run time: static CUDA runtime,
 // no cuBLAS/cuDNN/TensorRT/ORT/PyTorch.
 #include <atomic>
+#include <windows.h>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -178,12 +179,22 @@ int main(int argc, char** argv) {
     uint8_t* out_pinned;
     CK_CUDA(cudaMallocHost(&out_pinned, OUT_FRAMES * OUT_FRAME));
 
+
     PhaseTimer pt_dit, pt_dec;
     pt_dit.init();
     pt_dec.init();
 
+    int run_once_calls = 0;
     auto run_once = [&](bool validate) {
         dumper.enabled = validate;
+        if (getenv("NATIVE_VALIDATE_ALL") && !validate_dir.empty()) {
+            // optional: dump every run (cold / warmup / steady) into its own sub-folder (NATIVE_VALIDATE_ALL=1)
+            dumper.enabled = true;
+            std::string sub = validate_dir + "/r" + std::to_string(run_once_calls);
+            CreateDirectoryA(sub.c_str(), nullptr);
+            dumper.dir = sub;
+        }
+        run_once_calls++;
         // reset streaming state
         CK_CUDA(cudaMemsetAsync(model.recycle, 0, 48L * 2 * 4800 * 2, stream));
         int out_frame = 0, dec_step = 0;
@@ -336,13 +347,14 @@ int main(int argc, char** argv) {
                 cnt++;
             }
         }
-        fprintf(j, "]\n");
+        fprintf(j, "]%s\n", r + 1 < dec_steps_ms.size() ? "," : "");
     }
+    fprintf(j, "  ],\n");
     fprintf(j, "  \"dit_phase_ms_per_run\": [\n");
     for (size_t r = 0; r < dit_phases.size(); r++) {
         fprintf(j, "    [");
         for (size_t k = 0; k < dit_phases[r].size(); k++) fprintf(j, "%s%.3f", k ? ", " : "", dit_phases[r][k]);
-        fprintf(j, "]\n");
+        fprintf(j, "]%s\n", r + 1 < dit_phases.size() ? "," : "");
     }
     fprintf(j, "  ],\n");
     fprintf(j, "  \"wall_total_s\": %.3f\n", now_s() - t_start);

@@ -1,0 +1,4447 @@
+[
+ [
+  "dec0_bb0_attn",
+  "ok",
+  0.09375,
+  0.0021047862990722166,
+  0.005139723388913984
+ ],
+ [
+  "dec0_bb0_attnproj",
+  "ok",
+  0.04345703125,
+  0.003988399728418699,
+  0.010176843004423562
+ ],
+ [
+  "dec0_bb0_kcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_bb0_krot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_bb0_normed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_bb0_out",
+  "ok",
+  0.1015625,
+  0.008464617620532711,
+  0.005944926886387459
+ ],
+ [
+  "dec0_bb0_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_bb0_qrot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_bb0_vcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_bb11_attn",
+  "ok",
+  0.03125,
+  0.0014233212368368225,
+  0.0028281346169598456
+ ],
+ [
+  "dec0_bb11_attnproj",
+  "ok",
+  0.287109375,
+  0.023135872746512406,
+  0.04969171238338648
+ ],
+ [
+  "dec0_bb11_kcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_bb11_krot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_bb11_normed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_bb11_out",
+  "ok",
+  0.27587890625,
+  0.021193706653042075,
+  0.04841924043469558
+ ],
+ [
+  "dec0_bb11_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_bb11_qrot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_bb11_vcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_grouped",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_lat",
+  "ok",
+  0.078125,
+  0.00531509882873959,
+  0.021444742469220703
+ ],
+ [
+  "dec0_latproj",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_lr_early",
+  "ok",
+  0.0078125,
+  0.0004162948635977652,
+  0.003083233732931453
+ ],
+ [
+  "dec0_lr_features",
+  "ok",
+  0.015625,
+  0.00035972877017532783,
+  0.0028967308330544754
+ ],
+ [
+  "dec0_lr_late",
+  "ok",
+  0.0078125,
+  0.0004057648158258568,
+  0.0036945432139601463
+ ],
+ [
+  "dec0_lr_packed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_rf0_attn",
+  "ok",
+  0.0732421875,
+  0.0025682214118547928,
+  0.01586954211076564
+ ],
+ [
+  "dec0_rf0_attnproj",
+  "ok",
+  0.13427734375,
+  0.009307492666868313,
+  0.026997325552253433
+ ],
+ [
+  "dec0_rf0_kcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_rf0_krot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_rf0_normed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_rf0_out",
+  "ok",
+  0.1484375,
+  0.009589750564693229,
+  0.02270038668187399
+ ],
+ [
+  "dec0_rf0_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_rf0_qrot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_rf0_vcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_rf1_attn",
+  "ok",
+  0.9580078125,
+  0.014876647657038358,
+  0.029093672078397505
+ ],
+ [
+  "dec0_rf1_attnproj",
+  "ok",
+  0.36328125,
+  0.01566435414725826,
+  0.0394393189321355
+ ],
+ [
+  "dec0_rf1_kcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_rf1_krot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_rf1_normed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_rf1_out",
+  "ok",
+  0.833984375,
+  0.025536196169195287,
+  0.06937324836914344
+ ],
+ [
+  "dec0_rf1_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_rf1_qrot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec0_rf1_vcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec10_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec10_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec10_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec10_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec10_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec11_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec11_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec11_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec11_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec11_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec12_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec12_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec12_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec12_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec12_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec13_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec13_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec13_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec13_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec13_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec14_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec14_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec14_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec14_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec14_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec15_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec15_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec15_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec15_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec15_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_bb0_attn",
+  "ok",
+  0.0625,
+  0.00162882730510517,
+  0.003957976735139279
+ ],
+ [
+  "dec1_bb0_attnproj",
+  "ok",
+  0.0546875,
+  0.0041767886686413175,
+  0.008818976231194754
+ ],
+ [
+  "dec1_bb0_kcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_bb0_krot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_bb0_normed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_bb0_out",
+  "ok",
+  0.09375,
+  0.006789255688587825,
+  0.0052820155681884634
+ ],
+ [
+  "dec1_bb0_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_bb0_qrot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_bb0_vcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_bb11_attn",
+  "ok",
+  0.03125,
+  0.0012465621505293712,
+  0.002441332049021435
+ ],
+ [
+  "dec1_bb11_attnproj",
+  "ok",
+  0.2916259765625,
+  0.022837485779828057,
+  0.043261220156178413
+ ],
+ [
+  "dec1_bb11_kcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_bb11_krot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_bb11_normed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_bb11_out",
+  "ok",
+  0.2578125,
+  0.020152959350380115,
+  0.044223262707680816
+ ],
+ [
+  "dec1_bb11_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_bb11_qrot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_bb11_vcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_grouped",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_lat",
+  "ok",
+  0.091796875,
+  0.005727603170606825,
+  0.015177309975934295
+ ],
+ [
+  "dec1_latproj",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_lr_early",
+  "ok",
+  0.0078125,
+  0.00042302063316393895,
+  0.0030875687223004236
+ ],
+ [
+  "dec1_lr_features",
+  "ok",
+  0.015625,
+  0.00035819787589490363,
+  0.0028891280555720772
+ ],
+ [
+  "dec1_lr_late",
+  "ok",
+  0.0078125,
+  0.0004040684104821442,
+  0.0036856970509665755
+ ],
+ [
+  "dec1_lr_packed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_rf0_attn",
+  "ok",
+  0.0712890625,
+  0.002624175760317016,
+  0.01387096841384231
+ ],
+ [
+  "dec1_rf0_attnproj",
+  "ok",
+  0.14599609375,
+  0.008460834970655829,
+  0.026778995122660954
+ ],
+ [
+  "dec1_rf0_kcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_rf0_krot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_rf0_normed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_rf0_out",
+  "ok",
+  0.1796875,
+  0.009388670051363684,
+  0.02265905933025579
+ ],
+ [
+  "dec1_rf0_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_rf0_qrot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_rf0_vcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_rf1_attn",
+  "ok",
+  1.923828125,
+  0.015430734776667876,
+  0.03308755001421909
+ ],
+ [
+  "dec1_rf1_attnproj",
+  "ok",
+  0.564453125,
+  0.01590951996426573,
+  0.046207231685606955
+ ],
+ [
+  "dec1_rf1_kcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_rf1_krot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_rf1_normed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_rf1_out",
+  "ok",
+  1.55078125,
+  0.028233744555713165,
+  0.07515143301874112
+ ],
+ [
+  "dec1_rf1_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_rf1_qrot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec1_rf1_vcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec2_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec2_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec2_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec2_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec2_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec3_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec3_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec3_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec3_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec3_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_bb0_attn",
+  "ok",
+  0.08612060546875,
+  0.0015208073135056567,
+  0.0037731800104154577
+ ],
+ [
+  "dec4_bb0_attnproj",
+  "ok",
+  0.066162109375,
+  0.004280888610557364,
+  0.008627727257388234
+ ],
+ [
+  "dec4_bb0_kcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_bb0_krot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_bb0_normed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_bb0_out",
+  "ok",
+  0.125,
+  0.006772529211205741,
+  0.005041265452186791
+ ],
+ [
+  "dec4_bb0_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_bb0_qrot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_bb0_vcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_bb11_attn",
+  "ok",
+  0.03125,
+  0.001257621907265237,
+  0.002460137230930834
+ ],
+ [
+  "dec4_bb11_attnproj",
+  "ok",
+  0.29296875,
+  0.02166260366819794,
+  0.042334652720843156
+ ],
+ [
+  "dec4_bb11_kcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_bb11_krot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_bb11_normed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_bb11_out",
+  "ok",
+  0.302734375,
+  0.019122790771652944,
+  0.04312889750722752
+ ],
+ [
+  "dec4_bb11_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_bb11_qrot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_bb11_vcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_grouped",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_lat",
+  "ok",
+  0.083984375,
+  0.005929835504955716,
+  0.0139067164565707
+ ],
+ [
+  "dec4_latproj",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_lr_early",
+  "ok",
+  0.0078125,
+  0.0004262141712365519,
+  0.0030715922685946692
+ ],
+ [
+  "dec4_lr_features",
+  "ok",
+  0.0078125,
+  0.00036049784594474154,
+  0.00287022941644351
+ ],
+ [
+  "dec4_lr_late",
+  "ok",
+  0.0078125,
+  0.00040790277757840463,
+  0.0036685743869326443
+ ],
+ [
+  "dec4_lr_packed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_rf0_attn",
+  "ok",
+  0.087890625,
+  0.002658068201449552,
+  0.013932694867363777
+ ],
+ [
+  "dec4_rf0_attnproj",
+  "ok",
+  0.240234375,
+  0.008008536366840341,
+  0.026074245100683163
+ ],
+ [
+  "dec4_rf0_kcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_rf0_krot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_rf0_normed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_rf0_out",
+  "ok",
+  0.22265625,
+  0.009046981563660666,
+  0.02273940415673207
+ ],
+ [
+  "dec4_rf0_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_rf0_qrot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_rf0_vcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_rf1_attn",
+  "ok",
+  2.2734375,
+  0.017479151171326184,
+  0.046886390246668505
+ ],
+ [
+  "dec4_rf1_attnproj",
+  "ok",
+  0.76953125,
+  0.018288036640880138,
+  0.06130870407139363
+ ],
+ [
+  "dec4_rf1_kcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_rf1_krot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_rf1_normed",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_rf1_out",
+  "ok",
+  1.8763427734375,
+  0.030411866605897824,
+  0.09753532285473906
+ ],
+ [
+  "dec4_rf1_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_rf1_qrot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec4_rf1_vcache",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec5_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec5_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec5_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec5_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec5_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec6_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec6_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec6_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec6_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec6_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec7_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec7_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec7_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec7_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec7_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec8_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec8_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec8_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec8_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec8_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec9_bb0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec9_bb11_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec9_h0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec9_rf0_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dec9_rf1_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit0_act1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit0_act2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit0_block0_attn_out",
+  "ok",
+  0.015625,
+  0.0007712020456034886,
+  0.0028786114613231764
+ ],
+ [
+  "dit0_block0_cross_attn",
+  "ok",
+  0.00390625,
+  1.2858757074315188e-05,
+  0.0029837705628411784
+ ],
+ [
+  "dit0_block0_cross_q",
+  "ok",
+  0.03125,
+  0.0006741852526097549,
+  0.0018817168462608753
+ ],
+ [
+  "dit0_block0_ffn1_act",
+  "ok",
+  0.046875,
+  0.00021502000033630153,
+  0.0035252233657880818
+ ],
+ [
+  "dit0_block0_h1",
+  "ok",
+  0.5,
+  0.0007872214918395499,
+  0.001441167256049669
+ ],
+ [
+  "dit0_block0_h2",
+  "ok",
+  1.0,
+  0.0008384326886988236,
+  0.0014924680396853098
+ ],
+ [
+  "dit0_block0_k",
+  "ok",
+  0.09375,
+  0.0008109383495535856,
+  0.002086415905110469
+ ],
+ [
+  "dit0_block0_k_rot",
+  "ok",
+  0.09375,
+  0.0008109383495535856,
+  0.002086415905110469
+ ],
+ [
+  "dit0_block0_norm1",
+  "ok",
+  0.1875,
+  0.0012515050381225721,
+  0.003861970772545805
+ ],
+ [
+  "dit0_block0_norm2",
+  "ok",
+  0.25,
+  0.0005087328988851182,
+  0.0014458029395841535
+ ],
+ [
+  "dit0_block0_norm3",
+  "ok",
+  0.03125,
+  0.00043345711482312095,
+  0.0041626677177289345
+ ],
+ [
+  "dit0_block0_out_hidden",
+  "ok",
+  0.5,
+  0.0008953291977221162,
+  0.001542600142788177
+ ],
+ [
+  "dit0_block0_q_rot",
+  "ok",
+  16.625,
+  0.12963077403851161,
+  0.7009414851513036
+ ],
+ [
+  "dit0_block0_qkv",
+  "ok",
+  0.25,
+  0.002894781053851751,
+  0.0018255646453872666
+ ],
+ [
+  "dit0_block0_v",
+  "ok",
+  0.0625,
+  0.003226546779037099,
+  0.002811776226262084
+ ],
+ [
+  "dit0_block14_attn_out",
+  "ok",
+  1.212890625,
+  0.006059818765939576,
+  0.01697984509612351
+ ],
+ [
+  "dit0_block14_cross_attn",
+  "ok",
+  0.138671875,
+  0.00013205926640586836,
+  0.02994879446690977
+ ],
+ [
+  "dit0_block14_cross_q",
+  "ok",
+  1.19140625,
+  0.012736791775562072,
+  0.016722633414343224
+ ],
+ [
+  "dit0_block14_ffn1_act",
+  "ok",
+  1.4375,
+  0.0029566986693942247,
+  0.025423271269360583
+ ],
+ [
+  "dit0_block14_h1",
+  "ok",
+  7.5,
+  0.0051618078225744235,
+  0.007996659923585229
+ ],
+ [
+  "dit0_block14_h2",
+  "ok",
+  7.5,
+  0.005245346649214669,
+  0.008101923792961542
+ ],
+ [
+  "dit0_block14_k",
+  "ok",
+  1.484375,
+  0.013030026077229013,
+  0.013816617392272522
+ ],
+ [
+  "dit0_block14_k_rot",
+  "ok",
+  1.484375,
+  0.013030026077229013,
+  0.013816617392272522
+ ],
+ [
+  "dit0_block14_norm1",
+  "ok",
+  1.1875,
+  0.007431729110436352,
+  0.022190977083902753
+ ],
+ [
+  "dit0_block14_norm2",
+  "ok",
+  1.0,
+  0.0052257738280724305,
+  0.012650415014770353
+ ],
+ [
+  "dit0_block14_norm3",
+  "ok",
+  1.0478515625,
+  0.005639301009512736,
+  0.02393000991598212
+ ],
+ [
+  "dit0_block14_out_hidden",
+  "ok",
+  23.5,
+  0.004832934294080318,
+  0.015126618743834707
+ ],
+ [
+  "dit0_block14_q_rot",
+  "ok",
+  27.375,
+  0.11290940970143146,
+  0.4186815329981459
+ ],
+ [
+  "dit0_block14_qkv",
+  "ok",
+  2.5078125,
+  0.015198108951139551,
+  0.016379734336405924
+ ],
+ [
+  "dit0_block14_v",
+  "ok",
+  2.5078125,
+  0.017369292430054622,
+  0.023487290830120782
+ ],
+ [
+  "dit0_block1_attn_out",
+  "ok",
+  0.08203125,
+  0.0008419701567942019,
+  0.004697560598808367
+ ],
+ [
+  "dit0_block1_cross_attn",
+  "ok",
+  0.005859375,
+  1.4941966970961197e-05,
+  0.005005584830508506
+ ],
+ [
+  "dit0_block1_cross_q",
+  "ok",
+  0.0625,
+  0.0014943473423642006,
+  0.002941161640169283
+ ],
+ [
+  "dit0_block1_ffn1_act",
+  "ok",
+  0.125,
+  0.0008466289024001106,
+  0.0054252234883280315
+ ],
+ [
+  "dit0_block1_h1",
+  "ok",
+  1.0,
+  0.0010876306350777062,
+  0.003634599181856888
+ ],
+ [
+  "dit0_block1_h2",
+  "ok",
+  1.0,
+  0.0011228106182156975,
+  0.00365761732685779
+ ],
+ [
+  "dit0_block1_k",
+  "ok",
+  0.125,
+  0.0013064438335894282,
+  0.0021767677582326637
+ ],
+ [
+  "dit0_block1_k_rot",
+  "ok",
+  0.125,
+  0.0013064438335894282,
+  0.0021767677582326637
+ ],
+ [
+  "dit0_block1_norm1",
+  "ok",
+  0.046875,
+  0.0005597101421948289,
+  0.004419406295055576
+ ],
+ [
+  "dit0_block1_norm2",
+  "ok",
+  0.5,
+  0.0014952987845896202,
+  0.003673662979384393
+ ],
+ [
+  "dit0_block1_norm3",
+  "ok",
+  0.09375,
+  0.0013590333629680917,
+  0.005560806507614458
+ ],
+ [
+  "dit0_block1_out_hidden",
+  "ok",
+  0.5,
+  0.0012328218940075642,
+  0.0023897011939149485
+ ],
+ [
+  "dit0_block1_q_rot",
+  "ok",
+  24.0625,
+  0.13884723307390484,
+  0.5919093882341201
+ ],
+ [
+  "dit0_block1_qkv",
+  "ok",
+  0.0625,
+  0.0013675268187200436,
+  0.00242728567394963
+ ],
+ [
+  "dit0_block1_v",
+  "ok",
+  0.03125,
+  0.0014287885498280232,
+  0.003667739125703299
+ ],
+ [
+  "dit0_block29_out_hidden",
+  "ok",
+  2.25,
+  0.015349375531612976,
+  0.011534777809089356
+ ],
+ [
+  "dit0_block9_attn_out",
+  "ok",
+  2.02734375,
+  0.004864981453830992,
+  0.010067079461343375
+ ],
+ [
+  "dit0_block9_cross_attn",
+  "ok",
+  0.0465087890625,
+  8.802643036784469e-05,
+  0.01922327660243979
+ ],
+ [
+  "dit0_block9_cross_q",
+  "ok",
+  0.57421875,
+  0.007251219134537068,
+  0.009358836611919816
+ ],
+ [
+  "dit0_block9_ffn1_act",
+  "ok",
+  1.74609375,
+  0.0024387405203023763,
+  0.015090965638509755
+ ],
+ [
+  "dit0_block9_h1",
+  "ok",
+  1.25,
+  0.0036266099118883073,
+  0.0058544107592990325
+ ],
+ [
+  "dit0_block9_h2",
+  "ok",
+  1.0,
+  0.003689013559142714,
+  0.005875685395464354
+ ],
+ [
+  "dit0_block9_k",
+  "ok",
+  0.40625,
+  0.00911452800310963,
+  0.008979410316885717
+ ],
+ [
+  "dit0_block9_k_rot",
+  "ok",
+  0.40625,
+  0.00911452800310963,
+  0.008979410316885717
+ ],
+ [
+  "dit0_block9_norm1",
+  "ok",
+  0.21875,
+  0.00530308640525816,
+  0.012932851918112371
+ ],
+ [
+  "dit0_block9_norm2",
+  "ok",
+  0.75,
+  0.003963840658037278,
+  0.007281679109748112
+ ],
+ [
+  "dit0_block9_norm3",
+  "ok",
+  0.609375,
+  0.004158143156637966,
+  0.01369290365942603
+ ],
+ [
+  "dit0_block9_out_hidden",
+  "ok",
+  1.5,
+  0.00349514013229846,
+  0.008150381051771934
+ ],
+ [
+  "dit0_block9_q_rot",
+  "ok",
+  25.125,
+  0.09426924843351442,
+  0.34235416769072513
+ ],
+ [
+  "dit0_block9_qkv",
+  "ok",
+  0.75,
+  0.01148265238639812,
+  0.009872142294948314
+ ],
+ [
+  "dit0_block9_v",
+  "ok",
+  0.375,
+  0.011982522132617237,
+  0.01245518655648723
+ ],
+ [
+  "dit0_conv1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit0_conv2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit0_hidden0",
+  "ok",
+  0.046875,
+  0.0006823191903445318,
+  0.003411263364408345
+ ],
+ [
+  "dit0_hidden_final",
+  "ok",
+  2.25,
+  0.015349375531612976,
+  0.011534777809089356
+ ],
+ [
+  "dit0_lq_proj",
+  "ok",
+  0.03125,
+  0.0003471513549611837,
+  0.0029991534599741933
+ ],
+ [
+  "dit0_noise",
+  "ok",
+  0.0,
+  0.0,
+  0.0
+ ],
+ [
+  "dit0_norm_mod",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit0_prediction",
+  "ok",
+  0.6328125,
+  0.009432115046926171,
+  0.009620433961960459
+ ],
+ [
+  "dit0_recycle",
+  "skipped (semantics differ)",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit0_result",
+  "ok",
+  0.6328125,
+  0.009432115048738886,
+  0.013823095320014725
+ ],
+ [
+  "dit1_act1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit1_act2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit1_block0_attn_out",
+  "ok",
+  0.02734375,
+  0.0010948930587558279,
+  0.0028680870642192437
+ ],
+ [
+  "dit1_block0_cross_attn",
+  "ok",
+  0.005859375,
+  2.0134283091397838e-05,
+  0.0037233699337121413
+ ],
+ [
+  "dit1_block0_cross_q",
+  "ok",
+  0.03125,
+  0.0012306689275782409,
+  0.0027313702963941535
+ ],
+ [
+  "dit1_block0_ffn1_act",
+  "ok",
+  0.0703125,
+  0.00048336898369167816,
+  0.0061258130861025235
+ ],
+ [
+  "dit1_block0_h1",
+  "ok",
+  1.0,
+  0.003262383989611711,
+  0.0027729009068696887
+ ],
+ [
+  "dit1_block0_h2",
+  "ok",
+  1.5,
+  0.0032978033802808365,
+  0.002795975024431244
+ ],
+ [
+  "dit1_block0_k",
+  "ok",
+  0.0625,
+  0.0021613035006084955,
+  0.003637081158802678
+ ],
+ [
+  "dit1_block0_k_rot",
+  "ok",
+  0.0625,
+  0.0021613035006084955,
+  0.003637081158802678
+ ],
+ [
+  "dit1_block0_norm1",
+  "ok",
+  0.203125,
+  0.005331921932011312,
+  0.009086380353067499
+ ],
+ [
+  "dit1_block0_norm2",
+  "ok",
+  0.25,
+  0.0016420544045619402,
+  0.0029893421236475114
+ ],
+ [
+  "dit1_block0_norm3",
+  "ok",
+  0.05126953125,
+  0.0014678585409130325,
+  0.008462356462349913
+ ],
+ [
+  "dit1_block0_out_hidden",
+  "ok",
+  1.0,
+  0.003335707858823298,
+  0.0027360841812286026
+ ],
+ [
+  "dit1_block0_q_rot",
+  "ok",
+  11.625,
+  0.17467004737130384,
+  0.7300362054325648
+ ],
+ [
+  "dit1_block0_qkv",
+  "ok",
+  0.375,
+  0.00785223367198594,
+  0.003340515766542645
+ ],
+ [
+  "dit1_block0_v",
+  "ok",
+  0.1904296875,
+  0.007955059823847883,
+  0.005944488529081719
+ ],
+ [
+  "dit1_block14_attn_out",
+  "ok",
+  1.09375,
+  0.006599163342231123,
+  0.017683728894919697
+ ],
+ [
+  "dit1_block14_cross_attn",
+  "ok",
+  0.111328125,
+  0.00014735853432089755,
+  0.03345199194707842
+ ],
+ [
+  "dit1_block14_cross_q",
+  "ok",
+  0.62109375,
+  0.013496156461639607,
+  0.017638736462704734
+ ],
+ [
+  "dit1_block14_ffn1_act",
+  "ok",
+  1.015625,
+  0.003050729483623723,
+  0.027830834551989724
+ ],
+ [
+  "dit1_block14_h1",
+  "ok",
+  5.5,
+  0.00611152441751781,
+  0.008553355496601292
+ ],
+ [
+  "dit1_block14_h2",
+  "ok",
+  5.0,
+  0.006206078999109903,
+  0.008683000954570327
+ ],
+ [
+  "dit1_block14_k",
+  "ok",
+  0.81640625,
+  0.01377456629916095,
+  0.014433604111980226
+ ],
+ [
+  "dit1_block14_k_rot",
+  "ok",
+  0.81640625,
+  0.01377456629916095,
+  0.014433604111980226
+ ],
+ [
+  "dit1_block14_norm1",
+  "ok",
+  0.7744140625,
+  0.00798424895712483,
+  0.024031383185608966
+ ],
+ [
+  "dit1_block14_norm2",
+  "ok",
+  0.5,
+  0.0057523841294776345,
+  0.013693787461427822
+ ],
+ [
+  "dit1_block14_norm3",
+  "ok",
+  0.6171875,
+  0.005993445039866287,
+  0.026148225705068123
+ ],
+ [
+  "dit1_block14_out_hidden",
+  "ok",
+  11.0,
+  0.005689002952134009,
+  0.015044247280760243
+ ],
+ [
+  "dit1_block14_q_rot",
+  "ok",
+  11.625,
+  0.17199011521397212,
+  0.4595756312007522
+ ],
+ [
+  "dit1_block14_qkv",
+  "ok",
+  2.375,
+  0.016076451609593083,
+  0.017796286950422794
+ ],
+ [
+  "dit1_block14_v",
+  "ok",
+  1.125,
+  0.018237873708368397,
+  0.024965427564224922
+ ],
+ [
+  "dit1_block1_attn_out",
+  "ok",
+  0.078125,
+  0.001126245970007618,
+  0.005192775817919743
+ ],
+ [
+  "dit1_block1_cross_attn",
+  "ok",
+  0.0068359375,
+  1.9823410540555734e-05,
+  0.007679153038179155
+ ],
+ [
+  "dit1_block1_cross_q",
+  "ok",
+  0.0625,
+  0.0023497931187300165,
+  0.003929499518494639
+ ],
+ [
+  "dit1_block1_ffn1_act",
+  "ok",
+  0.12890625,
+  0.0014788815082496854,
+  0.007706977379424006
+ ],
+ [
+  "dit1_block1_h1",
+  "ok",
+  1.0,
+  0.003448566722355382,
+  0.005132202980033205
+ ],
+ [
+  "dit1_block1_h2",
+  "ok",
+  1.0,
+  0.0034733411262924266,
+  0.005175658821973663
+ ],
+ [
+  "dit1_block1_k",
+  "ok",
+  0.125,
+  0.002503680964058448,
+  0.0032172052459078573
+ ],
+ [
+  "dit1_block1_k_rot",
+  "ok",
+  0.125,
+  0.002503680964058448,
+  0.0032172052459078573
+ ],
+ [
+  "dit1_block1_norm1",
+  "ok",
+  0.0625,
+  0.0017252768092010564,
+  0.008347805383959022
+ ],
+ [
+  "dit1_block1_norm2",
+  "ok",
+  0.5,
+  0.0031818899580770537,
+  0.005600887333392217
+ ],
+ [
+  "dit1_block1_norm3",
+  "ok",
+  0.09765625,
+  0.0029969660510751656,
+  0.009371729270774988
+ ],
+ [
+  "dit1_block1_out_hidden",
+  "ok",
+  0.5,
+  0.0034702722571051305,
+  0.004107400373793806
+ ],
+ [
+  "dit1_block1_q_rot",
+  "ok",
+  13.1875,
+  0.1871327119087611,
+  0.5582432884664995
+ ],
+ [
+  "dit1_block1_qkv",
+  "ok",
+  0.09375,
+  0.0029032538876036275,
+  0.0038185401175200888
+ ],
+ [
+  "dit1_block1_v",
+  "ok",
+  0.0546875,
+  0.0029108909032987008,
+  0.006462216730405235
+ ],
+ [
+  "dit1_block29_out_hidden",
+  "ok",
+  1.5,
+  0.016905770425154412,
+  0.012300428589433114
+ ],
+ [
+  "dit1_block9_attn_out",
+  "ok",
+  0.875,
+  0.005638980344024829,
+  0.011620576910387854
+ ],
+ [
+  "dit1_block9_cross_attn",
+  "ok",
+  0.0341796875,
+  0.00010423050449531488,
+  0.022159008218191965
+ ],
+ [
+  "dit1_block9_cross_q",
+  "ok",
+  0.25,
+  0.008655829743478496,
+  0.011216314405908135
+ ],
+ [
+  "dit1_block9_ffn1_act",
+  "ok",
+  0.671875,
+  0.0028677252159015087,
+  0.0177152196486265
+ ],
+ [
+  "dit1_block9_h1",
+  "ok",
+  1.0,
+  0.00484092226388283,
+  0.007163786207399554
+ ],
+ [
+  "dit1_block9_h2",
+  "ok",
+  0.75,
+  0.004897938972410177,
+  0.007135840921793823
+ ],
+ [
+  "dit1_block9_k",
+  "ok",
+  0.34375,
+  0.01061838613992197,
+  0.010684652275496987
+ ],
+ [
+  "dit1_block9_k_rot",
+  "ok",
+  0.34375,
+  0.01061838613992197,
+  0.010684652275496987
+ ],
+ [
+  "dit1_block9_norm1",
+  "ok",
+  0.234375,
+  0.006521894322438395,
+  0.015368826709376695
+ ],
+ [
+  "dit1_block9_norm2",
+  "ok",
+  0.25,
+  0.00500878519302306,
+  0.00897893714589477
+ ],
+ [
+  "dit1_block9_norm3",
+  "ok",
+  0.23046875,
+  0.00499855795695808,
+  0.016418146224964174
+ ],
+ [
+  "dit1_block9_out_hidden",
+  "ok",
+  1.625,
+  0.004604366659595548,
+  0.010507280142577999
+ ],
+ [
+  "dit1_block9_q_rot",
+  "ok",
+  10.65625,
+  0.15746765019185155,
+  0.4257710438872407
+ ],
+ [
+  "dit1_block9_qkv",
+  "ok",
+  1.25,
+  0.013728179032656567,
+  0.011919195555888305
+ ],
+ [
+  "dit1_block9_v",
+  "ok",
+  0.4375,
+  0.014170070611530972,
+  0.014729320014262097
+ ],
+ [
+  "dit1_conv1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit1_conv2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit1_hidden0",
+  "ok",
+  0.125,
+  0.0031935878246763926,
+  0.007718399875178465
+ ],
+ [
+  "dit1_hidden_final",
+  "ok",
+  1.5,
+  0.016905770425154412,
+  0.012300428589433114
+ ],
+ [
+  "dit1_lq_proj",
+  "ok",
+  0.03125,
+  0.0003641661427258845,
+  0.0029982545054403464
+ ],
+ [
+  "dit1_noise",
+  "ok",
+  0.0,
+  0.0,
+  0.0
+ ],
+ [
+  "dit1_norm_mod",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit1_prediction",
+  "ok",
+  0.2265625,
+  0.0107859558759123,
+  0.010653005530767855
+ ],
+ [
+  "dit1_recycle",
+  "skipped (semantics differ)",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit1_result",
+  "ok",
+  0.2265625,
+  0.010785955878432611,
+  0.01499157263186459
+ ],
+ [
+  "dit2_act1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_act2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block0_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block14_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block1_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block29_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_block9_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_conv1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_conv2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_hidden0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_hidden_final",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_lq_proj",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_noise",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_norm_mod",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_prediction",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_recycle",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit2_result",
+  "ok",
+  0.8906251192092896,
+  0.015595033178173658,
+  0.024882632482274757
+ ],
+ [
+  "dit3_act1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_act2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block0_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block14_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block1_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block29_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_block9_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_conv1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_conv2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_hidden0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_hidden_final",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_lq_proj",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_noise",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_norm_mod",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_prediction",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_recycle",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit3_result",
+  "ok",
+  0.6328125,
+  0.01491575241711189,
+  0.022456243832309684
+ ],
+ [
+  "dit4_act1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_act2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block0_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block14_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block1_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block29_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_block9_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_conv1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_conv2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_hidden0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_hidden_final",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_lq_proj",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_noise",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_norm_mod",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_prediction",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_recycle",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit4_result",
+  "ok",
+  0.607421875,
+  0.014988028419657743,
+  0.02565779724672437
+ ],
+ [
+  "dit5_act1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_act2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block0_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block14_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block1_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block29_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_attn_out",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_cross_attn",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_cross_q",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_ffn1_act",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_h1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_h2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_k",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_k_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_norm1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_norm2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_norm3",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_out_hidden",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_q_rot",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_qkv",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_block9_v",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_conv1",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_conv2",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_hidden0",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_hidden_final",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_lq_proj",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_noise",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_norm_mod",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_prediction",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_recycle",
+  "no torch dump",
+  null,
+  null,
+  null
+ ],
+ [
+  "dit5_result",
+  "ok",
+  0.5361328125,
+  0.015076500133134737,
+  0.023594348858620832
+ ]
+]

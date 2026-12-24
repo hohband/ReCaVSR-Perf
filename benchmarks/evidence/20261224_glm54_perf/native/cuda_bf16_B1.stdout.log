@@ -1,0 +1,10 @@
+
+--- stderr ---
+[native] GPU=NVIDIA GeForce RTX 5060 Ti CC=12.0 SMs=36 driver_api=13020 runtime=12080
+[native] package loaded (9.21s, 8.95 GiB)
+[native] weights 8.95 GiB, arena 3.06 GiB, free 2.55 GiB
+[native] first use (cold) loop 8.784s
+[native] warmup 0: 8.736s
+[native] run 0: loop 8.239s sha256=1da7dac5956e3ffc121cf1
+[native] run 1: loop 8.735s sha256=1da7dac5956e3ffc121cf1
+[native] run 2: loop 8.720s sha256=1da7dac5956e3ffc121cf1

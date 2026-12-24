@@ -146,8 +146,13 @@ def main() -> None:
             packer.add(f"blocks.{i}.cross_k", cross_k.reshape(512, 24, 128))
             packer.add(f"blocks.{i}.cross_v", cross_v.reshape(512, 24, 128))
             a1, a2 = block.attn1, block.attn2
-            packer.add(f"blocks.{i}.attn1.to_qkv.weight", a1.to_qkv.weight)
-            packer.add(f"blocks.{i}.attn1.to_qkv.bias", a1.to_qkv.bias)
+            if getattr(a1, "fused_projections", False):
+                wqkv, bqkv = a1.to_qkv.weight, a1.to_qkv.bias
+            else:  # baseline uses separate q/k/v projections; concatenation is numerically identical per column
+                wqkv = torch.cat([a1.to_q.weight, a1.to_k.weight, a1.to_v.weight], 0)
+                bqkv = torch.cat([a1.to_q.bias, a1.to_k.bias, a1.to_v.bias], 0)
+            packer.add(f"blocks.{i}.attn1.to_qkv.weight", wqkv)
+            packer.add(f"blocks.{i}.attn1.to_qkv.bias", bqkv)
             packer.add(f"blocks.{i}.attn1.norm_q.weight", a1.norm_q.weight)
             packer.add(f"blocks.{i}.attn1.norm_k.weight", a1.norm_k.weight)
             packer.add(f"blocks.{i}.attn1.to_out.weight", a1.to_out[0].weight)
@@ -159,8 +164,8 @@ def main() -> None:
             packer.add(f"blocks.{i}.attn2.norm_q.weight", a2.norm_q.weight)
             packer.add(f"blocks.{i}.attn2.to_out.weight", a2.to_out[0].weight)
             packer.add(f"blocks.{i}.attn2.to_out.bias", a2.to_out[0].bias)
-            packer.add(f"blocks.{i}.ffn.net0.weight", block.ffn.net[0].weight)
-            packer.add(f"blocks.{i}.ffn.net0.bias", block.ffn.net[0].bias)
+            packer.add(f"blocks.{i}.ffn.net0.weight", block.ffn.net[0].proj.weight)
+            packer.add(f"blocks.{i}.ffn.net0.bias", block.ffn.net[0].proj.bias)
             packer.add(f"blocks.{i}.ffn.net2.weight", block.ffn.net[2].weight)
             packer.add(f"blocks.{i}.ffn.net2.bias", block.ffn.net[2].bias)
             print(f"[pack] block {i}", flush=True)

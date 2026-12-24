@@ -14,13 +14,13 @@ __global__ void f32_to_bf16_kernel(const float* __restrict__ x, bf16* __restrict
 }
 
 // LQ4xProj conv1 im2col: lq [3][F][960][1280] bf16 (frame b = global - comb_start) ->
-// out [rows][27648] with K index = tap*768 + c0*256 + py*16 + px ; row = (t - t_first)*3600 + y*80 + x
+// out [rows][27648] with K index = tap*768 + c0*256 + py*16 + px ; row = (t - t_first)*4800 + y*80 + x
 // tap = dt*9 + dy*3 + dx. Output frame t reads input frames g = 2t + dt - 3 (replicate if g < 0).
 __global__ void im2col_conv1_kernel(const bf16* __restrict__ lq, int comb_start, int t_first, int H,
                                     int W, int row0, bf16* __restrict__ out) {
     int row = blockIdx.x + row0;
-    int t = row / 3600 + t_first;
-    int rem = row % 3600;
+    int t = row / 4800 + t_first;
+    int rem = row % 4800;
     int y = rem / 80, x = rem % 80;
     bf16* orow = out + (long)blockIdx.x * 27648;
     const __nv_bfloat162 z = __floats2bfloat162_rn(0.f, 0.f);
@@ -32,10 +32,11 @@ __global__ void im2col_conv1_kernel(const bf16* __restrict__ lq, int comb_start,
         int c0 = r / 32, py = (r % 32) / 2, px8 = (r % 2) * 8;
         int g = 2 * t + dt - 3;
         int b = max(g, 0) - comb_start;
-        int Y = 16 * y + dy - 1, X = 16 * x + dx - 1;
+        int by = y + dy - 1, bx = x + dx - 1;  // unshuffled block indices on the 60x80 grid
+        int Y = 16 * by + py, X = 16 * bx + px8;  // pixel coordinates inside that 16x16 block
         uint4* dst = reinterpret_cast<uint4*>(orow + tap * 768 + c0 * 256 + py * 16 + px8);
-        if (Y >= 0 && Y < H && X >= 0 && X < W) {
-            const bf16* src = lq + ((long)c0 * 24 + b) * H * W + (long)(Y + py) * W + X + px8;
+        if (by >= 0 && by < H / 16 && bx >= 0 && bx < W / 16) {
+            const bf16* src = lq + ((long)c0 * 24 + b) * H * W + (long)Y * W + X;
             uint16_t v[8];
 #pragma unroll
             for (int e = 0; e < 8; e++) v[e] = *reinterpret_cast<const uint16_t*>(src + e);
@@ -46,7 +47,7 @@ __global__ void im2col_conv1_kernel(const bf16* __restrict__ lq, int comb_start,
     }
 }
 
-// LQ4xProj conv2 im2col: c1 [rows][2048] with row = (f - c1_start)*3600 + Y*80 + X ->
+// LQ4xProj conv2 im2col: c1 [rows][2048] with row = (f - c1_start)*4800 + Y*80 + X ->
 // out [rows][73728] K = tap*2048 + c. Output frame t reads conv1 frames g = 2t + dt - 3.
 __global__ void im2col_conv2_kernel(const bf16* __restrict__ c1, int c1_start, int t_first, int row0,
                                     bf16* __restrict__ out) {
@@ -145,13 +146,17 @@ __global__ void tp_permute_add_kernel(const bf16* __restrict__ tp, const bf16* _
                                       bf16* __restrict__ out) {
     long g = (long)(blockIdx.x * blockDim.x + threadIdx.x);
     if (g >= 4L * 4800 * 64) return;
-    int d8 = (int)(g % 64);
+    int d8 = (int)(g % 64);   // 16-byte chunk index within a 512-wide row
     long q = g / 64;
     int tok = (int)(q % 4800), f = (int)(q / 4800);
-    uint32_t a = *reinterpret_cast<const uint32_t*>(tp + (long)tok * 2048 + f * 512 + d8 * 8);
-    uint32_t b = *reinterpret_cast<const uint32_t*>(late + (long)(f * 4800 + tok) * 512 + d8 * 8);
-    *reinterpret_cast<uint32_t*>(out + (long)(f * 4800 + tok) * 512 + d8 * 8) =
-        pack_bf16(lo_f(a) + lo_f(b), hi_f(a) + hi_f(b));
+    uint4 a = *reinterpret_cast<const uint4*>(tp + (long)tok * 2048 + f * 512 + d8 * 8);
+    uint4 b = *reinterpret_cast<const uint4*>(late + (long)(f * 4800 + tok) * 512 + d8 * 8);
+    uint4 r;
+    r.x = pack_bf16(lo_f(a.x) + lo_f(b.x), hi_f(a.x) + hi_f(b.x));
+    r.y = pack_bf16(lo_f(a.y) + lo_f(b.y), hi_f(a.y) + hi_f(b.y));
+    r.z = pack_bf16(lo_f(a.z) + lo_f(b.z), hi_f(a.z) + hi_f(b.z));
+    r.w = pack_bf16(lo_f(a.w) + lo_f(b.w), hi_f(a.w) + hi_f(b.w));
+    *reinterpret_cast<uint4*>(out + (long)(f * 4800 + tok) * 512 + d8 * 8) = r;
 }
 
 // pixel shuffle + clamp + uint8: sp [4][4800][768] -> rgb u8 [frames][960][1280][3]
@@ -182,7 +187,8 @@ __global__ void unpatchify_result_kernel(const bf16* __restrict__ pred, const fl
     long r = g % (T * 4800);
     int t = (int)(r / 4800), rem = (int)(r % 4800), y = rem / 80, x = rem % 80;
     int k = ((y & 1) * 2 + (x & 1)) * 48 + c;
-    float v = noise[g] - __bfloat162float(pred[((long)t * 1200 + y * 40 + x) * 192 + k]);
+    // token = (y/2, x/2); sub-patch (y&1, x&1); k = ((py*2+px)*48 + c) as in the reference unpatchify
+    float v = noise[g] - __bfloat162float(pred[((long)t * 1200 + (y >> 1) * 40 + (x >> 1)) * 192 + k]);
     result[g] = v;
     if (t >= T - 2) recycle[(long)c * 2 * 4800 + (t - (T - 2)) * 4800 + rem] = to_bf(v);
 }
@@ -193,4 +199,20 @@ __global__ void copy_plane_kernel(const bf16* __restrict__ src, long src_off, bf
     long g = (long)(blockIdx.x * blockDim.x + threadIdx.x);
     if (g >= n / 8) return;
     *reinterpret_cast<uint4*>(dst + g * 8) = *reinterpret_cast<const uint4*>(src + src_off + g * 8);
+}
+
+// Copy [rows][cols] bf16 rows from a strided source (row stride src_stride) to a contiguous destination.
+__global__ void copy_strided_rows_kernel(const bf16* __restrict__ src, long src_stride, bf16* __restrict__ dst,
+                                         long rows, long cols) {
+    long g = (long)(blockIdx.x * blockDim.x + threadIdx.x) * 8;
+    long total = rows * cols;
+    if (g >= total) return;
+    long r = g / cols, c = g % cols;
+    const bf16* s = src + r * src_stride + c;
+    bf16* d = dst + r * cols + c;
+    if (c + 8 <= cols) {
+        *reinterpret_cast<uint4*>(d) = *reinterpret_cast<const uint4*>(s);
+    } else {
+        for (long e = 0; e < 8 && c + e < cols; e++) d[e] = s[e];
+    }
 }

@@ -10,7 +10,7 @@ layout(set = 0, binding = 3, scalar) buffer KV { float16_t kv[]; };
 layout(set = 0, binding = 4, scalar) buffer Scratch { float sf[]; };
 layout(set = 0, binding = 5, scalar) readonly buffer HostIn { float hi[]; };
 layout(set = 0, binding = 6, scalar) buffer HostOut { uint ho[]; };
-// LQ4xProj conv2 im2col: c1 [rows][2048] (row = (f - c1_start)*3600 + Y*80 + X) -> [73728], K = tap*2048 + c
+// LQ4xProj conv2 im2col: c1 [rows][2048] (row = (f - c1_start)*4800 + Y*80 + X) -> [73728], K = tap*2048 + c
 layout(local_size_x = 256) in;
 layout(push_constant) uniform PC { uint c1; uint dst; int c1_start; int t_first; int row0; } pc;
 void main() {

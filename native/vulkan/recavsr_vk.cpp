@@ -207,7 +207,7 @@ struct VkModel {
         l.fd_mean = put(48); l.fd_std = put(48);
         for (int i = 0; i < 30; i++) { l.cross_k[i] = l.cross_base + (long)i * 512 * 3072; l.cross_v[i] = l.cross_base + 30L * 512 * 3072 + (long)i * 512 * 3072; }
         auto fdblk = [&](Layout::FdBlk& b) {
-            b.qkvw = put(1152L * 512); b.qkvb = put(1152); b.wout = put(512L * 512); b.bout = put(512);
+            b.qkvw = put(768L * 512); b.qkvb = put(768); b.wout = put(512L * 512); b.bout = put(512);
             b.wgu = put(4096L * 512); b.bgu = put(4096); b.wdown = put(512L * 2048); b.bdown = put(512);
         };
         for (int i = 0; i < 12; i++) fdblk(l.bb[i]);
@@ -245,15 +245,15 @@ struct VkModel {
         // act
         o = 0;
         l.lq_comb = put(3L * 24 * 960 * 1280); l.lq_hist = put(3L * 3 * 960 * 1280);
-        l.c1_comb = put(14L * 3600 * 2048); l.c1_hist = put(3L * 3600 * 2048);
+        l.c1_comb = put(14L * 4800 * 2048); l.c1_hist = put(3L * 4800 * 2048);
         l.im2col = put(40L * 1024 * 1024);  // 80 MB
         const long T = 7200;
         l.h = put(T * 3072); l.h2 = put(T * 3072); l.n = put(T * 3072); l.q_rot = put(T * 3072); l.k_rot = put(T * 3072); l.attn = put(T * 3072);
         l.lq_tok = put(T * 3072); l.qk = put(T * 6144); l.ff1 = put(T * 14336);
-        l.pe_noise = put(T * 192); l.pe_recycle = put(T * 192); l.recycle = put(48L * 2 * 4800); l.pred = put(T * 192);
+        l.pe_noise = put(T * 192); l.pe_recycle = put(T * 192); l.recycle = put(48L * 6 * 4800); l.pred = put(T * 192);
         l.k_scratch = put(8L * 1200 * 3072);
         l.d_lat = put(4800L * 48); l.d_h = put(4L * 4800 * 512); l.d_h2 = put(4L * 4800 * 512); l.d_n = put(4L * 4800 * 512);
-        l.d_qrot = put(4L * 4800 * 512); l.d_attn = put(4L * 4800 * 512); l.d_qkv = put(4L * 4800 * 1152);
+        l.d_qrot = put(4L * 4800 * 512); l.d_attn = put(4L * 4800 * 512); l.d_qkv = put(4L * 4800 * 768);
         l.d_gateup = put(4L * 4800 * 4096); l.d_ff = put(4L * 4800 * 2048); l.d_packed = put(4L * 4800 * 768);
         l.d_feat = put(4L * 4800 * 48); l.d_feat4 = put(4L * 4800 * 48); l.d_grouped = put(4800L * 192);
         l.d_early = put(4800L * 512); l.d_late = put(4L * 4800 * 512); l.d_tp = put(4800L * 2048); l.d_tpout = put(4L * 4800 * 512);
@@ -673,11 +673,11 @@ struct Executor : ModelRuntime {
             disp(c, P.lqin, cdiv((long)g.t_rgb * FRAME, 1024), 1, 1);
         }
         copyElems(c, abuf, L.lq_comb + (long)(g.hist1 + g.t_rgb - 3) * FRAME, abuf, L.lq_hist, (long)3 * FRAME);
-        copyElems(c, abuf, L.c1_hist, abuf, L.c1_comb, (long)g.hist2 * 3600 * 2048);
-        long c1_new = L.c1_comb + (long)g.hist2 * 3600 * 2048;
+        copyElems(c, abuf, L.c1_hist, abuf, L.c1_comb, (long)g.hist2 * 4800 * 2048);
+        long c1_new = L.c1_comb + (long)g.hist2 * 4800 * 2048;
         const int CH1 = 1440;
-        for (int r0 = 0; r0 < g.T1 * 3600; r0 += CH1) {
-            int rows = std::min(CH1, g.T1 * 3600 - r0);
+        for (int r0 = 0; r0 < g.T1 * 4800; r0 += CH1) {
+            int rows = std::min(CH1, g.T1 * 4800 - r0);
             Im2c1PC pc{(uint32_t)L.lq_comb, (uint32_t)L.im2col, g.comb_start, g.t_first1, r0, 960, 1280};
             push(c, P.im2c1, &pc, sizeof pc);
             disp(c, P.im2c1, rows, 1, 1);
@@ -686,9 +686,9 @@ struct Executor : ModelRuntime {
         {
             RmsSiluPC pc{(uint32_t)c1_new, (uint32_t)L.c1n, 2048, 1e-6f};
             push(c, P.rsilu, &pc, sizeof pc);
-            disp(c, P.rsilu, (uint32_t)(g.T1 * 3600), 1, 1);
+            disp(c, P.rsilu, (uint32_t)(g.T1 * 4800), 1, 1);
         }
-        copyElems(c, abuf, c1_new + (long)(g.T1 - 3) * 3600 * 2048, abuf, L.c1_hist, (long)3 * 3600 * 2048);
+        copyElems(c, abuf, c1_new + (long)(g.T1 - 3) * 4800 * 2048, abuf, L.c1_hist, (long)3 * 4800 * 2048);
         const int CH2 = 512;
         for (int r0 = 0; r0 < g.T; r0 += CH2) {
             int rows = (int)std::min((long)CH2, g.T - r0);
@@ -858,20 +858,20 @@ struct Executor : ModelRuntime {
             push(c, P.rms512, &pc, sizeof pc);
             disp(c, P.rms512, (uint32_t)rows, 1, 1);
         }
-        gemm(c, 0, L.d_n, (uint32_t)(w.qkvw), L.d_qkv, (uint32_t)(w.qkvb), 0, 0, rows, 1152, 512);
+        gemm(c, 0, L.d_n, (uint32_t)(w.qkvw), L.d_qkv, (uint32_t)(w.qkvb), 0, 0, rows, 768, 512);
         for (int j = 0; j < qf; j++) {
             int frame = prev_frames + j, slot = frame % max_planes;
             uint32_t kp = kcache + (uint32_t)slot * 4800 * 128, vp = vcache + (uint32_t)slot * 4800 * 128;
-            uint32_t qj = (uint32_t)L.d_qkv + (uint32_t)j * 4800 * 1152;
-            Rms64PC k{qj, kp, (uint32_t)nm.kn, 1152, 512, 4800 * 2, eps};
+            uint32_t qj = (uint32_t)L.d_qkv + (uint32_t)j * 4800 * 768;
+            Rms64PC k{qj, kp, (uint32_t)nm.kn, 768, 512, 4800 * 2, eps};
             push(c, P.rms64, &k, sizeof k);
             disp(c, P.rms64, 4800 * 2, 1, 1);
-            Rms64PC v{qj, vp, (uint32_t)nm.vn, 1152, 640, 4800 * 2, eps};
+            Rms64PC v{qj, vp, (uint32_t)nm.vn, 768, 640, 4800 * 2, eps};
             push(c, P.rms64, &v, sizeof v);
             disp(c, P.rms64, 4800 * 2, 1, 1);
         }
         {
-            CopyPC cp{(uint32_t)L.d_qkv, (uint32_t)L.d_qrot, 1152, 0, 512, rows};
+            CopyPC cp{(uint32_t)L.d_qkv, (uint32_t)L.d_qrot, 768, 0, 512, rows};
             push(c, P.copyrows, &cp, sizeof cp);
             disp(c, P.copyrows, cdiv((long)rows * 64, 256), 1, 1);
         }

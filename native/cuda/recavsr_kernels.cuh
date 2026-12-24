@@ -251,7 +251,12 @@ void gemm_launch(const bf16* A, const bf16* B, const GemmParams& p, cudaStream_t
     auto k = gemm_bf16_kernel<BM, BN, BK, WM, WN, STAGES, EPI>;
     static int configured = 0;
     if (!configured) {
-        CK_CUDA(cudaFuncSetAttribute(k, cudaFuncAttributeMaxDynamicSharedMemorySize, 100 * 1024));
+        int dev = 0, optin = 0;
+        cudaGetDevice(&dev);
+        cudaDeviceGetAttribute(&optin, cudaDevAttrMaxSharedMemoryPerBlockOptin, dev);
+        cudaFuncAttributes attr{};
+        cudaFuncGetAttributes(&attr, k);
+        CK_CUDA(cudaFuncSetAttribute(k, cudaFuncAttributeMaxDynamicSharedMemorySize, optin - (int)attr.sharedSizeBytes));
         configured = 1;
     }
     k<<<grid, WM * WN * 32, smem, stream>>>(A, B, p);
@@ -260,6 +265,9 @@ void gemm_launch(const bf16* A, const bf16* B, const GemmParams& p, cudaStream_t
 // Public GEMM entry. Tile 128x128x32, 4x2 warps, 3 stages.
 template <Epilogue EPI>
 void gemm(const bf16* A, const bf16* B, GemmParams p, cudaStream_t stream) {
+#ifdef NATIVE_DEBUG_LAUNCH
+    if (getenv("NATIVE_TRACE_GEMM")) fprintf(stderr, "[gemm] epi=%d A=%p B=%p out=%p M=%d N=%d K=%d ldc=%d bias=%p res=%p gate=%p\n", (int)EPI, (const void*)A, (const void*)B, (void*)p.out, p.M, p.N, p.K, p.ldc, (const void*)p.bias_bf16, (const void*)p.res, (const void*)p.gate);
+#endif
     if (!p.lda) p.lda = p.K;
     if (!p.ldb) p.ldb = p.K;
     if (!p.ldc) p.ldc = p.N;
@@ -365,26 +373,16 @@ __global__ void rmsnorm_f32w_kernel(const bf16* __restrict__ x, const float* __r
 __global__ void rmsnorm64_strided_kernel(const bf16* __restrict__ x, long in_stride, int in_off,
                                          const float* __restrict__ w, bf16* __restrict__ out,
                                          float eps) {
-    long t = blockIdx.x;  // (token, kv head) row
+    long t = blockIdx.x;  // (token, kv head) row: exactly one 64-wide head per block
     const bf16* xr = x + (t >> 1) * in_stride + in_off + (t & 1) * 64;
-    float v[2];
-    float sumsq = 0.f;
-#pragma unroll
-    for (int i = 0; i < 2; i++) {
-        v[i] = ldf(xr + threadIdx.x + i * 64);
-        sumsq += v[i] * v[i];
-    }
+    float v = ldf(xr + threadIdx.x);
+    float sumsq = v * v;
     for (int off = 16; off > 0; off >>= 1) sumsq += __shfl_down_sync(0xffffffff, sumsq, off);
     __shared__ float red[2];
     if ((threadIdx.x & 31) == 0) red[threadIdx.x >> 5] = sumsq;
     __syncthreads();
     float rstd = rsqrtf((red[0] + red[1]) / 64 + eps);
-    bf16* orow = out + t * 64;
-#pragma unroll
-    for (int i = 0; i < 2; i++) {
-        int c = threadIdx.x + i * 64;
-        orow[c] = to_bf(v[i] * rstd * w[c]);
-    }
+    out[t * 64 + threadIdx.x] = to_bf(v * rstd * w[threadIdx.x]);
 }
 
 // Row copy of 16-byte chunks: dst[r][c] = src[r*src_stride + off + c], rows x cols8 chunks
@@ -404,7 +402,7 @@ __global__ void rmsnorm_rope_kernel(const bf16* __restrict__ x, long x_stride, c
                                     const float* __restrict__ sp_cos, const float* __restrict__ sp_sin,
                                     const float* __restrict__ t_cos, const float* __restrict__ t_sin,
                                     const int* __restrict__ tpos, bf16* __restrict__ out, int D,
-                                    int TD) {
+                                    int TD, int tpp) {
     int t = blockIdx.x;
     const bf16* xr = x + (long)t * x_stride;
     constexpr int PER = 24;
@@ -422,9 +420,9 @@ __global__ void rmsnorm_rope_kernel(const bf16* __restrict__ x, long x_stride, c
     float rstd = rsqrtf((red[0] + red[1] + red[2] + red[3]) / D + 1e-6f);
     const float* tc = nullptr;
     const float* ts = nullptr;
-    if constexpr (TEMPORAL) {
-        tc = t_cos + (long)tpos[t] * 22;
-        ts = t_sin + (long)tpos[t] * 22;
+    if constexpr (TEMPORAL) {  // tpos is per latent plane: token t belongs to plane t / tpp
+        tc = t_cos + (long)tpos[t / tpp] * 22;
+        ts = t_sin + (long)tpos[t / tpp] * 22;
     }
     bf16* orow = out + (long)t * D;
 #pragma unroll
@@ -442,12 +440,13 @@ __global__ void rmsnorm_rope_kernel(const bf16* __restrict__ x, long x_stride, c
         if constexpr (SPATIAL) {
             int dp = pair & 63;
             float c, s;
+            int spos = t % 1200;  // spatial table is indexed by (y, x) position within a latent frame
             if constexpr (TEMPORAL) {
                 if (dp < TD) { c = tc[dp]; s = ts[dp]; }
-                else { c = sp_cos[t * 64 + dp]; s = sp_sin[t * 64 + dp]; }
+                else { c = sp_cos[spos * 64 + dp]; s = sp_sin[spos * 64 + dp]; }
             } else {
-                c = sp_cos[t * 64 + dp];
-                s = sp_sin[t * 64 + dp];
+                c = sp_cos[spos * 64 + dp];
+                s = sp_sin[spos * 64 + dp];
             }
             r0 = e * c - o * s;
             r1 = e * s + o * c;
@@ -561,8 +560,8 @@ local_attention_kernel(AttParams<D> p) {
     constexpr int TROWS = BM / (TC ? TC : 1);
     extern __shared__ bf16 smem[];
     bf16* Qs = smem;                 // [BM][D]
-    bf16* Ks = Qs + BM * D;          // [2][BN][D]
-    bf16* Vs = Ks + 2 * BN * D;      // [2][BN][D]
+    bf16* Ks = Qs + BM * D;          // [BN][D]
+    bf16* Vs = Ks + BN * D;          // [BN][D]
     __shared__ int16_t top_s[BM], left_s[BM];
     __shared__ int ky_s[2][BN], kx_s[2][BN];
     __shared__ int box[4];  // ktop, kleft, kbot, kright
@@ -608,8 +607,9 @@ local_attention_kernel(AttParams<D> p) {
             qx = local % p.QW;
         }
         if constexpr (SHIFT) {
-            top = min(max(qy - p.WH / 2, 0), p.QH - p.WH);
-            left = min(max(qx - p.WW / 2, 0), p.QW - p.WW);
+            // clamp upper bound must never go negative (cross attention: WH = QH, WW = KW > QW)
+            top = min(max(qy - p.WH / 2, 0), max(p.QH - p.WH, 0));
+            left = min(max(qx - p.WW / 2, 0), max(p.QW - p.WW, 0));
         } else {
             top = qy - p.WH / 2;
             left = qx - p.WW / 2;
@@ -732,12 +732,10 @@ local_attention_kernel(AttParams<D> p) {
                 ps1[kk] = pp1 < p.TD ? tsn[pl][pp1] : 0.f;
             }
         }
-        load_tile(tile_global, 0, kp, vp);
         for (int t = 0; t < n_tiles; t++, tile_global++) {
-            int s = t & 1;
-            if (t + 1 < n_tiles) load_tile(tile_global + 1, s ^ 1, kp, vp);
-            else cp_async_commit();
-            cp_async_wait<1>();
+            int s = 0;
+            load_tile(t, 0, kp, vp);  // per-plane tile index (key_geom must restart per plane)
+            cp_async_wait<0>();
             __syncthreads();
 
             float sc[NT][4];
@@ -851,7 +849,7 @@ local_attention_kernel(AttParams<D> p) {
             }
 #pragma unroll
             for (int kj = 0; kj < KN; kj++) {
-                uint32_t bv[ND / 2][2];
+                uint32_t bv[ND][2];
                 int mat = lane >> 3;
                 int krow = kj * 16 + ((mat & 1) ? 8 : 0) + (lane & 7);
 #pragma unroll

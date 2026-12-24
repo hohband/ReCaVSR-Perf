@@ -35,11 +35,11 @@ from recavsr_infer.weights import load_model
 OUT: Path | None = None
 STATE = {"dit_step": -1, "dec_step": -1, "block": -1, "stack": "bb"}
 DIT_BLOCKS = {0, 1, 9, 14, 29}
-DIT_FULL = {0, 9, 14}
+DIT_FULL = {0, 1, 9, 14}
 DEC_BLOCKS = {("bb", 0), ("bb", 11), ("rf", 0), ("rf", 1)}
-DEC_STEPS = {0, 1}
+DEC_STEPS = {0, 1, 4}
 DIT_STEPS = {0, 1}
-DEC_STEPS = {0, 1}
+DEC_STEPS = {0, 1, 4}
 
 
 def save(name: str, t: torch.Tensor | None) -> None:
@@ -115,7 +115,7 @@ def patched_block_forward(self, hidden, past_key, past_value, slots, past_positi
     norm = (self.layer_norm(b.norm3, hidden.float()) * (1 + cscale) + cshift).to(hidden.dtype)
     if full:
         save(f"dit{step}_block{idx}_norm3", norm)
-        f1 = b.ffn.net[0](norm)
+        f1 = b.ffn.net[0].proj(norm)
         save(f"dit{step}_block{idx}_ffn1", f1)
         act = F.gelu(f1, approximate="tanh")
         save(f"dit{step}_block{idx}_ffn1_act", act)

@@ -27,7 +27,7 @@ void main() {
     ss = subgroupAdd(ss);
     float rstd = inversesqrt(ss / 3072.0f + 1e-6f);
     int tposv = 0;
-    if (MODE == 0) tposv = int(cf[pc.tpos + row]);
+    if (MODE == 0) tposv = int(cf[pc.tpos + row / 1200u]);  // tpos is per latent plane
     for (int i = 0; i < 24; i++) {
         int pair = int(gl_LocalInvocationID.x) + i * 64;
         int d = 2 * pair;
@@ -39,8 +39,9 @@ void main() {
         if (MODE != 2) {
             int dp = pair & 63;
             float c, s;
+            uint spos = row % 1200u;  // spatial table index = (y, x) within the latent frame
             if (MODE == 0 && dp < pc.TD) { c = cf[pc.tcos + uint(tposv * 22 + dp)]; s = cf[pc.tsin + uint(tposv * 22 + dp)]; }
-            else { c = cf[pc.spcos + row * 64u + uint(dp)]; s = cf[pc.spsin + row * 64u + uint(dp)]; }
+            else { c = cf[pc.spcos + spos * 64u + uint(dp)]; s = cf[pc.spsin + spos * 64u + uint(dp)]; }
             r0 = e * c - o * s;
             r1 = e * s + o * c;
         }

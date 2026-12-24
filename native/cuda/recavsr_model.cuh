@@ -19,8 +19,10 @@
 struct Dumper {
     bool enabled = false;
     std::string dir;
+    cudaStream_t stream = nullptr;  // model stream: must be idle before reading device buffers
     void dump(const std::string& name, const void* dev, long count, bool bf) const {
         if (!enabled) return;
+        if (stream) CK_CUDA(cudaStreamSynchronize(stream));
         std::vector<float> host(count);
         if (bf) {
             std::vector<bf16> tmp(count);
@@ -184,7 +186,7 @@ struct RecavsrModel {
     // DiT buffers
     bf16 *lq_comb, *lq_hist, *c1_comb, *c1_hist, *im2col, *lq_tok, *pe_noise, *pe_recycle,
         *noise_bf16, *recycle;
-    bf16 *h_, *h2_, *nbuf, *q_rot, *k_rot, *attn, *cross_q, *cross_attn, *norm3, *qkv, *ff1, *pred;
+    bf16 *h_, *h2_, *nbuf, *q_rot, *k_rot, *v_cur, *attn, *cross_q, *cross_attn, *norm3, *qkv, *ff1, *pred;
     float* result;
     float* ops_dev;  // [30][2][3072]
     int* qpos_dev;
@@ -206,6 +208,7 @@ struct RecavsrModel {
         pkg = p;
         stream = s;
         dumper = dmp;
+        if (dumper) dumper->stream = s;
         H = p->meta_i("height");
         W = p->meta_i("width");
         TH = p->meta_i("token_h");
@@ -321,10 +324,10 @@ struct RecavsrModel {
         auto add = [&](size_t b) { need += b + 512; };
         add(3L * 24 * 960 * 1280 * 2);            // lq_comb
         add(3L * 3 * 960 * 1280 * 2);             // lq_hist
-        add(14L * 3600 * 2048 * 2);               // c1_comb
-        add(3L * 3600 * 2048 * 2);                // c1_hist
+        add(14L * 4800 * 2048 * 2);               // c1_comb
+        add(3L * 4800 * 2048 * 2);                // c1_hist
         add(160ull << 20);                        // im2col
-        for (int i = 0; i < 10; i++) add(T * 3072 * 2);  // h,h2,n,q_rot,k_rot,attn,cross_q,cross_attn,norm3,lq_tok
+        for (int i = 0; i < 11; i++) add(T * 3072 * 2);  // h,h2,n,q_rot,k_rot,v_cur,attn,cross_q,cross_attn,norm3,lq_tok
         add(T * 9216 * 2);
         add(T * 14336 * 2);
         add(T * 192 * 2 * 2);
@@ -335,7 +338,7 @@ struct RecavsrModel {
         add(4800L * 48 * 2 * 2);
         for (int i = 0; i < 4; i++) add(4L * 4800 * 512 * 2);  // h, h2, n, qrot, attn (5)
         add(4L * 4800 * 512 * 2);
-        add(4L * 4800 * 1152 * 2);
+        add(4L * 4800 * 768 * 2);
         add(4L * 4800 * 4096 * 2);
         add(4L * 4800 * 2048 * 2 * 3);  // ff, sp0, sp1
         add(4L * 4800 * 768 * 2 * 2);   // packed, sp2
@@ -348,19 +351,20 @@ struct RecavsrModel {
         add(12L * 2 * 4800 * 128 * 2 * 2);  // backbone K/V (2 planes)
         add(2L * 8 * 4800 * 128 * 2 * 2);   // refinement K/V (8 planes)
         add(30L * 2 * 3072 * 4);
-        need += (1ull << 20);
+        need += (256ull << 20);  // slack for small runtime-derived buffers
         arena.reserve(need);
         device_bytes_arena = need;
         lq_comb = arena.alloc_n<bf16>(3L * 24 * 960 * 1280);
         lq_hist = arena.alloc_n<bf16>(3L * 3 * 960 * 1280);
-        c1_comb = arena.alloc_n<bf16>(14L * 3600 * 2048);
-        c1_hist = arena.alloc_n<bf16>(3L * 3600 * 2048);
+        c1_comb = arena.alloc_n<bf16>(14L * 4800 * 2048);
+        c1_hist = arena.alloc_n<bf16>(3L * 4800 * 2048);
         im2col = arena.alloc_n<bf16>(160ull << 19);
         h_ = arena.alloc_n<bf16>(T * 3072);
         h2_ = arena.alloc_n<bf16>(T * 3072);
         nbuf = arena.alloc_n<bf16>(T * 3072);
         q_rot = arena.alloc_n<bf16>(T * 3072);
         k_rot = arena.alloc_n<bf16>(T * 3072);
+        v_cur = arena.alloc_n<bf16>(T * 3072);
         attn = arena.alloc_n<bf16>(T * 3072);
         cross_q = arena.alloc_n<bf16>(T * 3072);
         cross_attn = arena.alloc_n<bf16>(T * 3072);
@@ -370,8 +374,9 @@ struct RecavsrModel {
         ff1 = arena.alloc_n<bf16>(T * 14336);
         pe_noise = arena.alloc_n<bf16>(T * 192);
         pe_recycle = arena.alloc_n<bf16>(T * 192);
+        pred = arena.alloc_n<bf16>(T * 192);
         noise_bf16 = arena.alloc_n<bf16>(48L * 6 * 4800);
-        recycle = arena.alloc_n<bf16>(48L * 2 * 4800);
+        recycle = arena.alloc_n<bf16>(48L * 6 * 4800);  // step 0 reads a 6-frame zero recycle
         result = arena.alloc_n<float>(48L * 6 * 4800);
         qpos_dev = arena.alloc_n<int>(16);
         ops_dev = arena.alloc_n<float>(30L * 2 * 3072);
@@ -388,7 +393,7 @@ struct RecavsrModel {
         d_n = arena.alloc_n<bf16>(4L * 4800 * 512);
         d_qrot = arena.alloc_n<bf16>(4L * 4800 * 512);
         d_attn = arena.alloc_n<bf16>(4L * 4800 * 512);
-        d_qkv = arena.alloc_n<bf16>(4L * 4800 * 1152);
+        d_qkv = arena.alloc_n<bf16>(4L * 4800 * 768);
         d_gateup = arena.alloc_n<bf16>(4L * 4800 * 4096);
         d_ff = arena.alloc_n<bf16>(4L * 4800 * 2048);
         d_packed = arena.alloc_n<bf16>(4L * 4800 * 768);

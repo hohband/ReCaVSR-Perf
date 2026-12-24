@@ -9,7 +9,7 @@ if not exist "%OUTDIR%" mkdir "%OUTDIR%"
 call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul
 set PATH=C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8\bin;%PATH%
 cd /d %~dp0
-nvcc -O3 -std=c++17 -gencode=arch=compute_120,code=sm_120 --cudart=static -Xcompiler /MT,/EHsc,/Zc:__cplusplus,/utf-8,/O2 -Xptxas -v -I. main.cu -o "%OUTDIR%\recavsr_native.exe" -lws2_32
+nvcc -O3 -std=c++17 -DNATIVE_DEBUG_LAUNCH -gencode=arch=compute_120,code=sm_120 --cudart=static -Xcompiler /MT,/EHsc,/Zc:__cplusplus,/utf-8,/O2 -Xptxas -v -I. main.cu -o "%OUTDIR%\recavsr_native.exe" -lws2_32
 if errorlevel 1 ( echo BUILD FAILED & exit /b 1 )
 copy /Y "%OUTDIR%\recavsr_native.exe" "%OUTDIR%\recavsr_native.exe.bak" >nul 2>&1
 dumpbin /dependents "%OUTDIR%\recavsr_native.exe" > "%OUTDIR%\recavsr_native.dependents.txt"

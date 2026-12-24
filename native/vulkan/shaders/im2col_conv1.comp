@@ -15,8 +15,8 @@ layout(local_size_x = 256) in;
 layout(push_constant) uniform PC { uint lq; uint dst; int comb_start; int t_first; int row0; int H; int W; } pc;
 void main() {
     int row = int(gl_WorkGroupID.x) + pc.row0;
-    int t = row / 3600 + pc.t_first;
-    int rem = row % 3600;
+    int t = row / 4800 + pc.t_first;
+    int rem = row % 4800;
     int y = rem / 80, x = rem % 80;
     for (int c = int(gl_LocalInvocationID.x); c < 3456; c += 256) {
         int tap = c / 96, r = c % 96;
@@ -24,11 +24,12 @@ void main() {
         int c0 = r / 32, py = (r % 32) / 2, px8 = (r % 2) * 8;
         int g = 2 * t + dt - 3;
         int b = max(g, 0) - pc.comb_start;
-        int Y = 16 * y + dy - 1, X = 16 * x + dx - 1;
+        int by = y + dy - 1, bx = x + dx - 1;
+        int Y = 16 * by + py, X = 16 * bx + px8;
         float16_t v[8];
         for (int e = 0; e < 8; e++) v[e] = float16_t(0.0f);
-        if (Y >= 0 && Y < pc.H && X >= 0 && X < pc.W) {
-            uint base = pc.lq + uint(((c0 * 24 + b) * pc.H + (Y + py)) * pc.W + X + px8);
+        if (by >= 0 && by < pc.H / 16 && bx >= 0 && bx < pc.W / 16) {
+            uint base = pc.lq + uint(((c0 * 24 + b) * pc.H + Y) * pc.W + X);
             for (int e = 0; e < 8; e++) v[e] = a[base + uint(e)];
         }
         for (int e = 0; e < 8; e++) a[pc.dst + uint(row - pc.row0) * 27648u + uint(tap * 768 + c0 * 256 + py * 16 + px8 + e)] = v[e];

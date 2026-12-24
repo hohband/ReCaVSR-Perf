@@ -23,7 +23,7 @@ void main() {
         uint r = i % (uint(pc.T) * 4800u);
         int t = int(r / 4800u), rem = int(r % 4800u), y = rem / 80, x = rem % 80;
         int k = ((y & 1) * 2 + (x & 1)) * 48 + c;
-        float v = cf[pc.noise + i] - float(a[pc.pred + uint((t * 1200 + y * 40 + x) * 192 + k)]);
+        float v = cf[pc.noise + i] - float(a[pc.pred + uint((t * 1200 + (y / 2) * 40 + (x / 2)) * 192 + k)]);
         sf[pc.result + i] = v;
         if (t >= pc.T - 2) a[pc.recycle + uint(c * 2 * 4800 + (t - (pc.T - 2)) * 4800 + rem)] = float16_t(v);
     }
