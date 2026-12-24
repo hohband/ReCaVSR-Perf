@@ -362,6 +362,7 @@ struct VkContext {
     Buffer createBuffer(size_t size, VkBufferUsageFlags usage, uint32_t memFlags, bool bindAddr = true) {
         Buffer b;
         b.size = size;
+        if (getenv("VK_TRACE_ALLOC")) fprintf(stderr, "[alloc] %.1f MiB flags 0x%x usage 0x%x\n", size / 1048576.0, memFlags, (unsigned)usage);
         VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         bi.size = size;
         bi.usage = usage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -382,7 +383,17 @@ struct VkContext {
         VkMemoryAllocateFlagsInfo afi{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
         afi.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
         if (bindAddr) ai.pNext = &afi;
-        VKCHK(api.vkAllocateMemory(device, &ai, nullptr, &b.memory));
+        VkResult ar = api.vkAllocateMemory(device, &ai, nullptr, &b.memory);
+        if (ar != VK_SUCCESS) {
+            VkPhysicalDeviceMemoryBudgetPropertiesEXT bud{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+            VkPhysicalDeviceMemoryProperties2 mp2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
+            mp2.pNext = &bud;
+            auto fnMp2 = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties2>(api.vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceMemoryProperties2"));
+            if (fnMp2) fnMp2(physical, &mp2); else bud.heapUsage[0] = bud.heapBudget[0] = 0;
+            fprintf(stderr, "[vk] vkAllocateMemory failed (%d) for %.1f MiB (flags 0x%x, type %u); heap usage %.2f / budget %.2f GiB\n", (int)ar,
+                    req.size / 1048576.0, memFlags, chosen, bud.heapUsage[0] / 1073741824.0, bud.heapBudget[0] / 1073741824.0);
+            exit(2);
+        }
         VKCHK(api.vkBindBufferMemory(device, b.buffer, b.memory, 0));
         if (memFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) {
             VKCHK(api.vkMapMemory(device, b.memory, 0, size, 0, &b.mapped));
@@ -415,9 +426,11 @@ struct Pipeline {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     Pipeline() = default;
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+    std::string name;  // shader file stem (diagnostics)
     Pipeline(VkContext& c, VkDescriptorSetLayout sl, const std::string& spvPath, size_t pushSize,
              const std::vector<VkSpecializationMapEntry>& entries = {}, const std::vector<uint32_t>& data = {}) {
         setLayout = sl;
+        name = spvPath.substr(spvPath.find_last_of("/\\") + 1);
         auto spv = Shader::loadSpirv(spvPath);
         VkShaderModuleCreateInfo si{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         si.codeSize = spv.size() * 4;

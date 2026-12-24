@@ -1,0 +1,85 @@
+// coopmat behaviour probe (AMD driver work-arounds): 1 subgroup (wave64).
+// binding 0: f16 data as uint[]:  [0..127] uint = A pattern (row-major 16x16, value r*16+c)
+// binding 1: f16 data as uint[]:  B = identity 16x16
+// binding 2: f32 out[8][256]: mode k writes components C[l*4+c] to o[k*256 + l*4 + c]
+#version 450
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_scalar_block_layout : require
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, scalar) readonly buffer WA { uint a[]; };
+layout(set = 0, binding = 1, scalar) readonly buffer WB { uint b[]; };
+layout(set = 0, binding = 2, scalar) buffer Out { float o[]; };
+shared uint sA[128];
+shared uint sB[128];
+shared float szero[256];
+void main() {
+    const int l = int(gl_SubgroupInvocationID);
+    sA[l] = a[l]; sA[l + 64] = a[l + 64];
+    sB[l] = b[l]; sB[l + 64] = b[l + 64];
+    for (int i = 0; i < 4; i++) szero[l + i * 64] = 0.0f;
+    barrier();
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A;
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> B;
+    coopMatLoad(A, sA, 0u, 8u, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(B, sB, 0u, 8u, gl_CooperativeMatrixLayoutRowMajor);
+    // mode 0: zero-init via LDS + functional form
+    {
+        coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C;
+        coopMatLoad(C, szero, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+        C = coopMatMulAdd(A, B, C);
+        for (int c = 0; c < 4; c++) o[0 * 256 + l * 4 + c] = C[c];
+    }
+    // mode 1: constructor init + functional form
+    {
+        coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0f);
+        C = coopMatMulAdd(A, B, C);
+        for (int c = 0; c < 4; c++) o[1 * 256 + l * 4 + c] = C[c];
+    }
+    // mode 2: void form with LDS zero init
+    {
+        coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C;
+        coopMatLoad(C, szero, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+        coopMatMulAdd(A, B, C);
+        for (int c = 0; c < 4; c++) o[2 * 256 + l * 4 + c] = C[c];
+    }
+    // mode 3: two chained functional MulAdds (accumulate over k) with LDS zero init
+    {
+        coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C;
+        coopMatLoad(C, szero, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+        C = coopMatMulAdd(A, B, C);
+        C = coopMatMulAdd(A, B, C);
+        for (int c = 0; c < 4; c++) o[3 * 256 + l * 4 + c] = C[c];
+    }
+    // mode 4: component read-modify-write on the accumulator (scale by 0.5)
+    {
+        coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C;
+        coopMatLoad(C, szero, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+        C = coopMatMulAdd(A, B, C);
+        for (int c = 0; c < 4; c++) C[c] *= 0.5f;
+        for (int c = 0; c < 4; c++) o[4 * 256 + l * 4 + c] = C[c];
+    }
+    // mode 5: A built from components (accumulator -> A chaining), C = A_chain * B
+    {
+        coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> A2;
+        coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C0;
+        coopMatLoad(C0, szero, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+        C0 = coopMatMulAdd(A, B, C0);
+        for (int c = 0; c < 4; c++) A2[c] = float16_t(C0[c]);
+        coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C;
+        coopMatLoad(C, szero, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+        C = coopMatMulAdd(A2, B, C);
+        for (int c = 0; c < 4; c++) o[5 * 256 + l * 4 + c] = C[c];
+    }
+    // mode 6: transpose via roles: C = A * B^T where B^T is loaded ColumnMajor from the same identity (sanity)
+    {
+        coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> Bt;
+        coopMatLoad(Bt, sB, 0u, 8u, gl_CooperativeMatrixLayoutColumnMajor);
+        coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> C;
+        coopMatLoad(C, szero, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
+        C = coopMatMulAdd(A, Bt, C);
+        for (int c = 0; c < 4; c++) o[6 * 256 + l * 4 + c] = C[c];
+    }
+}

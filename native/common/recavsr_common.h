@@ -55,7 +55,7 @@ struct Manifest {
         }
         return p;
     }
-    const TensorInfo& info(const std::string& n) const { return entries[index.at(n)]; }
+    const TensorInfo& info(const std::string& n) const { auto it = index.find(n); if (it == index.end()) { fprintf(stderr, "[pkg] missing tensor \"%s\"\n", n.c_str()); exit(2); } return entries[it->second]; }
     bool has(const std::string& n) const { return index.count(n) > 0; }
     std::string meta_s(const std::string& k) const { return meta.at(k); }
     int meta_i(const std::string& k) const { return std::stoi(meta.at(k)); }
