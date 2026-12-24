@@ -1,0 +1,28 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_scalar_block_layout : require
+layout(set = 0, binding = 0, scalar) readonly buffer Weights { float16_t w[]; };
+layout(set = 0, binding = 1, scalar) readonly buffer Consts { float cf[]; };
+layout(set = 0, binding = 2, scalar) buffer Act { float16_t a[]; };
+layout(set = 0, binding = 3, scalar) buffer KV { float16_t kv[]; };
+layout(set = 0, binding = 4, scalar) buffer Scratch { float sf[]; };
+layout(set = 0, binding = 5, scalar) readonly buffer HostIn { float hi[]; };
+layout(set = 0, binding = 6, scalar) buffer HostOut { uint ho[]; };
+// FlashDecoder RMSNorm (f32 weight) over 512, in place or not, one row per subgroup
+layout(local_size_x = 64) in;
+layout(push_constant) uniform PC { uint x; uint o; uint woff; int rows; float eps; } pc;
+void main() {
+    uint row = gl_WorkGroupID.x;
+    if (int(row) >= pc.rows) return;
+    float v[8];
+    float ss = 0.0f;
+    for (int i = 0; i < 8; i++) { v[i] = float(a[pc.x + row * 512u + gl_LocalInvocationID.x + uint(i * 64)]); ss += v[i] * v[i]; }
+    ss = subgroupAdd(ss);
+    float rstd = inversesqrt(ss / 512.0f + pc.eps);
+    for (int i = 0; i < 8; i++) {
+        int c = int(gl_LocalInvocationID.x) + i * 64;
+        a[pc.o + row * 512u + uint(c)] = float16_t(v[i] * rstd * cf[pc.woff + uint(c)]);
+    }
+}

@@ -1,0 +1,29 @@
+[2026/12/24 周四  8:19:40.40] start 
+[2026/12/24 周四  8:19:40.41] pytorch 
+[2026/12/24 周四  8:22:41.86] pytorch rc=0 
+[2026/12/24 周四  8:22:41.87] export fp16 
+[2026/12/24 周四  8:25:22.18] export prefix rc=0 
+[2026/12/24 周四  8:27:55.31] export body rc=0 
+[2026/12/24 周四  8:28:30.46] export flash rc=0 
+[2026/12/24 周四  8:28:30.47] bench onnx fp16 
+[2026/12/24 周四  8:33:13.80] bench onnx rc=0 
+[2026/12/24 周四  8:33:13.81] build trt fp16 
+[2026/12/24 周四  8:39:47.27] build prefix rc=0 
+[2026/12/24 周四  8:45:57.52] build body rc=0 
+[2026/12/24 周四  8:47:47.29] build flash rc=0 
+[2026/12/24 周四  8:47:47.31] bench trt fp16 
+[2026/12/24 周四  8:52:32.56] bench trt fp16 rc=0 
+[2026/12/24 周四  8:52:32.56] export fp32 
+[2026/12/24 周四  8:56:43.17] export prefix fp32 rc=0 
+[2026/12/24 周四  9:00:49.95] export body fp32 rc=0 
+[2026/12/24 周四  9:01:28.14] export flash fp32 rc=0 
+[2026/12/24 周四  9:01:28.14] build trt fp32 (weight streaming) 
+[2026/12/24 周四  9:10:58.68] build prefix fp32 rc=0 
+[2026/12/24 周四  9:19:11.30] build body fp32 rc=0 
+[2026/12/24 周四  9:19:58.94] build flash fp32 rc=0 
+[2026/12/24 周四  9:19:58.97] bench trt fp32 
+[2026/12/24 周四  9:32:04.64] bench trt fp32 rc=0 
+[2026/12/24 周四  9:32:04.65] export onnx fp32 stream 
+[2026/12/24 周四  9:33:31.46] export fp32 stream rc=0 
+[2026/12/24 周四  9:41:11.40] bench onnx fp32 rc=0 
+[2026/12/24 周四  9:41:11.41] done 

@@ -1,0 +1,26 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_scalar_block_layout : require
+layout(set = 0, binding = 0, scalar) readonly buffer Weights { float16_t w[]; };
+layout(set = 0, binding = 1, scalar) readonly buffer Consts { float cf[]; };
+layout(set = 0, binding = 2, scalar) buffer Act { float16_t a[]; };
+layout(set = 0, binding = 3, scalar) buffer KV { float16_t kv[]; };
+layout(set = 0, binding = 4, scalar) buffer Scratch { float sf[]; };
+layout(set = 0, binding = 5, scalar) readonly buffer HostIn { float hi[]; };
+layout(set = 0, binding = 6, scalar) buffer HostOut { uint ho[]; };
+// lq [3][24][960][1280] f16 (frame f0+fi) -> packed [frames*4800][768], K = c*256 + py*16 + px; 16 B per thread
+layout(local_size_x = 256) in;
+layout(push_constant) uniform PC { uint lq; uint o; int f0; int frames; } pc;
+void main() {
+    uint g = gl_WorkGroupID.x * 256u + gl_LocalInvocationID.x;
+    uint total = uint(pc.frames) * 4800u * 96u;
+    if (g >= total) return;
+    int c = int(g % 96u);
+    uint tok = g / 96u;
+    int f = int(tok / 4800u) + pc.f0, r = int(tok % 4800u), y = r / 80, x = r % 80;
+    int c0 = c / 32, py = (c % 32) / 2, px8 = (c % 2) * 8;
+    uint src = pc.lq + uint(((c0 * 24 + f) * 960 + (16 * y + py)) * 1280 + 16 * x + px8);
+    for (int e = 0; e < 8; e++) a[pc.o + tok * 768u + uint(c * 8 + e)] = a[src + uint(e)];
+}

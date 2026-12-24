@@ -1,0 +1,47 @@
+{
+ "checkpoints/transformer.safetensors": {
+  "exists": true,
+  "bytes": 10603673624,
+  "sha256": "a43bc91689de37d286bfb1068e90049b2e121bbabb1cf4e6f5e9a801107e23ae"
+ },
+ "checkpoints/flashdecoder.safetensors": {
+  "exists": true,
+  "bytes": 228723776,
+  "sha256": "f4feb3e7b0b65f98e15bb709a1ba28dfaada7c06bf7fc0ce4cdbcb58803034e8"
+ },
+ "checkpoints/prompt.safetensors": {
+  "exists": true,
+  "bytes": 4194392,
+  "sha256": "325ee3b5ec7d8bd43bc7ab186be5272dec0877c04e7c01a46fd0893260c9c6a5"
+ },
+ "benchmarks/export/b1/dit_prefix_fp16.engine": {
+  "exists": false,
+  "bytes": null,
+  "sha256": null
+ },
+ "benchmarks/export/b1/dit_body_fp16.engine": {
+  "exists": false,
+  "bytes": null,
+  "sha256": null
+ },
+ "benchmarks/export/b1/flashdecoder_fp16.engine": {
+  "exists": false,
+  "bytes": null,
+  "sha256": null
+ },
+ "benchmarks/export/b1/dit_prefix_fp16.onnx": {
+  "exists": false,
+  "bytes": null,
+  "sha256": null
+ },
+ "benchmarks/export/b1/dit_body_fp16.onnx": {
+  "exists": false,
+  "bytes": null,
+  "sha256": null
+ },
+ "benchmarks/export/b1/flashdecoder_fp16.onnx": {
+  "exists": false,
+  "bytes": null,
+  "sha256": null
+ }
+}

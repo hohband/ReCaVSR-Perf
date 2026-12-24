@@ -1,0 +1,35 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_scalar_block_layout : require
+layout(set = 0, binding = 0, scalar) readonly buffer Weights { float16_t w[]; };
+layout(set = 0, binding = 1, scalar) readonly buffer Consts { float cf[]; };
+layout(set = 0, binding = 2, scalar) buffer Act { float16_t a[]; };
+layout(set = 0, binding = 3, scalar) buffer KV { float16_t kv[]; };
+layout(set = 0, binding = 4, scalar) buffer Scratch { float sf[]; };
+layout(set = 0, binding = 5, scalar) readonly buffer HostIn { float hi[]; };
+layout(set = 0, binding = 6, scalar) buffer HostOut { uint ho[]; };
+// LQ4xProj conv2 im2col: c1 [rows][2048] (row = (f - c1_start)*3600 + Y*80 + X) -> [73728], K = tap*2048 + c
+layout(local_size_x = 256) in;
+layout(push_constant) uniform PC { uint c1; uint dst; int c1_start; int t_first; int row0; } pc;
+void main() {
+    int row = int(gl_WorkGroupID.x) + pc.row0;
+    int t = row / 1200 + pc.t_first;
+    int rem = row % 1200;
+    int y = rem / 40, x = rem % 40;
+    for (int c = int(gl_LocalInvocationID.x) * 8; c < 36 * 2048; c += 256 * 8) {
+        int tap = c / 2048, c8 = c % 2048;
+        int dt = tap / 9, dy = (tap % 9) / 3, dx = tap % 3;
+        int g = 2 * t + dt - 3;
+        int b = max(g, 0) - pc.c1_start;
+        int Y = 2 * y + dy - 1, X = 2 * x + dx - 1;
+        uint dsto = pc.dst + uint(row - pc.row0) * 73728u + uint(c);
+        if (Y >= 0 && Y < 60 && X >= 0 && X < 80) {
+            uint src = pc.c1 + uint(((b * 60 + Y) * 80 + X) * 2048 + c8);
+            for (int e = 0; e < 8; e++) a[dsto + uint(e)] = a[src + uint(e)];
+        } else {
+            for (int e = 0; e < 8; e++) a[dsto + uint(e)] = float16_t(0.0f);
+        }
+    }
+}

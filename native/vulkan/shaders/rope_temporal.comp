@@ -1,0 +1,36 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_scalar_block_layout : require
+layout(set = 0, binding = 0, scalar) readonly buffer Weights { float16_t w[]; };
+layout(set = 0, binding = 1, scalar) readonly buffer Consts { float cf[]; };
+layout(set = 0, binding = 2, scalar) buffer Act { float16_t a[]; };
+layout(set = 0, binding = 3, scalar) buffer KV { float16_t kv[]; };
+layout(set = 0, binding = 4, scalar) buffer Scratch { float sf[]; };
+layout(set = 0, binding = 5, scalar) readonly buffer HostIn { float hi[]; };
+layout(set = 0, binding = 6, scalar) buffer HostOut { uint ho[]; };
+// temporal RoPE (first 44 dims = 22 pairs) on a K plane [1200][3072] in Act -> scratch plane in Act
+layout(local_size_x = 64) in;
+layout(push_constant) uniform PC { uint x; uint o; uint tcos; uint tsin; int tpos; int ntok; int src_kv; } pc;
+void main() {
+    uint row = gl_WorkGroupID.x;
+    if (int(row) >= pc.ntok) return;
+    uint xb = pc.x + row * 3072u;
+    for (int i = 0; i < 24; i++) {
+        int pair = int(gl_LocalInvocationID.x) + i * 64;
+        int d = 2 * pair;
+        float e, o;
+        if (pc.src_kv != 0) { e = float(kv[xb + uint(d)]); o = float(kv[xb + uint(d + 1)]); }
+        else { e = float(a[xb + uint(d)]); o = float(a[xb + uint(d + 1)]); }
+        if (pair < 22) {
+            float c = cf[pc.tcos + uint(pc.tpos * 22 + pair)], s = cf[pc.tsin + uint(pc.tpos * 22 + pair)];
+            float r0 = e * c - o * s, r1 = e * s + o * c;
+            a[pc.o + row * 3072u + uint(d)] = float16_t(r0);
+            a[pc.o + row * 3072u + uint(d + 1)] = float16_t(r1);
+        } else {
+            a[pc.o + row * 3072u + uint(d)] = float16_t(e);
+            a[pc.o + row * 3072u + uint(d + 1)] = float16_t(o);
+        }
+    }
+}

@@ -1,0 +1,15 @@
+{
+  "onnx": "D:\\recavsr_glm_perf\\export\\b1\\dit_body_fp16.onnx",
+  "engine": "D:\\recavsr_glm_perf\\export\\b1\\dit_body_fp16.engine",
+  "engine_bytes": 9491448660,
+  "parse_s": 0.5697074001654983,
+  "build_s": 284.35573720000684,
+  "workspace_mib": 2048,
+  "builder_optimization_level": 0,
+  "max_num_tactics": 1,
+  "strongly_typed": true,
+  "fp16_flag": false,
+  "weight_streaming": false,
+  "trt_version": "11.1.0.106",
+  "timestamp": "2026-12-24T08:45:46+0800"
+}

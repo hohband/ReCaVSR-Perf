@@ -1,0 +1,50 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_scalar_block_layout : require
+layout(set = 0, binding = 0, scalar) readonly buffer Weights { float16_t w[]; };
+layout(set = 0, binding = 8, scalar) readonly buffer Weights2 { float16_t w2[]; };
+layout(set = 0, binding = 9, scalar) readonly buffer Weights3 { float16_t w3[]; };
+layout(set = 0, binding = 1, scalar) readonly buffer Consts { float cf[]; };
+layout(set = 0, binding = 2, scalar) buffer Act { float16_t a[]; };
+layout(set = 0, binding = 3, scalar) buffer KV { float16_t kv[]; };
+layout(set = 0, binding = 4, scalar) buffer Scratch { float sf[]; };
+layout(set = 0, binding = 5, scalar) readonly buffer HostIn { float hi[]; };
+layout(set = 0, binding = 6, scalar) buffer HostOut { uint ho[]; };
+// DiT Q/K prep: RMSNorm over 3072 (f16 weight, eps 1e-6) -> f16 -> rotary.
+// MODE 0: spatial table + temporal (pairs < 22) at tpos[token]; MODE 1: spatial only; MODE 2: none.
+// In: Act at x with row stride xstride; out: Act at o with stride 3072. One row per subgroup.
+layout(local_size_x = 64) in;
+layout(constant_id = 0) const int MODE = 0;
+layout(push_constant) uniform PC { uint x; uint o; uint wq; uint spcos; uint spsin; uint tcos; uint tsin; uint tpos; int xstride; int T; int TD; int bsel; } pc;
+void main() {
+    uint row = gl_WorkGroupID.x;
+    if (int(row) >= pc.T) return;
+    uint xb = pc.x + row * uint(pc.xstride);
+    float ss = 0.0f;
+    for (int i = 0; i < 48; i++) { float v = float(a[xb + gl_LocalInvocationID.x + uint(i * 64)]); ss += v * v; }
+    ss = subgroupAdd(ss);
+    float rstd = inversesqrt(ss / 3072.0f + 1e-6f);
+    int tposv = 0;
+    if (MODE == 0) tposv = int(cf[pc.tpos + row]);
+    for (int i = 0; i < 24; i++) {
+        int pair = int(gl_LocalInvocationID.x) + i * 64;
+        int d = 2 * pair;
+        float wq0 = pc.bsel == 0 ? float(w[pc.wq + uint(d)]) : pc.bsel == 1 ? float(w2[pc.wq + uint(d)]) : float(w3[pc.wq + uint(d)]);
+        float wq1 = pc.bsel == 0 ? float(w[pc.wq + uint(d + 1)]) : pc.bsel == 1 ? float(w2[pc.wq + uint(d + 1)]) : float(w3[pc.wq + uint(d + 1)]);
+        float e = float(float16_t(float(a[xb + uint(d)]) * rstd * wq0));
+        float o = float(float16_t(float(a[xb + uint(d + 1)]) * rstd * wq1));
+        float r0 = e, r1 = o;
+        if (MODE != 2) {
+            int dp = pair & 63;
+            float c, s;
+            if (MODE == 0 && dp < pc.TD) { c = cf[pc.tcos + uint(tposv * 22 + dp)]; s = cf[pc.tsin + uint(tposv * 22 + dp)]; }
+            else { c = cf[pc.spcos + row * 64u + uint(dp)]; s = cf[pc.spsin + row * 64u + uint(dp)]; }
+            r0 = e * c - o * s;
+            r1 = e * s + o * c;
+        }
+        a[pc.o + row * 3072u + uint(d)] = float16_t(r0);
+        a[pc.o + row * 3072u + uint(d + 1)] = float16_t(r1);
+    }
+}

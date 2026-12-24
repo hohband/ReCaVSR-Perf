@@ -1,0 +1,42 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_scalar_block_layout : require
+layout(set = 0, binding = 0, scalar) readonly buffer Weights { float16_t w[]; };
+layout(set = 0, binding = 8, scalar) readonly buffer Weights2 { float16_t w2[]; };
+layout(set = 0, binding = 9, scalar) readonly buffer Weights3 { float16_t w3[]; };
+layout(set = 0, binding = 1, scalar) readonly buffer Consts { float cf[]; };
+layout(set = 0, binding = 2, scalar) buffer Act { float16_t a[]; };
+layout(set = 0, binding = 3, scalar) buffer KV { float16_t kv[]; };
+layout(set = 0, binding = 4, scalar) buffer Scratch { float sf[]; };
+layout(set = 0, binding = 5, scalar) readonly buffer HostIn { float hi[]; };
+layout(set = 0, binding = 6, scalar) buffer HostOut { uint ho[]; };
+// FP32 LayerNorm over 3072, one row per subgroup. MODE 0: bf16(ln(x)*ops[c]+shift[c]) with f32 tables;
+// MODE 1: f16(ln(x)*w[c]+b[c]) with f16 w/b from Weights.
+layout(local_size_x = 64) in;
+layout(constant_id = 0) const int MODE = 0;
+layout(push_constant) uniform PC { uint x; uint o; uint ops; uint shift; uint wb; int T; int bsel; } pc;
+void main() {
+    uint row = gl_WorkGroupID.x;
+    if (int(row) >= pc.T) return;
+    float v[48];
+    float s = 0.0f, q = 0.0f;
+    for (int i = 0; i < 48; i++) {
+        v[i] = float(a[pc.x + row * 3072u + gl_LocalInvocationID.x + uint(i * 64)]);
+        s += v[i]; q += v[i] * v[i];
+    }
+    s = subgroupAdd(s); q = subgroupAdd(q);
+    float mean = s / 3072.0f;
+    float rstd = inversesqrt(q / 3072.0f - mean * mean + 1e-6f);
+    for (int i = 0; i < 48; i++) {
+        int c = int(gl_LocalInvocationID.x) + i * 64;
+        float n = (v[i] - mean) * rstd;
+        float y;
+        if (MODE == 0) y = n * cf[pc.ops + uint(c)] + cf[pc.shift + uint(c)];
+        else if (pc.bsel == 0) y = n * float(w[pc.wb + uint(c)]) + float(w[pc.wb + 3072u + uint(c)]);
+        else if (pc.bsel == 1) y = n * float(w2[pc.wb + uint(c)]) + float(w2[pc.wb + 3072u + uint(c)]);
+        else y = n * float(w3[pc.wb + uint(c)]) + float(w3[pc.wb + 3072u + uint(c)]);
+        a[pc.o + row * 3072u + uint(c)] = float16_t(y);
+    }
+}

@@ -19,3 +19,6 @@ benchmarks/export/
 task_plan.md
 findings.md
 progress.md
+native/out/
+native/vulkan/build/
+native/cuda/build/

@@ -1,0 +1,37 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_scalar_block_layout : require
+layout(set = 0, binding = 0, scalar) readonly buffer Weights { float16_t w[]; };
+layout(set = 0, binding = 1, scalar) readonly buffer Consts { float cf[]; };
+layout(set = 0, binding = 2, scalar) buffer Act { float16_t a[]; };
+layout(set = 0, binding = 3, scalar) buffer KV { float16_t kv[]; };
+layout(set = 0, binding = 4, scalar) buffer Scratch { float sf[]; };
+layout(set = 0, binding = 5, scalar) readonly buffer HostIn { float hi[]; };
+layout(set = 0, binding = 6, scalar) buffer HostOut { uint ho[]; };
+// sp [4][4800][768] f16 -> host u8 RGB [960][1280][3], clamp(-1,1), (x+1)*127.5 round-to-nearest-even
+layout(local_size_x = 256) in;
+layout(push_constant) uniform PC { uint sp; uint ho; int frame_in; int frame_out; } pc;
+void main() {
+    uint g = gl_WorkGroupID.x * 256u + gl_LocalInvocationID.x;  // 4 pixels (X..X+3) of one row
+    if (g >= 960u * 320u) return;
+    int Y = int(g / 320u), X = int(g % 320u) * 4;
+    uint out_base = pc.ho + uint(pc.frame_out) * 960u * 1280u * 3u / 4u + uint(Y * 1280 * 3 + X * 3) / 4u;
+    uint rgb[3] = {0u, 0u, 0u};
+    for (int p = 0; p < 4; p++) {
+        int x = (X + p) >> 4, px = (X + p) & 15, y = Y >> 4, py = Y & 15;
+        uint base = pc.sp + uint((pc.frame_in * 4800 + y * 80 + x) * 768 + py * 16 + px);
+        for (int c = 0; c < 3; c++) {
+            float v = clamp(float(a[base + uint(c * 256)]), -1.0f, 1.0f);
+            float t = (v + 1.0f) * 127.5f;
+            t = roundEven(t);
+            uint b = uint(t) & 0xFFu;
+            uint bit = uint(p * 3 + c) * 8u;
+            rgb[bit >> 5] |= b << (bit & 31u);
+        }
+    }
+    ho[out_base] = rgb[0];
+    ho[out_base + 1u] = rgb[1];
+    ho[out_base + 2u] = rgb[2];
+}

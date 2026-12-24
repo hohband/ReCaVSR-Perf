@@ -1,0 +1,26 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_scalar_block_layout : require
+layout(set = 0, binding = 0, scalar) readonly buffer Weights { float16_t w[]; };
+layout(set = 0, binding = 1, scalar) readonly buffer Consts { float cf[]; };
+layout(set = 0, binding = 2, scalar) buffer Act { float16_t a[]; };
+layout(set = 0, binding = 3, scalar) buffer KV { float16_t kv[]; };
+layout(set = 0, binding = 4, scalar) buffer Scratch { float sf[]; };
+layout(set = 0, binding = 5, scalar) readonly buffer HostIn { float hi[]; };
+layout(set = 0, binding = 6, scalar) buffer HostOut { uint ho[]; };
+// tp [4800][2048] + late [4*4800][512] -> out [4*4800][512]; 8 elements per thread
+layout(local_size_x = 256) in;
+layout(push_constant) uniform PC { uint x; uint late; uint o; } pc;
+void main() {
+    uint g = gl_WorkGroupID.x * 256u + gl_LocalInvocationID.x;
+    if (g >= 4u * 4800u * 64u) return;
+    int d8 = int(g % 64u);
+    uint q = g / 64u;
+    int tok = int(q % 4800u), f = int(q / 4800u);
+    for (int e = 0; e < 8; e++) {
+        float v = float(a[pc.x + uint(tok * 2048 + f * 512 + d8 * 8 + e)]) + float(a[pc.late + uint((f * 4800 + tok) * 512 + d8 * 8 + e)]);
+        a[pc.o + uint((f * 4800 + tok) * 512 + d8 * 8 + e)] = float16_t(v);
+    }
+}

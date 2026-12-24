@@ -1,0 +1,22 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_scalar_block_layout : require
+layout(set = 0, binding = 0, scalar) readonly buffer Weights { float16_t w[]; };
+layout(set = 0, binding = 1, scalar) readonly buffer Consts { float cf[]; };
+layout(set = 0, binding = 2, scalar) buffer Act { float16_t a[]; };
+layout(set = 0, binding = 3, scalar) buffer KV { float16_t kv[]; };
+layout(set = 0, binding = 4, scalar) buffer Scratch { float sf[]; };
+layout(set = 0, binding = 5, scalar) readonly buffer HostIn { float hi[]; };
+layout(set = 0, binding = 6, scalar) buffer HostOut { uint ho[]; };
+// result f32 [48][T2][4800] -> act f16 [4800][48]: f16(f16(f16(lat)*std)+mean)
+layout(local_size_x = 256) in;
+layout(push_constant) uniform PC { uint sf_off; uint o; uint mean; uint std; int T2; int lat; } pc;
+void main() {
+    uint g = gl_WorkGroupID.x * 256u + gl_LocalInvocationID.x;
+    if (g >= 4800u * 48u) return;
+    int c = int(g % 48u), tok = int(g / 48u);
+    float v = float(float16_t(sf[pc.sf_off + uint((c * pc.T2 + pc.lat) * 4800 + tok)])) * float(w[pc.std + uint(c)]);
+    a[pc.o + g] = float16_t(float(float16_t(v)) + float(w[pc.mean + uint(c)]));
+}

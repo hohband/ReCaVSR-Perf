@@ -1,0 +1,313 @@
+[trt] parsed flashdecoder_fp32.onnx: layers=10592 inputs=35 outputs=29 parse=0.3s
+[trt] input latent_norm (1, 48, 60, 80) DataType.FLOAT
+[trt] input lr_up4 (1, 3, 4, 960, 1280) DataType.FLOAT
+[trt] input cache_valid (1,) DataType.BOOL
+[trt] input bb_key_tpos (2,) DataType.FLOAT
+[trt] input bb_query_tpos (1,) DataType.FLOAT
+[trt] input rf_key_tpos (8,) DataType.FLOAT
+[trt] input rf_query_tpos (4,) DataType.FLOAT
+[trt] input bb00_key (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb00_value (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb01_key (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb01_value (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb02_key (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb02_value (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb03_key (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb03_value (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb04_key (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb04_value (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb05_key (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb05_value (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb06_key (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb06_value (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb07_key (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb07_value (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb08_key (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb08_value (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb09_key (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb09_value (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb10_key (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb10_value (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb11_key (1, 2, 4800, 64) DataType.FLOAT
+[trt] input bb11_value (1, 2, 4800, 64) DataType.FLOAT
+[trt] input rf00_key (1, 2, 19200, 64) DataType.FLOAT
+[trt] input rf00_value (1, 2, 19200, 64) DataType.FLOAT
+[trt] input rf01_key (1, 2, 19200, 64) DataType.FLOAT
+[trt] input rf01_value (1, 2, 19200, 64) DataType.FLOAT
+[trt] builder_opt_level=0 max_num_tactics=1
+[trt] phase_start NoneBuilding engine steps=6
+[trt] phase_start Building engineCloning network graph steps=10656
+[trt]   Cloning network graph step=0/10656
+[trt]   Cloning network graph step=1065/10656
+[trt]   Cloning network graph step=2130/10656
+[trt]   Cloning network graph step=3195/10656
+[trt]   Cloning network graph step=4260/10656
+[trt]   Cloning network graph step=5325/10656
+[trt]   Cloning network graph step=6390/10656
+[trt]   Cloning network graph step=7455/10656
+[trt]   Cloning network graph step=8520/10656
+[trt]   Cloning network graph step=9585/10656
+[trt]   Cloning network graph step=10650/10656
+[trt] phase_finish Cloning network graph
+[trt]   Building engine step=0/6
+[trt]   Building engine step=1/6
+[trt] phase_start Building enginePreparing graph for optimization steps=4
+[trt]   Preparing graph for optimization step=0/4
+[trt]   Preparing graph for optimization step=1/4
+[trt]   Preparing graph for optimization step=2/4
+[trt]   Preparing graph for optimization step=3/4
+[trt] phase_finish Preparing graph for optimization
+[trt]   Building engine step=2/6
+[trt]   Building engine step=3/6
+[trt] phase_start Building engineBuilding engine from subgraph steps=1
+[trt] phase_start Building engine from subgraphOptimizing graph steps=30
+[trt]   Optimizing graph step=0/30
+[trt]   Optimizing graph step=3/30
+[trt]   Optimizing graph step=6/30
+[trt]   Optimizing graph step=9/30
+[trt]   Optimizing graph step=12/30
+[trt]   Optimizing graph step=15/30
+[trt]   Optimizing graph step=18/30
+[trt]   Optimizing graph step=21/30
+[trt]   Optimizing graph step=24/30
+[trt]   Optimizing graph step=27/30
+[trt] phase_finish Optimizing graph
+[trt] phase_start Building engine from subgraphComputing profile costs steps=5
+[trt] phase_start Computing profile costsTiming tactics steps=3
+[trt] phase_start Timing tacticsTiming graph nodes steps=65
+[trt]   Timing graph nodes step=0/65
+[trt]   Timing graph nodes step=6/65
+[trt]   Timing graph nodes step=12/65
+[trt]   Timing graph nodes step=18/65
+[trt]   Timing graph nodes step=24/65
+[trt]   Timing graph nodes step=30/65
+[trt] phase_start Timing graph nodesEvaluating tactic times steps=1
+[trt] phase_finish Evaluating tactic times
+[trt]   Timing graph nodes step=36/65
+[trt]   Timing graph nodes step=42/65
+[trt]   Timing graph nodes step=48/65
+[trt]   Timing graph nodes step=54/65
+[trt]   Timing graph nodes step=60/65
+[trt] phase_finish Timing graph nodes
+[trt]   Timing tactics step=0/3
+[trt] phase_start Timing tacticsTiming tensor reformats steps=65
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt]   Timing tensor reformats step=0/65
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt]   Timing tensor reformats step=6/65
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt]   Timing tensor reformats step=12/65
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt]   Timing tensor reformats step=18/65
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt]   Timing tensor reformats step=24/65
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt]   Timing tensor reformats step=30/65
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt]   Timing tensor reformats step=36/65
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt]   Timing tensor reformats step=42/65
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt]   Timing tensor reformats step=48/65
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt]   Timing tensor reformats step=54/65
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt]   Timing tensor reformats step=60/65
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_start Timing tensor reformatsComputing reformatting costs steps=1
+[trt]   Computing reformatting costs step=0/1
+[trt] phase_finish Computing reformatting costs
+[trt] phase_finish Timing tensor reformats
+[trt]   Timing tactics step=1/3
+[trt] phase_finish Timing tactics
+[trt]   Computing profile costs step=0/5
+[trt]   Computing profile costs step=1/5
+[trt]   Computing profile costs step=2/5
+[trt] phase_start Computing profile costsDetermining refit engines steps=1
+[trt]   Determining refit engines step=0/1
+[trt]   Computing profile costs step=3/5
+[trt]   Computing profile costs step=4/5
+[trt] phase_finish Determining refit engines
+[trt] phase_finish Computing profile costs
+[trt]   Building engine from subgraph step=0/1
+[trt] phase_finish Building engine from subgraph
+[trt]   Building engine step=4/6
+[trt] phase_finish Building engine
+[trt] built D:\recavsr_glm_perf\export\b1\flashdecoder_fp32.engine (324512492 B) in 36.9s
