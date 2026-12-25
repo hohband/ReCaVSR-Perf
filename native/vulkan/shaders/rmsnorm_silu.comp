@@ -16,15 +16,21 @@ layout(push_constant) uniform PC { uint x; uint woff; int D; float eps; } pc;
 void main() {
     uint row = gl_WorkGroupID.x;
     int per = pc.D / 64;
-    float v[48];
+    uint base = pc.x + row * uint(pc.D) + gl_LocalInvocationID.x;
     float ss = 0.0f;
-    for (int i = 0; i < per; i++) { v[i] = float(a[pc.x + row * uint(pc.D) + gl_LocalInvocationID.x + uint(i * 64)]); ss += v[i] * v[i]; }
+    // fixed trip count (48 = 3072/64) with a guard: dynamic loop bounds from push constants are avoided
+    for (int i = 0; i < 48; i++) {
+        if (i < per) { float v = float(a[base + uint(i * 64)]); ss += v * v; }
+    }
     ss = subgroupAdd(ss);
     float rstd = inversesqrt(ss / float(pc.D) + pc.eps);
-    for (int i = 0; i < per; i++) {
-        int c = int(gl_LocalInvocationID.x) + i * 64;
-        float y = float(float16_t(v[i] * rstd * cf[pc.woff + uint(c)]));
-        y = y / (1.0f + exp(-y));
-        a[pc.x + row * uint(pc.D) + uint(c)] = float16_t(y);
+    // In-place: each element is re-read before it is overwritten.
+    for (int i = 0; i < 48; i++) {
+        if (i < per) {
+            int c = int(gl_LocalInvocationID.x) + i * 64;
+            float y = float(float16_t(float(a[base + uint(i * 64)]) * rstd * cf[pc.woff + uint(c)]));
+            y = y / (1.0f + exp(-y));
+            a[base + uint(i * 64)] = float16_t(y);
+        }
     }
 }

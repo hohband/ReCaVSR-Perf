@@ -56,7 +56,7 @@ struct Sha256 {
         for (int i = 0; i < 8; i++) l[i] = (uint8_t)(bits >> (56 - 8 * i));
         update(l, 8);
         char out[65];
-        for (int i = 0; i < 8; i++) sprintf(out + 2 * i, "%08x", h[i]);
+        for (int i = 0; i < 8; i++) sprintf(out + 8 * i, "%08x", h[i]);  // 8 hex chars per word
         return out;
     }
 };

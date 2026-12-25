@@ -16,7 +16,6 @@
 #include "../common/recavsr_common.h"
 #include "vk_common.h"
 #include "vk_sha256.h"
-
 static double median(std::vector<double> v) { std::sort(v.begin(), v.end()); return v.empty() ? 0.0 : v[v.size() / 2]; }
 static double now_s() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -111,7 +110,7 @@ struct Layout {
     long lq_comb, lq_hist, c1_comb, c1_hist, im2col, h, h2, n, q_rot, k_rot, attn, lq_tok, qk, ff1, pe_noise, pe_recycle, recycle, pred, k_scratch, cross_base;
     long d_lat, d_h, d_h2, d_n, d_qrot, d_attn, d_qkv, d_gateup, d_ff, d_packed, d_feat, d_feat4, d_grouped, d_early, d_late, d_tp, d_tpout, d_sp0, d_sp2, act_size;
     std::vector<long> kv_k, kv_v, kv_cap;
-    long kv_cur_v;
+    long v_cur;  // current-step V planes [6][1200][3072] (f16) in the ACT buffer: the GEMM kernel writes Act only
     std::vector<long> bb_k, bb_v, rf_k, rf_v;
     long d_krot, kv_size;
     long result, scratch_size;
@@ -131,11 +130,15 @@ struct VkModel {
     VkCommandBuffer cb = VK_NULL_HANDLE, tcb = VK_NULL_HANDLE;
     VkQueryPool qpool = VK_NULL_HANDLE;
     VkSemaphore semC = VK_NULL_HANDLE, semX = VK_NULL_HANDLE;
+    VkSemaphore semFree[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE}, semDone[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};  // binary per ring slot
+    bool slot_first[2] = {true, true};
+    int sync_mode = 0;  // 0 = host fences (safe), 1 = binary semaphores (VK_SYNC=bin)
     VkFence fence = VK_NULL_HANDLE;
+    VkFence txFence = VK_NULL_HANDLE;  // weight-streaming copies (host waits before the dependent compute)
     VkFence dbgFence = VK_NULL_HANDLE;  // VK_SERIAL debug: fence on every submission
     uint64_t compute_val = 0, xfer_val = 0;
     std::vector<VkCommandBuffer> layerCbs;   // [step*30 + layer]
-    std::vector<VkCommandBuffer> preCbs, postCbs, decCbs;  // per step
+    std::vector<VkCommandBuffer> preCbs, postCbs, decCbs, lqCbs;  // per step
     struct Pip {
         Pipeline *gemm[4] = {nullptr}, *layernorm[2] = {nullptr}, *rmsrope[3] = {nullptr}, *patch[2] = {nullptr};
         Pipeline *rsilu = nullptr, *ropet = nullptr, *rope3d = nullptr, *rms512 = nullptr, *rms64 = nullptr, *copyrows = nullptr,
@@ -152,12 +155,30 @@ struct VkModel {
     VkContext::Buffer dumpbuf;
 
     // ---------------------------------------------------------------- helpers
+    // Every command buffer that dispatches pipelines must bind the descriptor set (all pipeline layouts are
+    // built from vk.setLayout, so any of them can be used to bind it).
+    // Evict every CU's L1 read cache (see l1flush.comp): wgs * 64 KB of reads from the FFN scratch region.
+    void bindSet(VkCommandBuffer c) {
+        vk.api.vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_COMPUTE, P.gemm[0]->layout, 0, 1, &set, 0, nullptr);
+    }
+    // Dispatch-to-dispatch ordering. On the RX 9060 XT test system (driver 32.0.32029.2010) a shader-write ->
+    // shader-read barrier alone did not make the tail of a 44 MB producer output visible to the next kernel
+    // (a GEMM read stale rows beyond ~23 MB; re-running the GEMM gave the right answer). A full memory
+    // write -> memory read/write barrier (all commands) restores correctness; VK_LIGHT_BARRIER=1 restores the
+    // light barrier for experiments.
     void barrier(VkCommandBuffer c) {
         VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-        mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
-        mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
-        vk.api.vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+        static const bool light = getenv("VK_LIGHT_BARRIER") != nullptr;
+        if (light) {
+            mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+            mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+            vk.api.vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+        } else {
+            mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+            mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+            vk.api.vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+        }
     }
 #define TRACEL() do { if (getenv("VK_TRACE_ALLOC")) fprintf(stderr, "[trace] line %d\n", __LINE__); } while (0)
     void push(VkCommandBuffer c, Pipeline* p, const void* data, size_t size) {
@@ -167,6 +188,7 @@ struct VkModel {
     void disp(VkCommandBuffer c, Pipeline* p, uint32_t x, uint32_t y, uint32_t z) {
         // debug bisect: VK_MAX_DISP=N records only the first N dispatches of the whole pipeline
         if (const char* md = getenv("VK_MAX_DISP")) { if (disp_count >= atoi(md)) { disp_count++; return; } }
+        if (const char* mf = getenv("VK_DISP_FROM")) { if (disp_count < atoi(mf)) { disp_count++; return; } }
         disp_count++;
         if (getenv("VK_TRACE_ALLOC")) fprintf(stderr, "[trace] disp %s %ux%ux%u\n", p->name.c_str(), x, y, z);
         vk.api.vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, p->pipeline);
@@ -177,7 +199,6 @@ struct VkModel {
         GemmPC pc{(uint32_t)a, (uint32_t)b, (uint32_t)o, bias == 0xFFFFFFFFu ? 0xFFFFFFFFu : bias, res, gate, (int32_t)M, (int32_t)N, (int32_t)K, (int32_t)(ldc ? ldc : N), bsel};
         push(c, P.gemm[epi], &pc, sizeof(pc));
         disp(c, P.gemm[epi], cdiv(N, 128), cdiv(M, 128), 1);
-        TRACEL();
     }
     void copyElems(VkCommandBuffer c, VkContext::Buffer& src, long srcoff, VkContext::Buffer& dst, long dstoff, long elems) {
         VkBufferCopy cp{(VkDeviceSize)srcoff * 2, (VkDeviceSize)dstoff * 2, (VkDeviceSize)elems * 2};
@@ -261,6 +282,12 @@ struct VkModel {
         l.lq_tok = put(T * 3072); l.qk = put(T * 6144); l.ff1 = put(T * 14336);
         l.pe_noise = put(T * 192); l.pe_recycle = put(T * 192); l.recycle = put(48L * 6 * 4800); l.pred = put(T * 192);
         l.k_scratch = put(8L * 1200 * 3072);
+        l.v_cur = put(6L * 1200 * 3072);  // V GEMM output (written by the gemm kernel into Act)
+        // FlashDecoder K/V caches live in Act: the rmsnorm64 kernel writes Act only (same for d_krot)
+        l.bb_k.resize(12); l.bb_v.resize(12); l.rf_k.resize(2); l.rf_v.resize(2);
+        for (int i = 0; i < 12; i++) { l.bb_k[i] = put(2L * 4800 * 128); l.bb_v[i] = put(2L * 4800 * 128); }
+        for (int i = 0; i < 2; i++) { l.rf_k[i] = put(8L * 4800 * 128); l.rf_v[i] = put(8L * 4800 * 128); }
+        l.d_krot = put(8L * 4800 * 128);
         l.d_lat = put(4800L * 48); l.d_h = put(4L * 4800 * 512); l.d_h2 = put(4L * 4800 * 512); l.d_n = put(4L * 4800 * 512);
         l.d_qrot = put(4L * 4800 * 512); l.d_attn = put(4L * 4800 * 512); l.d_qkv = put(4L * 4800 * 768);
         l.d_gateup = put(4L * 4800 * 4096); l.d_ff = put(4L * 4800 * 2048); l.d_packed = put(4L * 4800 * 768);
@@ -269,6 +296,8 @@ struct VkModel {
         l.d_sp0 = put(4L * 4800 * 2048); l.d_sp2 = put(4L * 4800 * 768);
         l.cross_base = put(2L * 30 * 512 * 3072);
         l.act_size = align(o);
+        if (getenv("VK_TRACE_ALLOC")) fprintf(stderr, "[layout] act elements: lq_comb %ld c1_comb %ld im2col %ld h %ld h2 %ld n %ld q_rot %ld k_rot %ld attn %ld lq_tok %ld qk %ld ff1 %ld pe_noise %ld pe_recycle %ld recycle %ld pred %ld k_scratch %ld cross_base %ld act_size %ld\n",
+            l.lq_comb, l.c1_comb, l.im2col, l.h, l.h2, l.n, l.q_rot, l.k_rot, l.attn, l.lq_tok, l.qk, l.ff1, l.pe_noise, l.pe_recycle, l.recycle, l.pred, l.k_scratch, l.cross_base, l.act_size);
         // kv
         o = 0;
         l.kv_k.resize(30); l.kv_v.resize(30); l.kv_cap.resize(30);
@@ -278,11 +307,6 @@ struct VkModel {
             l.kv_k[i] = put((long)router.capacity[i] * 1200 * 3072);
             l.kv_v[i] = put((long)router.capacity[i] * 1200 * 3072);
         }
-        l.kv_cur_v = put(6L * 1200 * 3072);
-        l.bb_k.resize(12); l.bb_v.resize(12); l.rf_k.resize(2); l.rf_v.resize(2);
-        for (int i = 0; i < 12; i++) { l.bb_k[i] = put(2L * 4800 * 128); l.bb_v[i] = put(2L * 4800 * 128); }
-        for (int i = 0; i < 2; i++) { l.rf_k[i] = put(8L * 4800 * 128); l.rf_v[i] = put(8L * 4800 * 128); }
-        l.d_krot = put(8L * 4800 * 128);
         l.kv_size = align(o);
         l.result = 0; l.scratch_size = align(48L * 6 * 4800);
     }
@@ -408,8 +432,13 @@ struct ModelRuntime : VkModel {
         } else tcb = cb;
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        qi.queryCount = 256;
+        qi.queryCount = 1024;
         VKCHK(vk.api.vkCreateQueryPool(vk.device, &qi, nullptr, &qpool));
+        for (auto pp : {&semFree[0], &semFree[1], &semDone[0], &semDone[1]}) {
+            VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+            VKCHK(vk.api.vkCreateSemaphore(vk.device, &si, nullptr, pp));
+        }
+        if (getenv("VK_SYNC") && std::string(getenv("VK_SYNC")) == "bin") sync_mode = 1;
         for (auto pp : {&semC, &semX}) {
             VkSemaphoreTypeCreateInfo st{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};
             st.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
@@ -421,10 +450,12 @@ struct ModelRuntime : VkModel {
         VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         VKCHK(vk.api.vkCreateFence(vk.device, &fi, nullptr, &fence));
         VKCHK(vk.api.vkCreateFence(vk.device, &fi, nullptr, &dbgFence));
+        VKCHK(vk.api.vkCreateFence(vk.device, &fi, nullptr, &txFence));
         // device-local scratch buffers start zeroed (recycle etc.)
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         VKCHK(vk.api.vkBeginCommandBuffer(cb, &bi));
+        bindSet(cb);
         vk.api.vkCmdFillBuffer(cb, abuf.buffer, 0, VK_WHOLE_SIZE, 0);
         vk.api.vkCmdFillBuffer(cb, kvbuf.buffer, 0, VK_WHOLE_SIZE, 0);
         vk.api.vkCmdFillBuffer(cb, sbuf.buffer, 0, VK_WHOLE_SIZE, 0);
@@ -464,13 +495,16 @@ struct ModelRuntime : VkModel {
     }
     // Copy one package tensor (bf16 -> f16 when to_f16, else raw f32) to a device buffer at a byte
     // offset or to host memory. Chunks overlap disk read/convert with the device copy.
-    void upload_tensor(const std::string& name, VkBuffer dstBuf, size_t dstByteOff, uint16_t* dstHost, long numel, bool to_f16) {
+    void upload_tensor(const std::string& name, VkBuffer dstBuf, size_t dstByteOff, uint16_t* dstHost, long numel, bool to_f16, bool bf16_to_f32 = false) {
         const TensorInfo& ti = pkg.info(name);
         if (getenv("VK_TRACE_UPLOAD")) fprintf(stderr, "[up] %-40s numel %10ld  dst %s off %zu end %zu (bufs: wbuf %zu wbuf2 %zu abuf %zu)\n", name.c_str(), numel, dstHost ? "host" : "device", dstByteOff, dstByteOff + (size_t)numel * 2,
                                                    wbuf.size, wbuf2.size, abuf.size);
         std::ifstream bf(pkg_dir + "/recavsr_b1.blob", std::ios::binary);
         bf.seekg(ti.offset);
-        const long CH = 32L << 20;  // elements per half (64 MB of 16-bit)
+        // package element size -> destination element size: bf16 -> f16 (2 -> 2), raw f32 (4 -> 4), bf16 -> f32 (2 -> 4)
+        const int es_in = (to_f16 || bf16_to_f32) ? 2 : 4, es = bf16_to_f32 ? 4 : es_in;
+        const long CH = (32L << 20) / es;              // elements per stage half (32 MB of destination data)
+        const size_t SLOT_BYTES = (size_t)32 << 20;
         uint16_t* base = reinterpret_cast<uint16_t*>(stage.mapped);
         int nthreads = 24;
         for (long done = 0, i = 0; done < numel; done += CH, i++) {
@@ -481,7 +515,14 @@ struct ModelRuntime : VkModel {
             long n = std::min(CH, numel - done);
             bool tr = getenv("VK_TRACE_UPLOAD") != nullptr;
             uint16_t* tgt = dstHost ? dstHost + done : base + (long)h * CH;
-            bf.read(reinterpret_cast<char*>(tgt), n * 2);
+            if (bf16_to_f32) {  // bf16 package tensor -> f32 constants (the CUDA executor does this with bf16_to_f32_kernel)
+                std::vector<uint16_t> tmp((size_t)n);
+                bf.read(reinterpret_cast<char*>(tmp.data()), n * 2);
+                float* out = reinterpret_cast<float*>(tgt);
+                for (long k = 0; k < n; k++) { uint32_t bits = (uint32_t)tmp[k] << 16; memcpy(&out[k], &bits, 4); }
+            } else {
+            bf.read(reinterpret_cast<char*>(tgt), n * es_in);
+            }
             if (tr) fprintf(stderr, "[up]   read %ld elems (good=%d)\n", n, (int)bf.good());
             if (to_f16) {
                 std::vector<std::thread> th;
@@ -493,7 +534,9 @@ struct ModelRuntime : VkModel {
                 VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
                 bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
                 VKCHK(vk.api.vkBeginCommandBuffer(upCb[h], &bi));
-                VkBufferCopy cp{(VkDeviceSize)h * CH * 2, dstByteOff + (VkDeviceSize)done * 2, (VkDeviceSize)n * 2};
+                bindSet(upCb[h]);
+                VkBufferCopy cp{(VkDeviceSize)h * SLOT_BYTES, dstByteOff + (VkDeviceSize)done * es, (VkDeviceSize)n * es};
+                if (bf16_to_f32 && (size_t)n * 4 > SLOT_BYTES) { fprintf(stderr, "chunk too large\n"); exit(2); }
                 vk.api.vkCmdCopyBuffer(upCb[h], stage.buffer, dstBuf, 1, &cp);
                 VKCHK(vk.api.vkEndCommandBuffer(upCb[h]));
                 VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -501,7 +544,7 @@ struct ModelRuntime : VkModel {
                 si.pCommandBuffers = &upCb[h];
                 VKCHK(vk.api.vkQueueSubmit(vk.computeQueue, 1, &si, upFence[h]));
                 upPending[h] = true;
-                if (tr) fprintf(stderr, "[up]   submitted slot %d (src %zu dst %zu bytes %zu)\n", h, (size_t)h * CH * 2, dstByteOff + (size_t)done * 2, (size_t)n * 2);
+                if (tr) fprintf(stderr, "[up]   submitted slot %d (src %zu dst %zu bytes %zu)\n", h, (size_t)h * SLOT_BYTES, dstByteOff + (size_t)done * es, (size_t)n * es);
             }
         }
     }
@@ -525,7 +568,7 @@ struct ModelRuntime : VkModel {
         upload_begin();
         memset(stage.mapped, 0, stage.size);
         auto W16 = [&](const std::string& n, long off, bool f16 = true) { upload_tensor(n, wbuf.buffer, (size_t)off * 2, nullptr, pkg.info(n).numel(), f16); };
-        auto C32 = [&](const std::string& n, long off) { upload_tensor(n, cbuf.buffer, (size_t)off * 4, nullptr, pkg.info(n).numel(), false); };
+        auto C32 = [&](const std::string& n, long off) { upload_tensor(n, cbuf.buffer, (size_t)off * 4, nullptr, pkg.info(n).numel(), false, pkg.info(n).dtype == "bf16"); };
         // small DiT weights
         W16("patch_embedding.weight", L.w_pe); W16("patch_embedding.bias", L.b_pe);
         W16("sr_proj.weight", L.w_sr); W16("sr_proj.bias", L.b_sr);
@@ -553,8 +596,9 @@ struct ModelRuntime : VkModel {
                 bf.seekg(pkg.info("blocks." + std::to_string(i) + ".modulation").offset);
                 bf.read(reinterpret_cast<char*>(mod.data()), mod.size() * 4);
                 for (int k = 0; k < 3072; k++) {
-                    ops[(size_t)i * 2 * 3072 + k] = 1.f + mod[1 * 3072 + k];
-                    ops[(size_t)i * 2 * 3072 + 3072 + k] = 1.f + mod[4 * 3072 + k];
+                    // layout expected by the shaders (same as the CUDA executor): [layers][3072] = 1+scale, then [layers][3072] = 1+cscale
+                    ops[(size_t)i * 3072 + k] = 1.f + mod[1 * 3072 + k];
+                    ops[(size_t)layers * 3072 + (size_t)i * 3072 + k] = 1.f + mod[4 * 3072 + k];
                 }
             }
             upload_wait_all();
@@ -562,6 +606,7 @@ struct ModelRuntime : VkModel {
             VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
             bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
             VKCHK(vk.api.vkBeginCommandBuffer(cb, &bi));
+            bindSet(cb);
             VkBufferCopy cp{0, (VkDeviceSize)L.ops * 4, ops.size() * 4};
             vk.api.vkCmdCopyBuffer(cb, stage.buffer, cbuf.buffer, 1, &cp);
             VKCHK(vk.api.vkEndCommandBuffer(cb));
@@ -580,6 +625,7 @@ struct ModelRuntime : VkModel {
             VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
             bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
             VKCHK(vk.api.vkBeginCommandBuffer(cb, &bi));
+            bindSet(cb);
             VkBufferCopy cp{0, (VkDeviceSize)L.qpos * 4, qp.size() * 4};
             vk.api.vkCmdCopyBuffer(cb, stage.buffer, cbuf.buffer, 1, &cp);
             VKCHK(vk.api.vkEndCommandBuffer(cb));
@@ -660,6 +706,9 @@ struct Executor : ModelRuntime {
         return L.ring + (long)(s & 1) * L.ring_slot;
     }
     size_t dump_cursor = 0;
+    int fd_dbg_i = -1;  // current FD block index (validation dumps)
+    std::string fd_tag(const char* suf) { return "dec" + std::to_string(fd_dbg_step) + "_" + (max_planes_dbg ? "rf" : "bb") + std::to_string(fd_dbg_i) + "_" + suf; }
+    int fd_dbg_step = 0; bool max_planes_dbg = false;
     void dump(VkCommandBuffer c, const char* name, VkBuffer src, long elem_off, long count, bool isf32) {
         if (validate_dir.empty()) return;
         size_t bytes = (size_t)count * (isf32 ? 4 : 2);
@@ -685,13 +734,15 @@ struct Executor : ModelRuntime {
     }
     int ts_index = 0;
     void ts(VkCommandBuffer c) {
-        if (ts_index < 250) vk.api.vkCmdWriteTimestamp(c, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, qpool, ts_index++);
+        if (ts_index < 1020) vk.api.vkCmdWriteTimestamp(c, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, qpool, ts_index++);
     }
 
     // ---- LQ projection + patch embeddings ------------------------------------------------------
-    void record_pre(VkCommandBuffer c, int step, long input_off_f32) {
+    // Host-input part of the LQ stage (reads the pinned f32 input buffer): recorded into its own command
+    // buffer. On the RX 9060 XT test system a command buffer that touches host-visible memory and then runs
+    // heavy device-local compute trips the Windows TDR (Event 4101 "display driver stopped responding").
+    void record_lqin(VkCommandBuffer c, int step, long input_off_f32) {
         StepGeom g = geom(step);
-        // lq_comb / lq_hist are channel-major [3][slots][960*1280]; the host block is [3][T][960][1280].
         const long FRAME = 960L * 1280;  // one channel-frame
         ts(c);
         for (int ch = 0; ch < 3; ch++) {
@@ -700,9 +751,13 @@ struct Executor : ModelRuntime {
             LqInPC pc{(uint32_t)(L.lq_comb + ((long)ch * 24 + g.hist1) * FRAME), (uint32_t)(input_off_f32 + (long)ch * g.t_rgb * FRAME), (uint32_t)(g.t_rgb * FRAME)};
             push(c, P.lqin, &pc, sizeof pc);
             disp(c, P.lqin, cdiv((long)g.t_rgb * FRAME, 1024), 1, 1);
-            TRACEL();
             copyElems(c, abuf, L.lq_comb + ((long)ch * 24 + g.hist1 + g.t_rgb - 3) * FRAME, abuf, L.lq_hist + (long)ch * 3 * FRAME, 3 * FRAME);
         }
+    }
+    void record_pre(VkCommandBuffer c, int step, long input_off_f32) {
+        StepGeom g = geom(step);
+        (void)input_off_f32;
+        ts(c);
         copyElems(c, abuf, L.c1_hist, abuf, L.c1_comb, (long)g.hist2 * 4800 * 2048);
         long c1_new = L.c1_comb + (long)g.hist2 * 4800 * 2048;
         const int CH1 = 1440;
@@ -711,15 +766,15 @@ struct Executor : ModelRuntime {
             Im2c1PC pc{(uint32_t)L.lq_comb, (uint32_t)L.im2col, g.comb_start, g.t_first1, r0, 960, 1280};
             push(c, P.im2c1, &pc, sizeof pc);
             disp(c, P.im2c1, rows, 1, 1);
-            TRACEL();
             gemm(c, 0, L.im2col, L.c1w, c1_new + (long)r0 * 2048, L.c1b, 0, 0, rows, 2048, 27648, 2048);
         }
+        if (step == 0 && getenv("VK_DUMP_LQ")) dump(c, "dit0_conv1", abuf.buffer, c1_new, (long)g.T1 * 4800 * 2048, false);
         {
             RmsSiluPC pc{(uint32_t)c1_new, (uint32_t)L.c1n, 2048, 1e-6f};
             push(c, P.rsilu, &pc, sizeof pc);
             disp(c, P.rsilu, (uint32_t)(g.T1 * 4800), 1, 1);
-            TRACEL();
         }
+        if (step == 0 && getenv("VK_DUMP_LQ")) dump(c, "dit0_act1", abuf.buffer, c1_new, (long)g.T1 * 4800 * 2048, false);
         copyElems(c, abuf, c1_new + (long)(g.T1 - 3) * 4800 * 2048, abuf, L.c1_hist, (long)3 * 4800 * 2048);
         const int CH2 = 512;
         for (int r0 = 0; r0 < g.T; r0 += CH2) {
@@ -727,46 +782,43 @@ struct Executor : ModelRuntime {
             Im2c2PC pc{(uint32_t)L.c1_comb, (uint32_t)L.im2col, g.c1_start, (g.seen2 + 1) / 2, r0};
             push(c, P.im2c2, &pc, sizeof pc);
             disp(c, P.im2c2, rows, 1, 1);
-            TRACEL();
             gemm(c, 0, L.im2col, L.c2w, L.n + (long)r0 * 3072, L.c2b, 0, 0, rows, 3072, 73728, 3072);
         }
+        if (step == 0 && getenv("VK_DUMP_LQ")) dump(c, "dit0_conv2", abuf.buffer, L.n, g.T * 3072, false);
         {
             RmsSiluPC pc{(uint32_t)L.n, (uint32_t)L.c2n, 3072, 1e-6f};
             push(c, P.rsilu, &pc, sizeof pc);
             disp(c, P.rsilu, (uint32_t)g.T, 1, 1);
-            TRACEL();
         }
+        if (step == 0 && getenv("VK_DUMP_LQ")) dump(c, "dit0_act2", abuf.buffer, L.n, g.T * 3072, false);
         gemm(c, 0, L.n, L.w_outp, L.lq_tok, L.b_outp, 0, 0, g.T, 3072, 3072);
-        dump(c, ("dit" + std::to_string(step) + "_lq_proj").c_str(), abuf.buffer, L.lq_tok, g.T * 3072, false);
+        if (step == 0) dump(c, ("dit" + std::to_string(step) + "_lq_proj").c_str(), abuf.buffer, L.lq_tok, g.T * 3072, false);
         ts(c);
         {
             PatchPC pc{0, (uint32_t)(L.noise + (long)step * 48 * 6 * 4800), (uint32_t)L.pe_noise, g.T2, (uint32_t)(g.T * 192)};
             push(c, P.patch[1], &pc, sizeof pc);
             disp(c, P.patch[1], cdiv(g.T * 192, 512), 1, 1);
-            TRACEL();
             PatchPC pc2{(uint32_t)L.recycle, 0, (uint32_t)L.pe_recycle, g.T2, (uint32_t)(g.T * 192)};
             push(c, P.patch[0], &pc2, sizeof pc);
             disp(c, P.patch[0], cdiv(g.T * 192, 512), 1, 1);
-            TRACEL();
             gemm(c, 0, L.pe_noise, L.w_pe, L.h, L.b_pe, 0, 0, g.T, 3072, 192);
             gemm(c, 0, L.pe_recycle, L.w_pe, L.n, L.b_pe, 0, 0, g.T, 3072, 192);
             gemm(c, 0, L.n, L.w_sr, L.h2, L.b_sr, 0, 0, g.T, 3072, 3072);
             AddPC a1{(uint32_t)L.h, (uint32_t)L.lq_tok, (uint32_t)L.h, (uint32_t)(g.T * 3072)};
             push(c, P.add, &a1, sizeof a1);
             disp(c, P.add, cdiv(g.T * 3072, 2048), 1, 1);
-            TRACEL();
             AddPC a2{(uint32_t)L.h, (uint32_t)L.h2, (uint32_t)L.h, (uint32_t)(g.T * 3072)};
             push(c, P.add, &a2, sizeof a2);
             disp(c, P.add, cdiv(g.T * 3072, 2048), 1, 1);
-            TRACEL();
         }
-        dump(c, ("dit" + std::to_string(step) + "_hidden0").c_str(), abuf.buffer, L.h, g.T * 3072, false);
+        if (step == 0) dump(c, ("dit" + std::to_string(step) + "_hidden0").c_str(), abuf.buffer, L.h, g.T * 3072, false);
         ts(c);
     }
 
     // ---- one DiT layer -------------------------------------------------------------------------
     uint32_t record_layer(VkCommandBuffer c, int step, int l, uint32_t h_in, uint32_t h_out) {
         StepGeom g = geom(step);
+        ts(c);  // per-layer start timestamp
         const long T = g.T;
         int bsel = 0;
         const long base = layer_base(l, bsel);
@@ -775,29 +827,31 @@ struct Executor : ModelRuntime {
         LNModPC ln{h_in, (uint32_t)L.n, (uint32_t)(L.ops + (long)l * 3072), mod, 0, (int32_t)T, 0};
         push(c, P.layernorm[0], &ln, sizeof ln);
         disp(c, P.layernorm[0], (uint32_t)T, 1, 1);
-        TRACEL();
-        // QK GEMM -> qk [T][6144]; V GEMM -> kv_cur_v planes [T][3072] (in KV buffer)
+        // QK GEMM -> qk [T][6144]; V GEMM -> v_cur planes [T][3072] (Act buffer)
         {
             GemmPC pc{(uint32_t)L.n, (uint32_t)(base + lb.wqkv), (uint32_t)L.qk, (uint32_t)(base + lb.bqkv), 0, 0, (int32_t)T, 6144, 3072, 6144, bsel};
             push(c, P.gemm[0], &pc, sizeof pc);
             disp(c, P.gemm[0], cdiv(6144, 128), cdiv(T, 128), 1);
-            TRACEL();
         }
         {
-            GemmPC pc{(uint32_t)L.n, (uint32_t)(base + lb.wqkv + 6144L * 3072), (uint32_t)L.kv_cur_v, (uint32_t)(base + lb.bqkv + 6144), 0, 0, (int32_t)T, 3072, 3072, 3072, bsel};
+            GemmPC pc{(uint32_t)L.n, (uint32_t)(base + lb.wqkv + 6144L * 3072), (uint32_t)L.v_cur, (uint32_t)(base + lb.bqkv + 6144), 0, 0, (int32_t)T, 3072, 3072, 3072, bsel};
             push(c, P.gemm[0], &pc, sizeof pc);
             disp(c, P.gemm[0], cdiv(3072, 128), cdiv(T, 128), 1);
-            TRACEL();
         }
+        if (step == 0 && l == 0) dump(c, "dit0_block0_qkv", abuf.buffer, L.qk, T * 6144, false);
         RmsRopePC rq{(uint32_t)L.qk, (uint32_t)L.q_rot, (uint32_t)(base + lb.nq), (uint32_t)L.spcos, (uint32_t)L.spsin, (uint32_t)L.tcos, (uint32_t)L.tsin,
                      (uint32_t)(L.qpos + step * 8), 6144, (int32_t)T, 22, bsel};
         push(c, P.rmsrope[0], &rq, sizeof rq);
         disp(c, P.rmsrope[0], (uint32_t)T, 1, 1);
-        TRACEL();
         RmsRopePC rk{(uint32_t)L.qk + 3072, (uint32_t)L.k_rot, (uint32_t)(base + lb.nk), (uint32_t)L.spcos, (uint32_t)L.spsin, (uint32_t)L.tcos, (uint32_t)L.tsin, 0, 6144, (int32_t)T, 22, bsel};
         push(c, P.rmsrope[1], &rk, sizeof rk);
         disp(c, P.rmsrope[1], (uint32_t)T, 1, 1);
-        TRACEL();
+        if (step == 0 && (l == 0 || (l == 7 && getenv("VK_DUMP_B7")))) {
+            dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_norm1").c_str(), abuf.buffer, L.n, T * 3072, false);
+            if (getenv("VK_DUMP_B7")) dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_qkv").c_str(), abuf.buffer, L.qk, T * 6144, false);
+            dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_q_rot").c_str(), abuf.buffer, L.q_rot, T * 3072, false);
+            dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_k_rot").c_str(), abuf.buffer, L.k_rot, T * 3072, false);
+        }
         // temporal rotation of all visible planes into scratch
         Att128PC ap{};
         ap.q = (uint32_t)L.q_rot;
@@ -810,34 +864,31 @@ struct Executor : ModelRuntime {
                        (uint32_t)L.tcos, (uint32_t)L.tsin, pr.tpos, 1200, pr.cur ? 0 : 1};
             push(c, P.ropet, &rp, sizeof rp);
             disp(c, P.ropet, 1200, 1, 1);
-            TRACEL();
             ap.kplane[n] = (uint32_t)(L.k_scratch + (long)n * 1200 * 3072);
-            if (pr.cur) { ap.vplane[n] = (uint32_t)(L.kv_cur_v + pr.v_off); ap.vin_kv |= 0u; }
+            if (pr.cur) { ap.vplane[n] = (uint32_t)(L.v_cur + pr.v_off); ap.vin_kv |= 0u; }
             else { ap.vplane[n] = (uint32_t)(L.kv_v[l] + pr.v_off); ap.vin_kv |= (1u << n); }
             n++;
         }
         ap.nplanes = n;
         push(c, P.att128, &ap, sizeof ap);
-        disp(c, P.att128, cdiv(T, 64), 1, 24);
-        TRACEL();
-        if (l == 0 || l == 9 || l == 14) dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_attn_out").c_str(), abuf.buffer, L.attn, T * 3072, false);
+        disp(c, P.att128, cdiv(T, 128), 1, 24);
+        if (step == 0 && (l == 0 || l == 9)) dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_attn_out").c_str(), abuf.buffer, L.attn, T * 3072, false);
         {
             GemmPC pc{(uint32_t)L.attn, (uint32_t)(base + lb.wout1), h_out, (uint32_t)(base + lb.bout1), h_in, mod + 2 * 3072, (int32_t)T, 3072, 3072, 3072, bsel};
             push(c, P.gemm[2], &pc, sizeof pc);
             disp(c, P.gemm[2], cdiv(3072, 128), cdiv(T, 128), 1);
-            TRACEL();
         }
         std::swap(h_in, h_out);  // h_in now holds the updated hidden
-        if (l == 0 || l == 9 || l == 14) dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_h1").c_str(), abuf.buffer, h_in, T * 3072, false);
+        if (step == 0 && (l == 0 || l == 9)) dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_h1").c_str(), abuf.buffer, h_in, T * 3072, false);
         LNModPC ln2{h_in, (uint32_t)L.n, 0, 0, (uint32_t)(base + lb.norm2w), (int32_t)T, bsel};
         push(c, P.layernorm[1], &ln2, sizeof ln2);
         disp(c, P.layernorm[1], (uint32_t)T, 1, 1);
-        TRACEL();
+        if (step == 0 && (l == 0 || l == 9)) dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_norm2").c_str(), abuf.buffer, L.n, T * 3072, false);
         gemm(c, 0, L.n, base + lb.wq2, L.q_rot, base + lb.bq2, 0, 0, T, 3072, 3072, 0, bsel);
         RmsRopePC rc{(uint32_t)L.q_rot, (uint32_t)L.q_rot, (uint32_t)(base + lb.nq2), 0, 0, 0, 0, 0, 3072, (int32_t)T, 22, bsel};
         push(c, P.rmsrope[2], &rc, sizeof rc);
         disp(c, P.rmsrope[2], (uint32_t)T, 1, 1);
-        TRACEL();
+        if (step == 0 && (l == 0 || l == 9)) dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_cross_q").c_str(), abuf.buffer, L.q_rot, T * 3072, false);
         {
             Att128PC cx{};
             cx.q = (uint32_t)L.q_rot; cx.o = (uint32_t)L.attn;
@@ -848,36 +899,37 @@ struct Executor : ModelRuntime {
             cx.vplane[0] = (uint32_t)L.cross_v[l];
             cx.vin_kv = 0;
             push(c, P.att128, &cx, sizeof cx);
-            disp(c, P.att128, cdiv(T, 64), 1, 24);
-            TRACEL();
+            disp(c, P.att128, cdiv(T, 128), 1, 24);
         }
+        if (step == 0 && (l == 0 || l == 9)) dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_cross_attn").c_str(), abuf.buffer, L.attn, T * 3072, false);
         {
             GemmPC pc{(uint32_t)L.attn, (uint32_t)(base + lb.wout2), h_out, (uint32_t)(base + lb.bout2), h_in, 0, (int32_t)T, 3072, 3072, 3072, bsel};
             push(c, P.gemm[3], &pc, sizeof pc);
             disp(c, P.gemm[3], cdiv(3072, 128), cdiv(T, 128), 1);
-            TRACEL();
         }
         std::swap(h_in, h_out);
+        if (step == 0 && (l == 0 || l == 9)) dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_h2").c_str(), abuf.buffer, h_in, T * 3072, false);
         LNModPC ln3{h_in, (uint32_t)L.n, (uint32_t)(L.ops + (long)layers * 3072 + (long)l * 3072), mod + 3 * 3072, 0, (int32_t)T, 0};
         push(c, P.layernorm[0], &ln3, sizeof ln3);
         disp(c, P.layernorm[0], (uint32_t)T, 1, 1);
-        TRACEL();
+        if (step == 0 && (l == 0 || l == 9)) dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_norm3").c_str(), abuf.buffer, L.n, T * 3072, false);
         gemm(c, 1, L.n, base + lb.wff1, L.ff1, base + lb.bff1, 0, 0, T, 14336, 3072, 0, bsel);
+        if (step == 0 && l == 0 && getenv("VK_DUMP_FFN")) dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_ffn1_act").c_str(), abuf.buffer, L.ff1, T * 14336L, false);
         {
             GemmPC pc{(uint32_t)L.ff1, (uint32_t)(base + lb.wff2), h_out, (uint32_t)(base + lb.bff2), h_in, mod + 5 * 3072, (int32_t)T, 3072, 14336, 3072, bsel};
             push(c, P.gemm[2], &pc, sizeof pc);
             disp(c, P.gemm[2], cdiv(3072, 128), cdiv(T, 128), 1);
-            TRACEL();
         }
         std::swap(h_in, h_out);
         // commits: K planes (act -> kv) and V planes (kv -> kv)
         for (auto& cm : sched.commits[step][l]) {
             copyElems(c, abuf, L.k_rot + (long)cm.first * 1200 * 3072, kvbuf, L.kv_k[l] + (long)cm.second * 1200 * 3072, 1200L * 3072);
-            copyElems(c, kvbuf, L.kv_cur_v + (long)cm.first * 1200 * 3072, kvbuf, L.kv_v[l] + (long)cm.second * 1200 * 3072, 1200L * 3072);
+            copyElems(c, abuf, L.v_cur + (long)cm.first * 1200 * 3072, kvbuf, L.kv_v[l] + (long)cm.second * 1200 * 3072, 1200L * 3072);
         }
-        if (l == 0 || l == 1 || l == 9 || l == 14 || l == 29)
+        if (step == 0 && (l == 29 || ((l == 1 || l == 7 || l == 9 || l == 14) && getenv("VK_DUMP_B7"))))
             dump(c, ("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_out_hidden").c_str(), abuf.buffer, h_in, T * 3072, false);
         ts(c);
+        ts(c);  // per-layer end timestamp
         return h_in;
     }
     uint32_t final_h[6] = {0, 0, 0, 0, 0, 0};  // hidden buffer after the last layer of each step
@@ -888,15 +940,16 @@ struct Executor : ModelRuntime {
         LNModPC ln{final_h[step], (uint32_t)L.n, (uint32_t)L.norm_ops, (uint32_t)L.norm_shift, 0, (int32_t)T, 0};
         push(c, P.layernorm[0], &ln, sizeof ln);
         disp(c, P.layernorm[0], (uint32_t)T, 1, 1);
-        TRACEL();
+        if (step == 0) dump(c, ("dit" + std::to_string(step) + "_hidden_final").c_str(), abuf.buffer, final_h[step], T * 3072, false);
+        if (step == 0) dump(c, ("dit" + std::to_string(step) + "_norm_mod").c_str(), abuf.buffer, L.n, T * 3072, false);
         gemm(c, 0, L.n, L.w_proj, L.pred, L.b_proj, 0, 0, T, 192, 3072);
+        if (step == 0) dump(c, ("dit" + std::to_string(step) + "_prediction").c_str(), abuf.buffer, L.pred, T * 192, false);
         {
             UnpatchPC pc{(uint32_t)L.pred, (uint32_t)(L.noise + (long)step * 48 * 6 * 4800), (uint32_t)L.result, (uint32_t)L.recycle, g.T2};
             push(c, P.unpatch, &pc, sizeof pc);
             disp(c, P.unpatch, cdiv(48L * g.T2 * 4800, 512), 1, 1);
-            TRACEL();
         }
-        dump(c, ("dit" + std::to_string(step) + "_result").c_str(), sbuf.buffer, L.result, 48L * g.T2 * 4800, true);
+        if (step == 0) dump(c, ("dit" + std::to_string(step) + "_result").c_str(), sbuf.buffer, L.result, 48L * g.T2 * 4800, true);
         ts(c);
     }
 
@@ -907,13 +960,16 @@ struct Executor : ModelRuntime {
         const int nf = prev_frames + qf;
         const int cache_first = std::max(0, prev_frames - (max_planes - qf));
         const int n_planes = nf - cache_first;
+        fd_dbg_step = prev_frames / qf; max_planes_dbg = max_planes != 2;
+        const bool dbg = !validate_dir.empty() && fd_dbg_step < 2 && ((max_planes == 2 && (fd_dbg_i == 0 || fd_dbg_i == 11)) || (max_planes != 2 && fd_dbg_i < 2));
         {
             Rms512PC pc{h, (uint32_t)L.d_n, (uint32_t)nm.att, rows, eps};
             push(c, P.rms512, &pc, sizeof pc);
             disp(c, P.rms512, (uint32_t)rows, 1, 1);
-            TRACEL();
         }
+        if (dbg) dump(c, fd_tag("normed").c_str(), abuf.buffer, L.d_n, (long)rows * 512, false);
         gemm(c, 0, L.d_n, (uint32_t)(w.qkvw), L.d_qkv, (uint32_t)(w.qkvb), 0, 0, rows, 768, 512);
+        if (dbg) dump(c, fd_tag("qkv").c_str(), abuf.buffer, L.d_qkv, (long)rows * 768, false);
         for (int j = 0; j < qf; j++) {
             int frame = prev_frames + j, slot = frame % max_planes;
             uint32_t kp = kcache + (uint32_t)slot * 4800 * 128, vp = vcache + (uint32_t)slot * 4800 * 128;
@@ -921,33 +977,30 @@ struct Executor : ModelRuntime {
             Rms64PC k{qj, kp, (uint32_t)nm.kn, 768, 512, 4800 * 2, eps};
             push(c, P.rms64, &k, sizeof k);
             disp(c, P.rms64, 4800 * 2, 1, 1);
-            TRACEL();
             Rms64PC v{qj, vp, (uint32_t)nm.vn, 768, 640, 4800 * 2, eps};
             push(c, P.rms64, &v, sizeof v);
             disp(c, P.rms64, 4800 * 2, 1, 1);
-            TRACEL();
         }
+        if (dbg) { dump(c, fd_tag("kcache").c_str(), abuf.buffer, kcache, (long)max_planes * 4800 * 128, false); dump(c, fd_tag("vcache").c_str(), abuf.buffer, vcache, (long)max_planes * 4800 * 128, false); }
         {
             CopyPC cp{(uint32_t)L.d_qkv, (uint32_t)L.d_qrot, 768, 0, 512, rows};
             push(c, P.copyrows, &cp, sizeof cp);
             disp(c, P.copyrows, cdiv((long)rows * 64, 256), 1, 1);
-            TRACEL();
         }
         {
             Rope3dPC rp{(uint32_t)L.d_qrot, (uint32_t)ct, (uint32_t)st, (uint32_t)ch, (uint32_t)sh, (uint32_t)cw, (uint32_t)sw, 8, LAT_W, 4800, prev_frames - cache_first, rows};
             push(c, P.rope3d, &rp, sizeof rp);
             disp(c, P.rope3d, (uint32_t)rows, 1, 1);
-            TRACEL();
         }
+        if (dbg) dump(c, fd_tag("qrot").c_str(), abuf.buffer, L.d_qrot, (long)rows * 512, false);
         for (int p = cache_first; p < nf; p++) {
             int slot = p % max_planes;
             uint32_t src = kcache + (uint32_t)slot * 4800 * 128;
             uint32_t dst = krot + (uint32_t)(p - cache_first) * 4800 * 128;
-            copyElems(c, kvbuf, src, abuf, dst, 4800L * 128);
+            copyElems(c, abuf, src, abuf, dst, 4800L * 128);
             Rope3dPC rp{dst, (uint32_t)ct, (uint32_t)st, (uint32_t)ch, (uint32_t)sh, (uint32_t)cw, (uint32_t)sw, 2, LAT_W, 4800, p - cache_first, 4800};
             push(c, P.rope3d, &rp, sizeof rp);
             disp(c, P.rope3d, 4800, 1, 1);
-            TRACEL();
         }
         {
             Att64PC ap{};
@@ -960,35 +1013,33 @@ struct Executor : ModelRuntime {
                 ap.kplane[p - cache_first] = krot + (uint32_t)(p - cache_first) * 4800 * 128;
                 ap.vplane[p - cache_first] = vcache + (uint32_t)((p % max_planes)) * 4800 * 128;
             }
+            if (dbg) dump(c, fd_tag("krot").c_str(), abuf.buffer, krot, (long)n_planes * 4800 * 128, false);
             push(c, P.att64, &ap, sizeof ap);
             disp(c, P.att64, cdiv(LAT_W, 16), cdiv(LAT_H, 4), qf * 8);
-            TRACEL();
         }
+        if (dbg) dump(c, fd_tag("attn").c_str(), abuf.buffer, L.d_attn, (long)rows * 512, false);
         {
             GemmPC pc{(uint32_t)L.d_attn, (uint32_t)w.wout, h_scratch, (uint32_t)w.bout, h, 0, rows, 512, 512, 512};
             push(c, P.gemm[3], &pc, sizeof pc);
             disp(c, P.gemm[3], cdiv(512, 128), cdiv(rows, 128), 1);
-            TRACEL();
         }
+        if (dbg) dump(c, fd_tag("attnproj").c_str(), abuf.buffer, h_scratch, (long)rows * 512, false);
         std::swap(h, h_scratch);
         {
             Rms512PC pc{h, (uint32_t)L.d_n, (uint32_t)nm.ffn, rows, eps};
             push(c, P.rms512, &pc, sizeof pc);
             disp(c, P.rms512, (uint32_t)rows, 1, 1);
-            TRACEL();
         }
         gemm(c, 0, L.d_n, (uint32_t)w.wgu, L.d_gateup, (uint32_t)w.bgu, 0, 0, rows, 4096, 512);
         {
             RowsPC pc{(uint32_t)L.d_gateup, (uint32_t)L.d_ff, rows};
             push(c, P.swiglu, &pc, sizeof pc);
             disp(c, P.swiglu, (uint32_t)rows, 1, 1);
-            TRACEL();
         }
         {
             GemmPC pc{(uint32_t)L.d_ff, (uint32_t)w.wdown, h_scratch, (uint32_t)w.bdown, h, 0, rows, 512, 2048, 512};
             push(c, P.gemm[3], &pc, sizeof pc);
             disp(c, P.gemm[3], cdiv(512, 128), cdiv(rows, 128), 1);
-            TRACEL();
         }
         std::swap(h, h_scratch);
     }
@@ -1002,16 +1053,18 @@ struct Executor : ModelRuntime {
             LatNormPC pc{(uint32_t)L.result, (uint32_t)L.d_lat, (uint32_t)L.fd_mean, (uint32_t)L.fd_std, T2, lat};
             push(c, P.lnorm, &pc, sizeof pc);
             disp(c, P.lnorm, cdiv(4800L * 48, 256), 1, 1);
-            TRACEL();
         }
+        if (dec_step < 2) dump(c, ("dec" + std::to_string(dec_step) + "_lat").c_str(), abuf.buffer, L.d_lat, 4800L * 48, false);
         gemm(c, 0, L.d_lat, L.fd_wlp, L.d_h, L.fd_blp, 0, 0, 4800, 512, 48);
+        if (dec_step < 2) dump(c, ("dec" + std::to_string(dec_step) + "_latproj").c_str(), abuf.buffer, L.d_h, 4800L * 512, false);
         {
             LrPackPC pc{(uint32_t)L.lq_comb, (uint32_t)L.d_packed, lr_frame0_comb, take};
             push(c, P.lrpack, &pc, sizeof pc);
             disp(c, P.lrpack, cdiv((long)take * 4800 * 96, 256), 1, 1);
-            TRACEL();
         }
+        if (dec_step < 2) dump(c, ("dec" + std::to_string(dec_step) + "_lr_packed").c_str(), abuf.buffer, L.d_packed, (long)take * 4800 * 96, false);
         gemm(c, 0, L.d_packed, L.fd_wstem, L.d_feat, L.fd_bstem, 0, 0, (long)take * 4800, 48, 768);
+        if (dec_step < 2) dump(c, ("dec" + std::to_string(dec_step) + "_lr_features").c_str(), abuf.buffer, L.d_feat, (long)take * 4800 * 48, false);
         if (first) {
             for (int j = 0; j < 4; j++) copyElems(c, abuf, L.d_feat, abuf, L.d_feat4 + (long)j * 4800 * 48, 4800L * 48);
         } else {
@@ -1021,42 +1074,42 @@ struct Executor : ModelRuntime {
             GEPC pc{(uint32_t)L.d_feat4, (uint32_t)L.d_grouped, 1};
             push(c, P.gearly, &pc, sizeof pc);
             disp(c, P.gearly, cdiv(4800L * 24, 256), 1, 1);
-            TRACEL();
         }
+        if (dec_step < 2) dump(c, ("dec" + std::to_string(dec_step) + "_lr_grouped").c_str(), abuf.buffer, L.d_grouped, 4800L * 192, false);
         gemm(c, 0, L.d_grouped, L.fd_wearly, L.d_early, 0xFFFFFFFFu, 0, 0, 4800, 512, 192);
         gemm(c, 0, L.d_feat4, L.fd_wlate, L.d_late, 0xFFFFFFFFu, 0, 0, 4 * 4800, 512, 48);
+        if (dec_step < 2) { dump(c, ("dec" + std::to_string(dec_step) + "_lr_early").c_str(), abuf.buffer, L.d_early, 4800L * 512, false); dump(c, ("dec" + std::to_string(dec_step) + "_lr_late").c_str(), abuf.buffer, L.d_late, 4L * 4800 * 512, false); }
         {
             AddPC pc{(uint32_t)L.d_h, (uint32_t)L.d_early, (uint32_t)L.d_h, 4800L * 512};
             push(c, P.add, &pc, sizeof pc);
             disp(c, P.add, cdiv(4800L * 512, 2048), 1, 1);
-            TRACEL();
         }
-        dump(c, ("dec" + std::to_string(dec_step) + "_h0").c_str(), abuf.buffer, L.d_h, 4800L * 512, false);
+        if (dec_step < 2 || dec_step == 4) dump(c, ("dec" + std::to_string(dec_step) + "_h0").c_str(), abuf.buffer, L.d_h, 4800L * 512, false);
         uint32_t h = (uint32_t)L.d_h, hs = (uint32_t)L.d_h2;
         for (int i = 0; i < 12; i++) {
+            fd_dbg_i = i;
             fd_block(c, L.bb[i], L.bbn[i], h, hs, 4800, 1, dec_step, 2, (uint32_t)L.bb_k[i], (uint32_t)L.bb_v[i], (uint32_t)L.d_krot,
                      L.fd_ct, L.fd_st, L.fd_ch, L.fd_sh, L.fd_cw, L.fd_sw);
-            if (i == 0 || i == 11) dump(c, ("dec" + std::to_string(dec_step) + "_bb" + std::to_string(i) + "_out").c_str(), abuf.buffer, h, 4800L * 512, false);
+            if (i == 0 || i == 11) if (dec_step < 2 || dec_step == 4) dump(c, ("dec" + std::to_string(dec_step) + "_bb" + std::to_string(i) + "_out").c_str(), abuf.buffer, h, 4800L * 512, false);
         }
         gemm(c, 0, h, L.fd_wtp, L.d_tp, L.fd_btp, 0, 0, 4800, 2048, 512);
         {
             TpPC pc{(uint32_t)L.d_tp, (uint32_t)L.d_late, (uint32_t)L.d_tpout};
             push(c, P.tpperm, &pc, sizeof pc);
             disp(c, P.tpperm, cdiv(4L * 4800 * 64, 256), 1, 1);
-            TRACEL();
         }
         uint32_t h2 = (uint32_t)L.d_tpout, hs2 = (uint32_t)L.d_h;
         for (int i = 0; i < 2; i++) {
+            fd_dbg_i = i;
             fd_block(c, L.rf[i], L.rfn[i], h2, hs2, 4 * 4800, 4, dec_step * 4, 8, (uint32_t)L.rf_k[i], (uint32_t)L.rf_v[i], (uint32_t)L.d_krot,
                      L.fd_rt_ct, L.fd_rt_st, L.fd_rt_ch, L.fd_rt_sh, L.fd_rt_cw, L.fd_rt_sw);
-            if (i == 0 || i == 1) dump(c, ("dec" + std::to_string(dec_step) + "_rf" + std::to_string(i) + "_out").c_str(), abuf.buffer, h2, 4L * 4800 * 512, false);
+            if (i == 0 || i == 1) if (dec_step < 2 || dec_step == 4) dump(c, ("dec" + std::to_string(dec_step) + "_rf" + std::to_string(i) + "_out").c_str(), abuf.buffer, h2, 4L * 4800 * 512, false);
         }
         gemm(c, 0, h2, L.fd_wsp0, L.d_sp0, L.fd_bsp0, 0, 0, 4 * 4800, 2048, 512);
         {
             HPC pc{(uint32_t)L.d_sp0, (uint32_t)L.d_sp0, 2048, 4 * 4800};
             push(c, P.silu, &pc, sizeof pc);
             disp(c, P.silu, 4 * 4800, 1, 1);
-            TRACEL();
         }
         gemm(c, 0, L.d_sp0, L.fd_wsp2, L.d_sp2, L.fd_bsp2, 0, 0, 4 * 4800, 768, 2048);
         const int f0 = first ? 3 : 0;
@@ -1064,7 +1117,6 @@ struct Executor : ModelRuntime {
             PxPC pc{(uint32_t)L.d_sp2, 0, f0 + f, out_frame + f};
             push(c, P.pxsh, &pc, sizeof pc);
             disp(c, P.pxsh, cdiv(960L * 320, 256), 1, 1);
-            TRACEL();
         }
         ts(c);
     }
@@ -1078,7 +1130,7 @@ struct Executor : ModelRuntime {
         ts_index = 0;
         dump_cursor = 0;
         dumps.clear();
-        uint32_t count = 6 * layers + 18;
+        uint32_t count = 6 * layers + 24;
         std::vector<VkCommandBuffer> all(count);
         VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
         ai.commandPool = cpool; ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; ai.commandBufferCount = count;
@@ -1086,18 +1138,25 @@ struct Executor : ModelRuntime {
         layerCbs.assign(all.begin(), all.begin() + 6 * layers);
         preCbs.assign(all.begin() + 6 * layers, all.begin() + 6 * layers + 6);
         postCbs.assign(all.begin() + 6 * layers + 6, all.begin() + 6 * layers + 12);
-        decCbs.assign(all.begin() + 6 * layers + 12, all.end());
+        decCbs.assign(all.begin() + 6 * layers + 12, all.begin() + 6 * layers + 18);
+        lqCbs.assign(all.begin() + 6 * layers + 18, all.end());
         int dec_step = 0, out_frame = 0;
         for (int s = 0; s < 6; s++) {
             StepGeom g = geom(s);
             VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+            VKCHK(vk.api.vkBeginCommandBuffer(lqCbs[s], &bi));
+            bindSet(lqCbs[s]);
+            record_lqin(lqCbs[s], s, block_off_f32[s]);
+            VKCHK(vk.api.vkEndCommandBuffer(lqCbs[s]));
             VKCHK(vk.api.vkBeginCommandBuffer(preCbs[s], &bi));
+            bindSet(preCbs[s]);
             record_pre(preCbs[s], s, block_off_f32[s]);
             VKCHK(vk.api.vkEndCommandBuffer(preCbs[s]));
             if (getenv("VK_TRACE_ALLOC")) fprintf(stderr, "[trace] recorded pre %d\n", s);
             uint32_t hcur = (uint32_t)L.h, hother = (uint32_t)L.h2;
             for (int l = 0; l < layers; l++) {
                 VKCHK(vk.api.vkBeginCommandBuffer(layerCbs[s * layers + l], &bi));
+                bindSet(layerCbs[s * layers + l]);
                 record_layer(layerCbs[s * layers + l], s, l, hcur, hother);  // hidden moves to hother
                 std::swap(hcur, hother);
                 VKCHK(vk.api.vkEndCommandBuffer(layerCbs[s * layers + l]));
@@ -1105,9 +1164,11 @@ struct Executor : ModelRuntime {
             }
             final_h[s] = hcur;
             VKCHK(vk.api.vkBeginCommandBuffer(postCbs[s], &bi));
+            bindSet(postCbs[s]);
             record_post(postCbs[s], s);
             VKCHK(vk.api.vkEndCommandBuffer(postCbs[s]));
             VKCHK(vk.api.vkBeginCommandBuffer(decCbs[s], &bi));
+            bindSet(decCbs[s]);
             int lr_off = 0;
             for (int k = 0; k < lat[s]; k++) {
                 int take = dec_step == 0 ? 1 : 4;
@@ -1137,12 +1198,14 @@ struct Executor : ModelRuntime {
         static int nsub = 0;
         if (getenv("VK_TRACE_ALLOC")) fprintf(stderr, "[trace] submit2 #%d\n", nsub++);
         bool serial = getenv("VK_SERIAL") != nullptr;   // debug: fence every submission so a GPU fault is attributed to its command buffer
-        if (serial) { f = dbgFence; VKCHK(vk.api.vkResetFences(vk.device, 1, &dbgFence)); }
+        if (serial && f == VK_NULL_HANDLE) { f = dbgFence; VKCHK(vk.api.vkResetFences(vk.device, 1, &dbgFence)); }  // keep caller-provided fences
         VKCHK(vk.api.vkQueueSubmit2(vk.computeQueue, 1, &si, f));
-        if (serial) { VKCHK(vk.api.vkWaitForFences(vk.device, 1, &dbgFence, VK_TRUE, UINT64_MAX)); }
+        if (serial) { double tw = now_s(); VKCHK(vk.api.vkWaitForFences(vk.device, 1, &f, VK_TRUE, UINT64_MAX)); fprintf(stderr, "[trace]   submission finished in %.3f s\n", now_s() - tw); }
         return true;
     }
     std::vector<VkCommandBuffer> txCbs;  // [step * n_streamed + s]
+    VkFence slotFence[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};  // fences of the streamed-layer computes, per ring slot
+    bool slot_busy[2] = {false, false};
     void record_transfers() {
         int ns = (int)streamed.size();
         txCbs.assign(6 * std::max(ns, 1), VK_NULL_HANDLE);
@@ -1155,10 +1218,34 @@ struct Executor : ModelRuntime {
                 int slot = i & 1;
                 VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
                 VKCHK(vk.api.vkBeginCommandBuffer(txCbs[s * ns + i], &bi));
+                bindSet(txCbs[s * ns + i]);
                 VkBufferCopy cp{0, (VkDeviceSize)(L.ring + (long)slot * L.ring_slot) * 2, (VkDeviceSize)L.ring_slot * 2};
                 vk.api.vkCmdCopyBuffer(txCbs[s * ns + i], hostw[i].buffer, wbuf3.buffer, 1, &cp);
                 VKCHK(vk.api.vkEndCommandBuffer(txCbs[s * ns + i]));
             }
+    }
+    void submit2_raw(VkCommandBuffer c, uint32_t waitCount, VkSemaphoreSubmitInfo* waits, uint32_t signalCount, VkSemaphoreSubmitInfo* sigs) {
+        VkCommandBufferSubmitInfo cbinfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
+        cbinfo.commandBuffer = c;
+        VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
+        si.commandBufferInfoCount = 1; si.pCommandBufferInfos = &cbinfo;
+        si.waitSemaphoreInfoCount = waitCount; si.pWaitSemaphoreInfos = waits;
+        si.signalSemaphoreInfoCount = signalCount; si.pSignalSemaphoreInfos = sigs;
+        VKCHK(vk.api.vkQueueSubmit2(vk.computeQueue, 1, &si, VK_NULL_HANDLE));
+    }
+    void submit_transfer_bin(int cb_index, int slot) {
+        VkCommandBufferSubmitInfo cbinfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
+        cbinfo.commandBuffer = txCbs[cb_index];
+        VkSemaphoreSubmitInfo waits{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
+        waits.semaphore = semFree[slot]; waits.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        VkSemaphoreSubmitInfo sig{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
+        sig.semaphore = semDone[slot]; sig.stageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
+        si.commandBufferInfoCount = 1; si.pCommandBufferInfos = &cbinfo;
+        if (!slot_first[slot]) { si.waitSemaphoreInfoCount = 1; si.pWaitSemaphoreInfos = &waits; }
+        slot_first[slot] = false;
+        si.signalSemaphoreInfoCount = 1; si.pSignalSemaphoreInfos = &sig;
+        VKCHK(vk.api.vkQueueSubmit2(vk.transferQueue, 1, &si, VK_NULL_HANDLE));
     }
     void submit_transfer(int cb_index, uint64_t waitVal, uint64_t signalVal) {
         VkCommandBufferSubmitInfo cbinfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
@@ -1171,7 +1258,14 @@ struct Executor : ModelRuntime {
         si.commandBufferInfoCount = 1; si.pCommandBufferInfos = &cbinfo;
         si.waitSemaphoreInfoCount = 1; si.pWaitSemaphoreInfos = &waits;
         si.signalSemaphoreInfoCount = 1; si.pSignalSemaphoreInfos = &sig;
-        VKCHK(vk.api.vkQueueSubmit2(vk.transferQueue, 1, &si, VK_NULL_HANDLE));
+        // Cross-queue timeline-semaphore hand-off (semC wait / semX signal) did not order the weight copy before
+        // the dependent compute on the RX 9060 XT test system (driver 32.0.32029.2010): streamed layers computed
+        // with partially copied weights. The copy is therefore fenced and the host waits for it before submitting
+        // the compute command buffer; the copy still overlaps the previous layer's compute on the GPU because it
+        // is submitted right after that layer and only waits on the slot's previous reader.
+        VKCHK(vk.api.vkResetFences(vk.device, 1, &txFence));
+        VKCHK(vk.api.vkQueueSubmit2(vk.transferQueue, 1, &si, txFence));
+        VKCHK(vk.api.vkWaitForFences(vk.device, 1, &txFence, VK_TRUE, UINT64_MAX));
     }
     std::vector<uint64_t> run(int&n_out) {
         ts_index = 0;
@@ -1180,7 +1274,11 @@ struct Executor : ModelRuntime {
             VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
             bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
             VKCHK(vk.api.vkBeginCommandBuffer(cb, &bi));
-            vk.api.vkCmdResetQueryPool(cb, qpool, 0, 256);
+            bindSet(cb);
+            vk.api.vkCmdResetQueryPool(cb, qpool, 0, 1024);
+            // streaming state that is only partially overwritten by a run: the recycled latents (step 0 reads
+            // 6 frames, unpatchify writes only the last 2) must start from zero on every run (CUDA: cudaMemsetAsync)
+            vk.api.vkCmdFillBuffer(cb, abuf.buffer, (VkDeviceSize)L.recycle * 2, (VkDeviceSize)(48L * 6 * 4800) * 2, 0);
             VKCHK(vk.api.vkEndCommandBuffer(cb));
             submit_now(cb, vk.computeQueue);
         }
@@ -1191,19 +1289,40 @@ struct Executor : ModelRuntime {
         for (int s = 0; s < 6; s++) {
             VkSemaphoreSubmitInfo sig{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
             sig.semaphore = semC; sig.value = ++compute_val; sig.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            if (getenv("VK_TRACE_ALLOC")) fprintf(stderr, "[trace] >> lqin %d\n", s);
+            submit2(lqCbs[s], 0, nullptr, &sig, VK_NULL_HANDLE);
             if (getenv("VK_TRACE_ALLOC")) fprintf(stderr, "[trace] >> pre %d\n", s);
             submit2(preCbs[s], 0, nullptr, &sig, VK_NULL_HANDLE);
             for (int l = 0; l < layers; l++) {
                 bool is_streamed = l >= (int)resident.size();
                 if (is_streamed) {
                     int si = l - (int)resident.size(), slot = si & 1;
-                    submit_transfer(s * (int)streamed.size() + si, slot_last[slot], ++xfer_val);
-                    VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
-                    wait.semaphore = semX; wait.value = xfer_val; wait.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-                    sig.value = ++compute_val;
                     if (getenv("VK_TRACE_ALLOC")) fprintf(stderr, "[trace] >> layer %d,%d (streamed)\n", s, l);
-                    submit2(layerCbs[s * layers + l], 1, &wait, &sig, VK_NULL_HANDLE);
-                    slot_last[slot] = compute_val;
+                    // Slot reuse is ordered host-side: the previous streamed compute that read this slot must have
+                    // finished before its weights are overwritten (cross-queue timeline waits proved unreliable on
+                    // the RX 9060 XT test system). The copy itself still overlaps the previous layer's compute.
+                    sig.value = ++compute_val;
+                    if (sync_mode == 0) {
+                        if (slot_busy[slot]) { VKCHK(vk.api.vkWaitForFences(vk.device, 1, &slotFence[slot], VK_TRUE, UINT64_MAX)); slot_busy[slot] = false; }
+                        submit_transfer(s * (int)streamed.size() + si, slot_last[slot], ++xfer_val);  // returns after the copy fence
+                        VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
+                        wait.semaphore = semX; wait.value = xfer_val; wait.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+                        if (!slotFence[slot]) { VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; VKCHK(vk.api.vkCreateFence(vk.device, &fi, nullptr, &slotFence[slot])); }
+                        VKCHK(vk.api.vkResetFences(vk.device, 1, &slotFence[slot]));
+                        submit2(layerCbs[s * layers + l], 1, &wait, &sig, slotFence[slot]);
+                        slot_busy[slot] = true;
+                        slot_last[slot] = compute_val;
+                    } else {
+                        // binary semaphores per slot: transfer waits "free" (previous reader done) and signals "done";
+                        // the compute waits "done" and signals "free" when it completes. No host blocking.
+                        submit_transfer_bin(s * (int)streamed.size() + si, slot);
+                        VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
+                        wait.semaphore = semDone[slot]; wait.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+                        VkSemaphoreSubmitInfo freeSig{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
+                        freeSig.semaphore = semFree[slot]; freeSig.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+                        VkSemaphoreSubmitInfo sigs[2] = {sig, freeSig};
+                        submit2_raw(layerCbs[s * layers + l], 1, &wait, 2, sigs);
+                    }
                 } else {
                     sig.value = ++compute_val;
                     if (getenv("VK_TRACE_ALLOC")) fprintf(stderr, "[trace] >> layer %d,%d\n", s, l);
@@ -1303,13 +1422,30 @@ static void attn_test(VkContext& vk, const std::string& shader_dir) {
     uint32_t st = 12345u;
     for (long i = 0; i < total; i++) m[i] = (uint16_t)f32_to_f16(attn_rng(st) * 0.75f);
     const long qo = 0, oo = qo + q_elems, ko = 2 * q_elems, vo = ko + k_elems, qxo = vo + k_elems, oxo = qxo + qx, kxo = oxo + qx, vxo = kxo + kx;
+    fprintf(stderr, "[attntest] creating pipeline\n");
     Pipeline* pl = new Pipeline(vk, vk.setLayout, shader_dir + "/attn_d128.spv", sizeof(Att128PC));
+    fprintf(stderr, "[attntest] pipeline created; pipeline=%p\n", (void*)pl->pipeline);
     const float scale_log2e = 1.4426950408889634f / sqrtf(128.f);
+    if (getenv("ATTN_BENCH")) {  // kernel-only timing: 6 planes x 1200 queries x 24 heads (= one DiT layer at T=7200)
+        Att128PC ap{};
+        ap.q = (uint32_t)qo; ap.o = (uint32_t)oo; ap.T = (int32_t)T; ap.QH = 30; ap.QW = 40; ap.KH = 30; ap.KW = 40; ap.WH = 22; ap.WW = 40;
+        ap.scale_log2e = scale_log2e; ap.nplanes = NP;
+        for (int p = 0; p < NP; p++) { ap.kplane[p] = (uint32_t)(ko + (long)p * T * HQ * 128); ap.vplane[p] = (uint32_t)(vo + (long)p * T * HQ * 128); }
+        // device-local copy of the test buffers (host-visible buffers would make the timing PCIe-bound)
+        VkContext::Buffer dbuf = vk.createBuffer(total * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false);
+        vk.copyOnce(buf.buffer, dbuf.buffer, 0, 0, total * 2);
+        VkDescriptorSet setb = vk.makeSet({dbuf.buffer, dbuf.buffer, dbuf.buffer, dbuf.buffer, dbuf.buffer, dbuf.buffer, dbuf.buffer, VK_NULL_HANDLE, dbuf.buffer, dbuf.buffer});
+        int iters = atoi(getenv("ATTN_BENCH"));
+        double best = 1e9, tsum = 0;
+        for (int i = 0; i < iters; i++) { double t0 = now_s(); vk.oneShot(pl, setb, &ap, sizeof ap, cdiv(ap.T, 128), 1, HQ); double dt = (now_s() - t0) * 1000; best = std::min(best, dt); tsum += dt; }
+        printf("[attnbench] T=%d planes=%d heads=%d: %.3f ms (mean over %d), best %.3f ms\n", (int)T, NP, HQ, tsum / iters, iters, best);
+        return;
+    }
     std::vector<float> ref(128);
     auto run = [&](Att128PC ap, long qbase, long obase, const char* name) {
         VkDescriptorSet set = vk.makeSet({buf.buffer, buf.buffer, buf.buffer, buf.buffer, buf.buffer, buf.buffer, buf.buffer, VK_NULL_HANDLE, buf.buffer, buf.buffer});
         double t0 = now_s();
-        vk.oneShot(pl, set, &ap, sizeof ap, cdiv(ap.T, 64), 1, HQ);
+        vk.oneShot(pl, set, &ap, sizeof ap, cdiv(ap.T, 128), 1, HQ);
         double ms = (now_s() - t0) * 1000.0;
         double maxe = 0, sume = 0; long cnt = 0, bad = 0, nan_out = 0;
         for (int h = 0; h < HQ; h++) for (int t = 0; t < ap.T; t += 4) {
@@ -1457,6 +1593,30 @@ static VkContext::Buffer vk_create_quiet(VkContext& vk, size_t size) {
     VKCHK(vk.api.vkBindBufferMemory(vk.device, b.buffer, b.memory, 0));
     return b;
 }
+
+// rmsnorm_silu self-test: 4 rows x 2048, first half of each row = 1.0, second half = 0.25, weight = 1
+// -> expected rstd = 1/sqrt((0.5*1 + 0.5*0.0625) + eps) = 1.3693 (full row) vs 1.0 (first half only)
+static void rmsilu_test(VkContext& vk, const std::string& shader_dir) {
+    uint32_t hostFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    if (vk.findMemory(hostFlags | VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != UINT32_MAX) hostFlags |= VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+    auto act = vk.createBuffer(4 * 2048 * 2 + 65536, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, hostFlags, false);
+    auto cst = vk.createBuffer(65536, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, hostFlags, false);
+    auto wbuf = vk.createBuffer(65536, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, hostFlags, false);
+    uint16_t* a = (uint16_t*)act.mapped; float* cf = (float*)cst.mapped;
+    for (int r = 0; r < 4; r++) for (int c = 0; c < 2048; c++) a[r * 2048 + c] = f32_to_f16(c < 1024 ? 1.0f : 0.25f);
+    for (int c = 0; c < 2048; c++) cf[256 + c] = 1.0f;
+    struct PC { uint32_t x, woff; int32_t D; float eps; } pc{0, 256, 2048, 1e-6f};
+    auto set = vk.makeSet({wbuf.buffer, cst.buffer, act.buffer, act.buffer, act.buffer, act.buffer, act.buffer, VK_NULL_HANDLE, wbuf.buffer, wbuf.buffer});
+    Pipeline* pl = new Pipeline(vk, vk.setLayout, shader_dir + "/rmsnorm_silu.spv", sizeof pc);
+    vk.oneShot(pl, set, &pc, sizeof pc, 4, 1, 1);
+    for (int r = 0; r < 4; r++) {
+        float v0 = f16_to_f32(a[r * 2048]), v1 = f16_to_f32(a[r * 2048 + 1024]);
+        // invert silu numerically (bisection) to recover the normalised value
+        auto inv = [](float t) { float lo = -20, hi = 20; for (int i = 0; i < 60; i++) { float m = (lo + hi) / 2, s = m / (1.f + expf(-m)); if (s < t) lo = m; else hi = m; } return (lo + hi) / 2; };
+        printf("[rmsilutest] row %d: y(first half)=%.5f -> rstd %.4f ; y(second half)=%.5f -> rstd %.4f   (expected full-row 1.3693, first-half-only 1.0000)\n", r, v0, inv(v0), v1, inv(v1) / 0.25f);
+    }
+}
+
 static void bandwidth(VkContext& vk, size_t bytes) {
     uint32_t hostFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     bool cached = vk.findMemory(hostFlags | VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != UINT32_MAX;
@@ -1508,18 +1668,25 @@ static void bandwidth(VkContext& vk, size_t bytes) {
 
 struct GemmTest {
     VkContext& vk;
-    VkContext::Buffer w, c, act;
+    VkContext::Buffer w, c, act, w_d, act_d;  // *_d: device-local mirrors (GEMM_DEVICE_LOCAL=1)
+    bool devloc = false;
     VkDescriptorSet set;
     Pipeline* pipe[4];
     bool v4 = false;
     GemmTest(VkContext& v, const std::string& sd) : vk(v) {
         uint32_t hostFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
         if (vk.findMemory(hostFlags | VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != UINT32_MAX) hostFlags |= VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
-        w = vk.createBuffer((size_t)14336 * 3072 * 2 + 4096, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, hostFlags, false);
+        w = vk.createBuffer(std::max<size_t>((size_t)14336 * 3072, (size_t)2048 * 27648) * 2 + 4096, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, hostFlags, false);
         c = vk.createBuffer(65536, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, hostFlags, false);
         act = vk.createBuffer((size_t)(7200 * 14336 + 7200 * 3072 + 7200 * 9216) * 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, hostFlags, false);
-        set = vk.makeSet({w.buffer, c.buffer, act.buffer, act.buffer, act.buffer, act.buffer, act.buffer, VK_NULL_HANDLE, w.buffer, act.buffer});
-        (void)0;
+        if (getenv("GEMM_DEVICE_LOCAL")) {
+            devloc = true;
+            w_d = vk.createBuffer(w.size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false);
+            act_d = vk.createBuffer(act.size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false);
+            vk.copyOnce(w.buffer, w_d.buffer, 0, 0, w.size); vk.copyOnce(act.buffer, act_d.buffer, 0, 0, act.size);
+        }
+        set = devloc ? vk.makeSet({w_d.buffer, c.buffer, act_d.buffer, act_d.buffer, act_d.buffer, act_d.buffer, act_d.buffer, VK_NULL_HANDLE, w_d.buffer, act_d.buffer})
+                     : vk.makeSet({w.buffer, c.buffer, act.buffer, act.buffer, act.buffer, act.buffer, act.buffer, VK_NULL_HANDLE, w.buffer, act.buffer});
         const char* sh = getenv("GEMM_SHADER"); std::string shader = sh ? sh : "gemm";
         v4 = false;  // gemm.comp takes f16 element offsets (shifts internally)
         for (int i = 0; i < 4; i++) {
@@ -1536,8 +1703,10 @@ struct GemmTest {
         unsigned s = 1234u;
         for (long i = 0; i < M * K; i++) A[i] = (uint16_t)f32_to_f16(frand(s));
         for (long i = 0; i < N * K; i++) B[i] = (uint16_t)f32_to_f16(frand(s));
+        if (devloc) { vk.copyOnce(act.buffer, act_d.buffer, 0, 0, act.size); vk.copyOnce(w.buffer, w_d.buffer, 0, 0, w.size); }  // inputs -> device buffers
         GemmPC pc{0, 0, (uint32_t)(M * K), 0xFFFFFFFFu, 0, 0, (int32_t)M, (int32_t)N, (int32_t)K, (int32_t)N};
         vk.oneShot(pipe[0], set, &pc, sizeof pc, cdiv(N, 128), cdiv(M, 128), 1);
+        if (devloc && verify) vk.copyOnce(act_d.buffer, act.buffer, (VkDeviceSize)M * K * 2, (VkDeviceSize)M * K * 2, (VkDeviceSize)M * N * 2);  // read the output back
         if (verify) {
             double maxe = 0, sume = 0;
             long cnt = 0;
@@ -1618,6 +1787,7 @@ int main(int argc, char** argv) {
     std::string pkg_dir, shader_dir = "shaders", input_path, output_path, json_path, validate_dir, mode = "run", device;
     int runs = 3, warmups = 1, resident_layers = -1;
     bool do_bandwidth = false;
+    if (getenv("VK_RESIDENT")) resident_layers = atoi(getenv("VK_RESIDENT"));
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto next = [&]() { return std::string(argv[++i]); };
@@ -1637,6 +1807,7 @@ int main(int argc, char** argv) {
         else if (a == "--attntest") mode = "attntest";
         else if (a == "--attntest64") mode = "attntest64";
         else if (a == "--alloctest") mode = "alloctest";
+        else if (a == "--rmsilutest") mode = "rmsilutest";
         else if (a == "--copytest") mode = "copytest";
         else if (a == "--bandwidth") do_bandwidth = true;
         else { fprintf(stderr, "unknown arg %s\n", a.c_str()); return 1; }
@@ -1652,6 +1823,7 @@ int main(int argc, char** argv) {
     }
     if (mode == "avctest") { vk_init_descriptors(ex.vk); avc_coopmat_test(ex.vk, shader_dir); return 0; }
     if (mode == "attntest") { vk_init_descriptors(ex.vk); attn_test(ex.vk, shader_dir); return 0; }
+    if (mode == "rmsilutest") { vk_init_descriptors(ex.vk); rmsilu_test(ex.vk, shader_dir); return 0; }
     if (mode == "alloctest") {  // how much device-local memory can actually be allocated (256 MiB chunks)?
         std::vector<VkContext::Buffer> bufs; size_t total = 0;
         for (int i = 0; i < 64; i++) {
@@ -1710,6 +1882,9 @@ int main(int argc, char** argv) {
         vk_init_descriptors(ex.vk);
         GemmTest gt(ex.vk, shader_dir);
         gt.run(128, 128, 64, 2, true);
+        gt.run(1440, 2048, 27648, 2, true);   // LQ conv1 GEMM shape (large K)
+        gt.run(4096, 6144, 3072, 2, true);    // DiT QK GEMM shape (N = 6144)
+        gt.run(7200, 6144, 3072, 1, true);
         gt.run(256, 256, 3072, 4, true);
         gt.run(512, 512, 3072, 4, false);
         gt.run(2400, 3072, 3072, 6, false);
@@ -1788,7 +1963,7 @@ int main(int argc, char** argv) {
     ex.load_package();
     fprintf(stderr, "[vk] package loaded in %.1fs: device weights %.2f GiB (A %.2f, B %.2f, ring %.2f), pinned host weights %.2f GiB, act %.2f GiB, kv %.2f GiB; device total %.2f GiB\n",
             ex.load_seconds, ex.device_weights_bytes / 1073741824.0, ex.L.weights_bytes[0] / 1073741824.0, ex.L.weights_bytes[1] / 1073741824.0,
-            ex.L.weights_bytes[2] / 1073741824.0, ex.host_pinned_weights_bytes / 1073741824.0, ex.L.act_size * 2 / 1073741824.0,
+            ex.L.weights_bytes[2] / 1073741824.0, ex.host_pinned_weights_bytes / 1073741824.0, (double)ex.L.act_size * 2 / 1073741824.0,
             ex.L.kv_size * 2 / 1073741824.0, ex.device_total_bytes / 1073741824.0);
     {
         FILE* f = fopen(input_path.c_str(), "rb");
@@ -1800,6 +1975,15 @@ int main(int argc, char** argv) {
         if (got != (size_t)total_vals) { fprintf(stderr, "input size mismatch %zu vs %ld\n", got, total_vals); return 1; }
     }
     if (getenv("VK_TRACE_ALLOC")) fprintf(stderr, "[trace] input read\n");
+    {
+        auto fnMp2 = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties2>(ex.vk.api.vkGetInstanceProcAddr(ex.vk.instance, "vkGetPhysicalDeviceMemoryProperties2"));
+        VkPhysicalDeviceMemoryBudgetPropertiesEXT bud{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+        VkPhysicalDeviceMemoryProperties2 mp2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
+        mp2.pNext = &bud;
+        if (fnMp2) fnMp2(ex.vk.physical, &mp2);
+        fprintf(stderr, "[vk] before run: heap0 usage %.2f / budget %.2f GiB; device buffers %.2f GiB; pinned host %.2f GiB\n",
+                bud.heapUsage[0] / 1073741824.0, bud.heapBudget[0] / 1073741824.0, ex.device_total_bytes / 1073741824.0, ex.host_pinned_weights_bytes / 1073741824.0);
+    }
     ex.record_all();
     if (getenv("VK_TRACE_ALLOC")) fprintf(stderr, "[trace] record_all done\n");
     ex.record_transfers();
@@ -1875,7 +2059,43 @@ int main(int argc, char** argv) {
     arr("dit_total_ms", dit); arr("decoder_total_ms", dec); arr("decoder_prefix_ms", dec_pre); arr("decoder_body5_ms", dec_body);
     fprintf(j, "  \"output_sha256_per_run\": [");
     for (size_t i = 0; i < hashes.size(); i++) fprintf(j, "%s\"%s\"", i ? ", " : "", hashes[i].c_str());
-    fprintf(j, "],\n  \"deterministic_across_runs\": %s,\n  \"wall_total_s\": %.3f\n}\n", det ? "true" : "false", now_s() - t_start);
+    fprintf(j, "],\n");
+    // per-layer timings of the last steady run. Timestamp sequence per step: lqin, pre, lq, patch,
+    // then per layer (start, end) x layers, post, out, decode start/end per decoder step.
+    if (!ts_runs.empty()) {
+        auto& q = ts_runs.back();
+        std::vector<uint64_t> t(q.begin(), q.end());
+        auto ms = [&](size_t a, size_t b) { return double(t[b] - t[a]) * 1e-5; };  // timestampPeriod = 10 ns
+        fprintf(j, "  \"phase_ms_last_run\": {");
+        size_t idx = 0; bool first = true; size_t step1_idx = 0;
+        std::vector<double> layer_exec, layer_gap, res, strm, res_gap, strm_gap;
+        for (int st = 0; st < 6 && idx + 4 + 2 * (size_t)ex.layers + 2 + 2 <= t.size(); st++) {
+            int ndec = (st == 0) ? 6 : 2;
+            double lqin = ms(idx, idx + 1), pre_lq = ms(idx + 1, idx + 2), patch = ms(idx + 2, idx + 3), post = ms(idx + 4 + 2 * ex.layers, idx + 5 + 2 * ex.layers), outp = ms(idx + 5 + 2 * ex.layers, idx + 6 + 2 * ex.layers);
+            double dec = 0; for (int d = 0; d < ndec; d++) dec += ms(idx + 6 + 2 * ex.layers + 2 * d + 1, idx + 6 + 2 * ex.layers + 2 * d + 2);
+            if (!first) fprintf(j, ", ");
+            first = false;
+            fprintf(j, "\"step%d\": [%.1f, %.1f, %.1f, %.1f, %.1f, %.1f]", st, lqin, pre_lq, patch, post, outp, dec);
+            if (st == 1) step1_idx = idx;
+            for (int l = 0; l < ex.layers; l++) {
+                size_t a = idx + 4 + 2 * l;
+                double exec = ms(a, a + 1), gap = ms(a + 1, a + 2);
+                (l < (int)ex.resident.size() ? res : strm).push_back(exec);
+                (l < (int)ex.resident.size() ? res_gap : strm_gap).push_back(gap);
+            }
+            idx += 4 + 2 * ex.layers + 2 + 2 * ndec;
+        }
+        auto mean = [](std::vector<double>& v) { double s = 0; for (double x : v) s += x; return v.empty() ? 0.0 : s / v.size(); };
+        fprintf(j, "},\n");
+        fprintf(j, "  \"layer_ms_last_run\": {\"resident_exec\": %.2f, \"resident_gap_after\": %.2f, \"streamed_exec\": %.2f, \"streamed_gap_after\": %.2f, \"layers\": %d},\n", mean(res), mean(res_gap), mean(strm), mean(strm_gap), ex.layers);
+        fprintf(j, "  \"raw_deltas_step1\": [");
+        for (size_t a = step1_idx; a + 1 < std::min(step1_idx + 80, t.size()); a++) fprintf(j, "%s%.1f", a > step1_idx ? ", " : "", ms(a, a + 1));
+        fprintf(j, "],\n");
+        fprintf(j, "  \"layer_trace_step1\": [");
+        for (int l = 0; l < ex.layers; l++) { size_t a = step1_idx + 4 + 2 * l; fprintf(j, "%s[%.2f, %.2f]", l ? ", " : "", ms(a, a + 1), ms(a + 1, a + 2)); }
+        fprintf(j, "],\n");
+    }
+    fprintf(j, "  \"deterministic_across_runs\": %s,\n  \"wall_total_s\": %.3f\n}\n", det ? "true" : "false", now_s() - t_start);
     fclose(j);
     fprintf(stderr, "[vk] steady median %.3fs (%.2f fps) det=%d\n", median(steady), 61.0 / median(steady), (int)det);
     return 0;

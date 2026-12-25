@@ -23,8 +23,9 @@ void main() {
         float e, o;
         if (pc.src_kv != 0) { e = float(kv[xb + uint(d)]); o = float(kv[xb + uint(d + 1)]); }
         else { e = float(a[xb + uint(d)]); o = float(a[xb + uint(d + 1)]); }
-        if (pair < 22) {
-            float c = cf[pc.tcos + uint(pc.tpos * 22 + pair)], s = cf[pc.tsin + uint(pc.tpos * 22 + pair)];
+        int dp = pair & 63;  // pair index within the 128-dim head: the first 22 pairs of EVERY head are rotated
+        if (dp < 22) {
+            float c = cf[pc.tcos + uint(pc.tpos * 22 + dp)], s = cf[pc.tsin + uint(pc.tpos * 22 + dp)];
             float r0 = e * c - o * s, r1 = e * s + o * c;
             a[pc.o + row * 3072u + uint(d)] = float16_t(r0);
             a[pc.o + row * 3072u + uint(d + 1)] = float16_t(r1);

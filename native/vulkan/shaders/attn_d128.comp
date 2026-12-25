@@ -1,12 +1,12 @@
 // DiT attention (D=128): local self-attention (22x40 window, temporal RoPE on K done beforehand
 // into scratch planes) and cross-attention (512 keys, WH = QH, WW = KW > QW). One workgroup = 4
-// wave64 subgroups x 16 queries; gl_WorkGroupID.z is the query head. Keys iterate in 64-key tiles
-// over the bounding box of the 64 queries' windows (plane raster, box_w <= KW).
+// wave64 subgroups x 32 queries (two 16-query tiles each) = 128 queries; gl_WorkGroupID.z is the head.
+// Keys iterate in 32-key tiles over the bounding box of the 128 queries' windows.
 // Numerics follow the Triton kernel: S = Q K^T (f16 in, f32 acc) * log2e/sqrt(D), online softmax in
 // f32 with exp2, P rounded to f16, O += P V (f32 acc), O / sum -> f16.
-// AMD driver work-arounds (see gemm.comp): all global f16 traffic goes through 32-bit uint views,
-// K/V/Q tiles are staged in LDS before coopMatLoad, accumulators start from a zeroed LDS block and
-// only the functional coopMatMulAdd form is used; P round-trips through LDS (no accumulator->A chaining).
+// AMD driver work-arounds (see gemm.comp / chaintest.comp): global f16 traffic through 32-bit uint
+// views staged in LDS, accumulator init by constructor COPY (a constructor inside a loop crashes the
+// driver compiler), functional coopMatMulAdd only, P round-trips through LDS (the K region, consumed).
 #version 450
 #extension GL_KHR_cooperative_matrix : require
 #extension GL_KHR_memory_scope_semantics : require
@@ -29,23 +29,22 @@ layout(push_constant) uniform PC {
     float scale_log2e;
     int pad;
 } pc;
-shared int sh[16];
-shared float szero[256];
-shared float16_t sQ[4 * 16 * 128];   // per subgroup 16 rows x 128 dims
-shared float16_t sK[64 * 128];       // 64 keys x 128 dims
-shared float16_t sV[64 * 128];
-shared float16_t sP[4 * 16 * 64];    // per subgroup 16 rows x 64 keys (4 n-tiles side by side)
-uint ldA(uint elem2) { return a[elem2]; }   // elem2: f16 element offset >> 1 (returns one f16 pair)
+shared int sh[16];                // per-subgroup window bounds (tmin, tmax, lmin, lmax)
+shared float16_t sQ[8 * 16 * 128];   // per subgroup 2 tiles x 16 rows x 128 dims (32 KB)
+shared float16_t sK[32 * 128];       // 32 keys x 128 dims (8 KB); reused for P after the QK matmul
+shared float16_t sV[32 * 128];       // 8 KB
+uint ldA(uint elem2) { return a[elem2]; }
 uint ldKV(uint elem2) { return kv[elem2]; }
-// Q staging: 4 subgroups x 16 rows x 64 pairs = 4096 pairs; thread t handles pairs t + 16*i
+// Q staging: 8 tiles x 16 rows x 64 pairs = 8192 pairs; thread t handles pairs t + 32*i
 void stageQ(int t) {
-    for (int i = 0; i < 16; i++) {
-        int idx = t + i * 256;               // pair index within [4*16*64]
-        int sgq = idx >> 10, row = (idx >> 6) & 15, dp = idx & 63;
-        int tok = min(int(gl_WorkGroupID.x) * 64 + sgq * 16 + row, max(pc.T - 1, 0));
+    for (int i = 0; i < 32; i++) {
+        int idx = t + i * 256;
+        int tile = idx >> 10, row = (idx >> 6) & 15, dp = idx & 63;
+        int sgq = tile >> 1, qt = tile & 1;
+        int tok = min(int(gl_WorkGroupID.x) * 128 + sgq * 32 + qt * 16 + row, max(pc.T - 1, 0));
         uint v = ldA((pc.q + uint(tok * 3072 + int(gl_WorkGroupID.z) * 128 + dp * 2)) >> 1);
         f16vec2 pr = unpackFloat2x16(v);
-        sQ[sgq * 2048 + row * 128 + dp * 2] = pr.x; sQ[sgq * 2048 + row * 128 + dp * 2 + 1] = pr.y;
+        sQ[tile * 2048 + row * 128 + dp * 2] = pr.x; sQ[tile * 2048 + row * 128 + dp * 2 + 1] = pr.y;
     }
 }
 void main() {
@@ -53,12 +52,11 @@ void main() {
     const int sg = int(gl_SubgroupID);
     const int l = int(gl_SubgroupInvocationID);
     const int head = int(gl_WorkGroupID.z);
-    if (t < 64) for (int i = 0; i < 4; i++) szero[t + i * 64] = 0.0f;
-    // --- window geometry: lane l < 16 handles query row l of this subgroup -------------------
-    const int q0 = int(gl_WorkGroupID.x) * 64 + sg * 16;
+    // --- window geometry: lane l < 16 handles one query row of this subgroup's first tile, lanes 16..31 the second tile
+    const int q0 = int(gl_WorkGroupID.x) * 128 + sg * 32;
     int top = 1 << 20, left = 1 << 20;
     bool valid = false;
-    if (l < 16 && q0 + l < pc.T) {
+    if (l < 32 && q0 + l < pc.T) {
         valid = true;
         int local = (q0 + l) % (pc.QH * pc.QW);
         int qy = local / pc.QW, qx = local % pc.QW;
@@ -88,40 +86,47 @@ void main() {
         box_n = max(kbot - ktop, 0) * box_w;
     }
     if (box_n == 0) return;
-    // --- Q fragments (8 k-slices), persistent ------------------------------------------------------
-    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> qf[8];
-    for (int k = 0; k < 8; k++) coopMatLoad(qf[k], sQ, uint(sg * 2048 + k * 16), 128u, gl_CooperativeMatrixLayoutRowMajor);
-    // accumulator layout (probed on RDNA4, see chaintest.comp): lane l comp c -> (m = ((l>>4)&1)*8 + (l>>5)*4 + c, n = l & 15)
+    // --- Q fragments (2 tiles x 8 k-slices), persistent ------------------------------------------
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> qf[2][8];
+    for (int qt = 0; qt < 2; qt++)
+        for (int k = 0; k < 8; k++) coopMatLoad(qf[qt][k], sQ, uint(sg * 4096 + qt * 2048 + k * 16), 128u, gl_CooperativeMatrixLayoutRowMajor);
+    // accumulator layout (probed, chaintest.comp): lane l comp c -> (m = ((l>>4)&1)*8 + (l>>5)*4 + c, n = l & 15)
     const int mrow = ((l >> 4) & 1) * 8 + (l >> 5) * 4;
     const int ncol = l & 15;
-    float m_stat[4], sum[4];
-    for (int c = 0; c < 4; c++) { m_stat[c] = -1e30f; sum[c] = 0.0f; }
-    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> oacc[8];
-    for (int j = 0; j < 8; j++) coopMatLoad(oacc[j], szero, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
-    int qtop[4], qleft[4];
-    for (int c = 0; c < 4; c++) {
-        int r = q0 + mrow + c;
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> oacc[2][8];
+    {
+        coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> z0 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0f);
+        for (int qt = 0; qt < 2; qt++) { oacc[qt][0] = z0; oacc[qt][1] = z0; oacc[qt][2] = z0; oacc[qt][3] = z0; oacc[qt][4] = z0; oacc[qt][5] = z0; oacc[qt][6] = z0; oacc[qt][7] = z0; }
+    }
+    float m_stat[2][4], sum[2][4];
+    for (int qt = 0; qt < 2; qt++) for (int c = 0; c < 4; c++) { m_stat[qt][c] = -1e30f; sum[qt][c] = 0.0f; }
+    // per-lane query rows: tile qt, component c -> token q0 + qt*16 + mrow + c
+    int qtop[2][4], qleft[2][4]; bool qvalid[2][4];
+    for (int qt = 0; qt < 2; qt++) for (int c = 0; c < 4; c++) {
+        int r = q0 + qt * 16 + mrow + c;
         bool v = r < pc.T;
         int local = (v ? r : 0) % (pc.QH * pc.QW);
         int qy = local / pc.QW, qx = local % pc.QW;
-        qtop[c] = v ? min(max(qy - pc.WH / 2, 0), max(pc.QH - pc.WH, 0)) : (1 << 20);
-        qleft[c] = v ? min(max(qx - pc.WW / 2, 0), max(pc.QW - pc.WW, 0)) : (1 << 20);
+        qvalid[qt][c] = v;
+        qtop[qt][c] = v ? min(max(qy - pc.WH / 2, 0), max(pc.QH - pc.WH, 0)) : (1 << 20);
+        qleft[qt][c] = v ? min(max(qx - pc.WW / 2, 0), max(pc.QW - pc.WW, 0)) : (1 << 20);
     }
-    const int ntiles = (box_n + 63) / 64;
+    const int ntiles = (box_n + 31) / 32;
     for (int p = 0; p < pc.nplanes; p++) {
         const uint kbase = pc.kplane[p] + uint(head * 128);
         const bool v_kv = ((pc.vin_kv >> p) & 1) != 0;
         const uint vbase = pc.vplane[p] + uint(head * 128);
         for (int tt = 0; tt < ntiles; tt++) {
-            const int idx0 = tt * 64;
-            const int idxc = min(idx0, max(box_n - 64, 0));  // clamped load base (OOB keys are masked)
-            // --- stage K/V tile (64 keys x 128 dims) through LDS: 4096 f16 pairs, thread t handles pairs t + 16*i
-            for (int i = 0; i < 16; i++) {
+            const int idx0 = tt * 32;
+            const int idxc = min(idx0, max(box_n - 32, 0));
+            // --- stage K/V tile (32 keys x 128 dims): 2048 f16 pairs, thread t handles pairs t + 8*i
+            for (int i = 0; i < 8; i++) {
                 int idx = t + i * 256, key = idx >> 6, dp = idx & 63;
-                int bi = idxc + key;
+                int bi = idx0 + key;                     // logical key of this tile slot
                 uint kk = 0u, vv = 0u;
                 if (bi < box_n) {
-                    int ky = ktop + bi / box_w, kx = kleft + bi % box_w;
+                    int ld = min(bi, box_n - 1);          // in-bounds load address (clamped only for the address)
+                    int ky = ktop + ld / box_w, kx = kleft + ld % box_w;
                     uint e = uint((ky * pc.KW + kx) * 3072 + dp * 2);
                     kk = ldA((kbase + e) >> 1);
                     vv = v_kv ? ldKV((vbase + e) >> 1) : ldA((vbase + e) >> 1);
@@ -131,82 +136,88 @@ void main() {
                 sV[key * 128 + dp * 2] = pv2.x; sV[key * 128 + dp * 2 + 1] = pv2.y;
             }
             barrier();
-            // S = Q K^T : 8 k-slices x 4 n-tiles (16 keys each)
-            coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> s[4];
-            for (int n = 0; n < 4; n++) coopMatLoad(s[n], szero, 0u, 16u, gl_CooperativeMatrixLayoutRowMajor);
-            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> kf[4];
+            // S = Q K^T : 8 k-slices x 2 n-tiles, for both query tiles
+            coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> s[2][2];
+            {
+                coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> z0 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0f);
+                for (int qt = 0; qt < 2; qt++) { s[qt][0] = z0; s[qt][1] = z0; }
+            }
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> kf[2];
             for (int k = 0; k < 8; k++) {
-                for (int n = 0; n < 4; n++)
+                for (int n = 0; n < 2; n++)
                     coopMatLoad(kf[n], sK, uint((16 * n) * 128 + k * 16), 128u, gl_CooperativeMatrixLayoutColumnMajor);
-                for (int n = 0; n < 4; n++) s[n] = coopMatMulAdd(qf[k], kf[n], s[n]);
+                for (int qt = 0; qt < 2; qt++)
+                    for (int n = 0; n < 2; n++) s[qt][n] = coopMatMulAdd(qf[qt][k], kf[n], s[qt][n]);
             }
-            // scale + mask + online softmax
-            float rmax[4] = {-1e30f, -1e30f, -1e30f, -1e30f};
-            float pv[4][4];
-            for (int n = 0; n < 4; n++) {
-                int idx = idxc + 16 * n + ncol;
-                bool kvalid = idx < box_n;
-                int ky = ktop + idx / box_w, kx = kleft + idx % box_w;
+            // scale + mask + online softmax, per query tile
+            float pv[2][2][4];  // [qt][n][c]
+            for (int qt = 0; qt < 2; qt++) {
+                float rmax[4] = {-1e30f, -1e30f, -1e30f, -1e30f};
+                for (int n = 0; n < 2; n++) {
+                    int idx = idx0 + 16 * n + ncol;   // logical key index (idxc is only the clamped LOAD base)
+                    bool kvalid = idx < box_n;
+                    int ky = ktop + idx / box_w, kx = kleft + idx % box_w;
+                    for (int c = 0; c < 4; c++) {
+                        float v = s[qt][n][c] * pc.scale_log2e;
+                        bool ok = kvalid && qvalid[qt][c] && (uint(ky - qtop[qt][c]) < uint(pc.WH)) && (uint(kx - qleft[qt][c]) < uint(pc.WW));
+                        v = ok ? v : -1e30f;
+                        pv[qt][n][c] = v;
+                        rmax[c] = max(rmax[c], v);
+                    }
+                }
                 for (int c = 0; c < 4; c++) {
-                    float v = s[n][c] * pc.scale_log2e;
-                    bool ok = kvalid && (uint(ky - qtop[c]) < uint(pc.WH)) && (uint(kx - qleft[c]) < uint(pc.WW));
-                    v = ok ? v : -1e30f;
-                    pv[n][c] = v;
-                    rmax[c] = max(rmax[c], v);
+                    float rm = rmax[c];
+                    for (int m = 1; m < 16; m <<= 1) rm = max(rm, subgroupShuffleXor(rm, m));
+                    float mn = max(m_stat[qt][c], rm);
+                    float safe = mn == -1e30f ? 0.0f : mn;
+                    float alpha = exp2(m_stat[qt][c] - safe);
+                    float ls = 0.0f;
+                    for (int n = 0; n < 2; n++) { float pvv = exp2(pv[qt][n][c] - safe); pv[qt][n][c] = pvv; ls += pvv; }
+                    for (int m = 1; m < 16; m <<= 1) ls += subgroupShuffleXor(ls, m);
+                    m_stat[qt][c] = mn; sum[qt][c] = sum[qt][c] * alpha + ls;
+                    for (int j = 0; j < 8; j++) oacc[qt][j][c] *= alpha;
                 }
             }
-            for (int c = 0; c < 4; c++) {
-                float rm = rmax[c];
-                for (int m = 1; m < 16; m <<= 1) rm = max(rm, subgroupShuffleXor(rm, m));
-                float mn = max(m_stat[c], rm);
-                float safe = mn == -1e30f ? 0.0f : mn;
-                float alpha = exp2(m_stat[c] - safe);
-                float ls = 0.0f;
-                for (int n = 0; n < 4; n++) {
-                    float pvv = exp2(pv[n][c] - safe);
-                    pv[n][c] = pvv;
-                    ls += pvv;
-                }
-                for (int m = 1; m < 16; m <<= 1) ls += subgroupShuffleXor(ls, m);
-                m_stat[c] = mn;
-                sum[c] = sum[c] * alpha + ls;
-                for (int j = 0; j < 8; j++) oacc[j][c] *= alpha;
-            }
-            // --- P -> LDS (per subgroup 16 rows x 64 keys, f16) -> A fragments; lanes with neighbouring ncol pair up
-            for (int n = 0; n < 4; n++) {
-                float px = pv[n][0], py = pv[n][1], pz = pv[n][2], pw = pv[n][3];
-                float ox0 = subgroupShuffleXor(px, 1), oy0 = subgroupShuffleXor(py, 1), oz0 = subgroupShuffleXor(pz, 1), ow0 = subgroupShuffleXor(pw, 1);
-                if ((ncol & 1) == 0) {
-                    uint base = sg * 1024u + uint(mrow) * 64u + uint(n) * 16u + uint(ncol);
-                    sP[base] = float16_t(px);      sP[base + 1u] = float16_t(ox0);
-                    sP[base + 64u] = float16_t(py);  sP[base + 65u] = float16_t(oy0);
-                    sP[base + 128u] = float16_t(pz); sP[base + 129u] = float16_t(oz0);
-                    sP[base + 192u] = float16_t(pw); sP[base + 193u] = float16_t(ow0);
+            // --- P -> LDS (K region, dead after QK): per subgroup [tile][16 rows x 32 keys], row-major stride 32
+            barrier();
+            for (int qt = 0; qt < 2; qt++) {
+                for (int n = 0; n < 2; n++) {
+                    float px = pv[qt][n][0], py = pv[qt][n][1], pz = pv[qt][n][2], pw = pv[qt][n][3];
+                    float ox0 = subgroupShuffleXor(px, 1), oy0 = subgroupShuffleXor(py, 1), oz0 = subgroupShuffleXor(pz, 1), ow0 = subgroupShuffleXor(pw, 1);
+                    if ((ncol & 1) == 0) {
+                        uint base = sg * 1024u + uint(qt) * 512u + uint(mrow) * 32u + uint(n) * 16u + uint(ncol);
+                        sK[base] = float16_t(px);      sK[base + 1u] = float16_t(ox0);
+                        sK[base + 32u] = float16_t(py);  sK[base + 33u] = float16_t(oy0);
+                        sK[base + 64u] = float16_t(pz);  sK[base + 65u] = float16_t(oz0);
+                        sK[base + 96u] = float16_t(pw);  sK[base + 97u] = float16_t(ow0);
+                    }
                 }
             }
             barrier();
-            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> pf[4];
-            for (int n = 0; n < 4; n++) coopMatLoad(pf[n], sP, uint(sg * 1024 + n * 16), 64u, gl_CooperativeMatrixLayoutRowMajor);
-            // O += P V : A = P[16 q x 16 keys] (per n), B = V[16 keys x 16 d] (per n, j)
+            // O += P V : per query tile, A = P[16 q x 16 keys] (per n), B = V[16 keys x 16 d] (per n, j)
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> pf[2][2];
+            for (int qt = 0; qt < 2; qt++) for (int n = 0; n < 2; n++) coopMatLoad(pf[qt][n], sK, uint(sg * 1024 + qt * 512 + n * 16), 32u, gl_CooperativeMatrixLayoutRowMajor);
             coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> vf[8];
-            for (int n = 0; n < 4; n++) {
-                for (int j = 0; j < 8; j++)
-                    coopMatLoad(vf[j], sV, uint((16 * n) * 128 + j * 16), 128u, gl_CooperativeMatrixLayoutRowMajor);
-                for (int j = 0; j < 8; j++) oacc[j] = coopMatMulAdd(pf[n], vf[j], oacc[j]);
+            for (int n = 0; n < 2; n++) {
+                for (int j = 0; j < 8; j++) coopMatLoad(vf[j], sV, uint((16 * n) * 128 + j * 16), 128u, gl_CooperativeMatrixLayoutRowMajor);
+                for (int qt = 0; qt < 2; qt++)
+                    for (int j = 0; j < 8; j++) oacc[qt][j] = coopMatMulAdd(pf[qt][n], vf[j], oacc[qt][j]);
             }
             barrier();   // sK/sV reused by the next tile
         }
     }
     // epilogue: O / sum -> f16; two lanes with neighbouring ncol hold the f16 pair of one row
-    for (int j = 0; j < 8; j++) {
-        float ox[4], oy[4];
-        for (int c = 0; c < 4; c++) { ox[c] = oacc[j][c] / max(sum[c], 1e-20f); oy[c] = 0.0f; }
-        for (int c = 0; c < 4; c++) oy[c] = subgroupShuffleXor(ox[c], 1);
-        if ((ncol & 1) == 0) {
-            for (int c = 0; c < 4; c++) {
-                int r = q0 + mrow + c;
-                if (r >= pc.T) continue;
-                a[(pc.o + uint(r * 3072 + head * 128 + 16 * j + ncol)) >> 1] = packFloat2x16(f16vec2(float16_t(ox[c]), float16_t(oy[c])));
+    for (int qt = 0; qt < 2; qt++) {
+        for (int j = 0; j < 8; j++) {
+            float ox[4], oy[4];
+            for (int c = 0; c < 4; c++) { ox[c] = oacc[qt][j][c] / max(sum[qt][c], 1e-20f); oy[c] = 0.0f; }
+            for (int c = 0; c < 4; c++) oy[c] = subgroupShuffleXor(ox[c], 1);
+            if ((ncol & 1) == 0) {
+                for (int c = 0; c < 4; c++) {
+                    if (!qvalid[qt][c]) continue;
+                    int r = q0 + qt * 16 + mrow + c;
+                    a[(pc.o + uint(r * 3072 + head * 128 + 16 * j + ncol)) >> 1] = packFloat2x16(f16vec2(float16_t(ox[c]), float16_t(oy[c])));
+                }
             }
         }
     }

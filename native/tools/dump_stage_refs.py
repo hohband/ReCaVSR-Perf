@@ -34,7 +34,7 @@ from recavsr_infer.weights import load_model
 
 OUT: Path | None = None
 STATE = {"dit_step": -1, "dec_step": -1, "block": -1, "stack": "bb"}
-DIT_BLOCKS = {0, 1, 9, 14, 29}
+DIT_BLOCKS = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 29}
 DIT_FULL = {0, 1, 9, 14}
 DEC_BLOCKS = {("bb", 0), ("bb", 11), ("rf", 0), ("rf", 1)}
 DEC_STEPS = {0, 1, 4}

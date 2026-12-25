@@ -343,6 +343,7 @@ struct VkContext {
     VkCommandPool scratchPool = VK_NULL_HANDLE;
     void initScratch();
     void oneShot(Pipeline* p, VkDescriptorSet set, const void* push, size_t pushSize, uint32_t x, uint32_t y, uint32_t z);
+    void copyOnce(VkBuffer src, VkBuffer dst, VkDeviceSize srcOff, VkDeviceSize dstOff, VkDeviceSize bytes);
     uint32_t findMemory(uint32_t flags, uint32_t heapMask = 0xFFFFFFFF) const {
         for (uint32_t i = 0; i < memProps.memoryTypeCount; i++)
             if ((memProps.memoryTypes[i].propertyFlags & flags) == flags &&
@@ -480,6 +481,21 @@ void VkContext::oneShot(Pipeline* p, VkDescriptorSet set, const void* push, size
     api.vkCmdBindDescriptorSets(scratchCb, VK_PIPELINE_BIND_POINT_COMPUTE, p->layout, 0, 1, &set, 0, nullptr);
     if (pushSize) api.vkCmdPushConstants(scratchCb, p->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, (uint32_t)pushSize, push);
     api.vkCmdDispatch(scratchCb, x, y, z);
+    VKCHK(api.vkEndCommandBuffer(scratchCb));
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.commandBufferCount = 1; si.pCommandBuffers = &scratchCb;
+    VKCHK(api.vkQueueSubmit(computeQueue, 1, &si, scratchFence));
+    VKCHK(api.vkWaitForFences(device, 1, &scratchFence, VK_TRUE, UINT64_MAX));
+    VKCHK(api.vkResetFences(device, 1, &scratchFence));
+}
+void VkContext::copyOnce(VkBuffer src, VkBuffer dst, VkDeviceSize srcOff, VkDeviceSize dstOff, VkDeviceSize bytes) {
+    if (!scratchCb) initScratch();
+    VKCHK(api.vkResetCommandBuffer(scratchCb, 0));
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    VKCHK(api.vkBeginCommandBuffer(scratchCb, &bi));
+    VkBufferCopy cp{srcOff, dstOff, bytes};
+    api.vkCmdCopyBuffer(scratchCb, src, dst, 1, &cp);
     VKCHK(api.vkEndCommandBuffer(scratchCb));
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.commandBufferCount = 1; si.pCommandBuffers = &scratchCb;
