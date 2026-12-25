@@ -22,3 +22,11 @@ progress.md
 native/out/
 native/vulkan/build/
 native/cuda/build/
+
+# native build artifacts
+native/**/*.obj
+native/**/*.exe
+native/**/*.lib
+native/**/*.exp
+native/**/*.spv
+native/**/build*/
