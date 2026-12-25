@@ -184,6 +184,7 @@ void RecavsrModel::dit_step(int step, const float* lq_f32, int t_rgb, PhaseTimer
     CK_CUDA(cudaMemcpyAsync(qpos_dev, qpos, sizeof(int) * T2, cudaMemcpyHostToDevice, stream));
     const float scale_log2e = 1.4426950408889634f / sqrtf(128.f);
     for (int l = 0; l < layers; l++) {
+        if (l >= resident_layers) { ensure_layer(l); bind_layer(l, (l - resident_layers) & 1); }
         const LayerW& w = L[l];
         layernorm_mod_kernel<<<T, 256, 0, stream>>>(h_, ops_dev + (long)l * 3072, w.modulation, nbuf, 3072);
         CKLAUNCH();
@@ -297,6 +298,7 @@ void RecavsrModel::dit_step(int step, const float* lq_f32, int t_rgb, PhaseTimer
             gemm<Epilogue::GateResidual>(ff1, w.wff2, gp, stream);
         }
         std::swap(h_, h2_);
+        release_layer(l);  // all kernels of this layer are enqueued; the ring slot may be refilled
         if (l == 0 || l == 9 || l == 14 || l == 1 || l == 29)
             D("dit" + std::to_string(step) + "_block" + std::to_string(l) + "_out_hidden", h_, T * 3072);
         if (l == 0 || l == 1 || l == 9 || l == 14) {

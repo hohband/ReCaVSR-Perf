@@ -113,7 +113,8 @@ static double now_s() {
 }
 
 int main(int argc, char** argv) {
-    std::string pkg_dir, input_path, output_path, json_path, validate_dir, config = "balanced";
+    std::string pkg_dir, input_path, output_path, json_path, validate_dir, config = "fastest";
+    int resident_layers = -1;  // -1: from --config (fastest = all resident, balanced = 12, lowmem = 0)
     int runs = 3, warmups = 1;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -126,6 +127,7 @@ int main(int argc, char** argv) {
         else if (a == "--runs") runs = atoi(next().c_str());
         else if (a == "--warmup") warmups = atoi(next().c_str());
         else if (a == "--config") config = next();
+        else if (a == "--resident-layers") resident_layers = atoi(next().c_str());
         else { fprintf(stderr, "unknown arg %s\n", a.c_str()); return 1; }
     }
     double t_start = now_s();
@@ -141,9 +143,24 @@ int main(int argc, char** argv) {
 
     cudaStream_t stream;
     CK_CUDA(cudaStreamCreate(&stream));
-    Package pkg = Package::load(pkg_dir, stream);
-    fprintf(stderr, "[native] package loaded (%.2fs, %.2f GiB)\n", pkg.load_seconds,
-            pkg.blob_bytes / 1073741824.0);
+    if (resident_layers < 0) resident_layers = config == "lowmem" ? 0 : config == "balanced" ? 12 : 30;
+    // DiT layer weights of layers >= resident_layers are streamed from pinned host memory; modulation and
+    // cross-attention K/V stay resident (read by init_ops / every step).
+    Package pkg;
+    pkg.resident_layers = resident_layers;
+    auto skip = [resident_layers](const std::string& n) {
+        if (n.rfind("blocks.", 0) != 0) return false;
+        size_t dot = n.find('.', 7);
+        if (dot == std::string::npos) return false;
+        int layer = atoi(n.substr(7, dot - 7).c_str());
+        if (layer < resident_layers) return false;
+        std::string tail = n.substr(dot + 1);
+        return !(tail == "modulation" || tail == "cross_k" || tail == "cross_v");
+    };
+    pkg = Package::load(pkg_dir, stream, skip);
+    pkg.resident_layers = resident_layers;
+    fprintf(stderr, "[native] package loaded (%.2fs, %.2f GiB blob; resident %.2f GiB, streamed (pinned host) %.2f GiB, config %s, resident layers %d)\n",
+            pkg.load_seconds, pkg.blob_bytes / 1073741824.0, pkg.device_bytes / 1073741824.0, pkg.host_bytes / 1073741824.0, config.c_str(), resident_layers);
     RecavsrModel model;
     Dumper dumper;
     if (!validate_dir.empty()) {
@@ -307,7 +324,7 @@ int main(int argc, char** argv) {
     };
     FILE* j = fopen(json_path.c_str(), "w");
     fprintf(j, "{\n");
-    fprintf(j, "  \"backend\": \"native-cuda\",\n  \"config\": \"%s\",\n", config.c_str());
+    fprintf(j, "  \"backend\": \"native-cuda\",\n  \"config\": \"%s\",\n  \"resident_layers\": %d,\n  \"host_pinned_weights_bytes\": %zu,\n", config.c_str(), resident_layers, model.host_pinned_weights_bytes);
     fprintf(j, "  \"gpu\": \"%s\",\n  \"cc\": \"%d.%d\",\n  \"sms\": %d,\n  \"driver_api_version\": %d,\n  \"runtime_version\": %d,\n",
             prop.name, prop.major, prop.minor, prop.multiProcessorCount, driver, rt);
     fprintf(j, "  \"weights_gib\": %.3f,\n  \"arena_gib\": %.3f,\n  \"free_after_init_gib\": %.3f,\n",

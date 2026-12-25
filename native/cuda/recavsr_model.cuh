@@ -5,6 +5,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <functional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -40,19 +41,36 @@ struct Package {
     std::vector<TensorInfo> entries;
     std::unordered_map<std::string, int> index;
     std::unordered_map<std::string, std::string> meta;
-    char* base = nullptr;  // device blob
+    char* base = nullptr;  // device blob (compacted: entries selected for streaming are not uploaded)
     size_t blob_bytes = 0;
     double load_seconds = 0;
+    // streaming support: per-entry device offset (-1 = not on device) and a compacted pinned-host mirror
+    // of the streamed entries (manifest order; a layer's weights are contiguous in both layouts).
+    std::vector<long long> dev_off;
+    char* host_base = nullptr;  // pinned
+    std::vector<long long> host_off;
+    size_t device_bytes = 0, host_bytes = 0;
+    int resident_layers = -1;          // DiT layers kept resident (>= 0 when streaming is used)
+    std::vector<std::string> streamed;  // names of entries kept on the host only
 
     const TensorInfo& info(const std::string& n) const { return entries[index.at(n)]; }
     template <class T>
     T* get(const std::string& n) const {
-        return reinterpret_cast<T*>(base + entries[index.at(n)].offset);
+        long long o = dev_off[index.at(n)];
+        if (o < 0) { fprintf(stderr, "tensor %s is streamed (not resident)\n", n.c_str()); exit(2); }
+        return reinterpret_cast<T*>(base + o);
     }
+    bool is_streamed(const std::string& n) const { return dev_off[index.at(n)] < 0; }
+    template <class T>
+    T* get_host(const std::string& n) const {  // pinned-host copy of a streamed entry
+        return reinterpret_cast<T*>(host_base + host_off[index.at(n)]);
+    }
+    long long host_offset(const std::string& n) const { return host_off[index.at(n)]; }
     std::string meta_s(const std::string& k) const { return meta.at(k); }
     int meta_i(const std::string& k) const { return std::stoi(meta.at(k)); }
 
-    static Package load(const std::string& dir, cudaStream_t stream) {
+    // skip(name) decides per entry whether it stays on the host (streamed) instead of the device blob.
+    static Package load(const std::string& dir, cudaStream_t stream, const std::function<bool(const std::string&)>& skip = {}) {
         auto t0 = std::chrono::steady_clock::now();
         Package p;
         Manifest mf = Manifest::parse(dir + "/recavsr_b1.manifest");
@@ -63,28 +81,70 @@ struct Package {
         if (!bf) { fprintf(stderr, "cannot open blob\n"); exit(2); }
         p.blob_bytes = bf.tellg();
         bf.seekg(0);
-        CK_CUDA(cudaMalloc(&p.base, p.blob_bytes));
+        // compacted layouts (manifest order)
+        p.dev_off.assign(p.entries.size(), -1);
+        p.host_off.assign(p.entries.size(), -1);
+        {
+            long long d = 0, h = 0;
+            for (size_t i = 0; i < p.entries.size(); i++) {
+                auto& e = p.entries[i];
+                auto align256 = [](long long v) { return (v + 255) / 256 * 256; };
+                if (skip && skip(e.name)) { p.host_off[i] = h; h = align256(h + e.size); p.streamed.push_back(e.name); }
+                else { p.dev_off[i] = d; d = align256(d + e.size); }
+            }
+            p.device_bytes = (size_t)d; p.host_bytes = (size_t)h;
+        }
+        CK_CUDA(cudaMalloc(&p.base, std::max<size_t>(p.device_bytes, 16)));
+        if (p.host_bytes) CK_CUDA(cudaMallocHost(&p.host_base, p.host_bytes));
         const size_t CH = 32u << 20;
         const int NBUF = 4;
         std::vector<char*> pin(NBUF);
         for (int i = 0; i < NBUF; i++) CK_CUDA(cudaMallocHost(&pin[i], CH));
         std::vector<cudaEvent_t> ev(NBUF);
         for (int i = 0; i < NBUF; i++) ev[i] = nullptr;
-        size_t off = 0;
-        int b = 0;
-        while (off < p.blob_bytes) {
-            size_t n = std::min(CH, p.blob_bytes - off);
-            if (ev[b]) {  // this pinned buffer's previous copy must be complete before refill
-                CK_CUDA(cudaEventSynchronize(ev[b]));
-                cudaEventDestroy(ev[b]);
-                ev[b] = nullptr;
+        // The manifest is in blob order, so the device layout is the blob with the streamed ranges
+        // removed: copy the resident runs (contiguous in the blob) chunk by chunk.
+        std::vector<bool> keep(p.entries.size());
+        for (size_t i = 0; i < p.entries.size(); i++) keep[i] = p.dev_off[i] >= 0;
+        std::vector<std::pair<long long, long long>> runs;  // [blob start, length) of resident data
+        {
+            long long cur = -1, len = 0;
+            for (size_t i = 0; i < p.entries.size(); i++) {
+                if (keep[i]) {
+                    if (cur >= 0 && cur + len == p.entries[i].offset) len += p.entries[i].size;
+                    else { if (cur >= 0) runs.push_back({cur, len}); cur = p.entries[i].offset; len = p.entries[i].size; }
+                }
             }
-            bf.read(pin[b], n);
-            CK_CUDA(cudaMemcpyAsync(p.base + off, pin[b], n, cudaMemcpyHostToDevice, stream));
-            cudaEventCreate(&ev[b]);
-            CK_CUDA(cudaEventRecord(ev[b], stream));
-            off += n;
-            b = (b + 1) % NBUF;
+            if (cur >= 0) runs.push_back({cur, len});
+        }
+        int b = 0;
+        for (auto& r : runs) {
+            bf.seekg(r.first);  // sequential read within a run (no per-chunk seeks: they defeat read-ahead)
+            long long roff = r.first, remaining = r.second;
+            long long doff = 0;  // blob offset -> compacted device offset of the run start
+            for (size_t i = 0; i < p.entries.size(); i++) if (keep[i] && p.entries[i].offset == r.first) doff = p.dev_off[i];
+            while (remaining > 0) {
+                size_t n = std::min<size_t>(CH, remaining);
+                if (ev[b]) {  // this pinned buffer's previous copy must be complete before refill
+                    CK_CUDA(cudaEventSynchronize(ev[b]));
+                    cudaEventDestroy(ev[b]);
+                    ev[b] = nullptr;
+                }
+                bf.read(pin[b], n);
+                long long cdoff = doff;  // entries are 256-aligned in the compacted layout: find the entry containing roff
+                for (size_t i = 0; i < p.entries.size(); i++) if (keep[i] && p.entries[i].offset <= roff && p.entries[i].offset + p.entries[i].size > roff) cdoff = p.dev_off[i] + (roff - p.entries[i].offset);
+                CK_CUDA(cudaMemcpyAsync(p.base + cdoff, pin[b], n, cudaMemcpyHostToDevice, stream));
+                cudaEventCreate(&ev[b]);
+                CK_CUDA(cudaEventRecord(ev[b], stream));
+                roff += n; remaining -= (long long)n;
+                b = (b + 1) % NBUF;
+            }
+        }
+        // streamed ranges -> pinned host mirror (sequential read)
+        for (size_t i = 0; i < p.entries.size(); i++) {
+            if (keep[i]) continue;
+            bf.seekg(p.entries[i].offset);
+            bf.read(p.host_base + p.host_off[i], p.entries[i].size);
         }
         CK_CUDA(cudaStreamSynchronize(stream));
         for (int i = 0; i < NBUF; i++) {
@@ -123,12 +183,18 @@ struct Arena {
 };
 
 struct LayerW {
+    // Per-layer weight pointers. For streamed layers only modulation/cross_k/cross_v are permanent; the
+    // 17 DiT weight pointers are re-bound to the ring slot before the layer runs (see bind_layer).
+    static constexpr const char* NAMES[17] = {"attn1.to_qkv.weight", "attn1.to_qkv.bias", "attn1.norm_q.weight", "attn1.norm_k.weight",
+        "attn1.to_out.weight", "attn1.to_out.bias", "norm2.weight", "norm2.bias", "attn2.to_q.weight", "attn2.to_q.bias",
+        "attn2.norm_q.weight", "attn2.to_out.weight", "attn2.to_out.bias", "ffn.net0.weight", "ffn.net0.bias", "ffn.net2.weight", "ffn.net2.bias"};
     const float* modulation;
     const bf16 *cross_k, *cross_v;
     const bf16 *wqkv, *bqkv, *nq, *nk, *w_out1, *b_out1;
     const bf16 *norm2_w, *norm2_b, *wq2, *bq2, *nq2, *w_out2, *b_out2;
     const bf16 *wff1, *bff1, *wff2, *bff2;
     float* ops;  // [2][3072]: 1+scale, 1+cscale
+    long long rel[17] = {0};  // byte offsets of the 17 weights relative to the layer's weight range
 };
 
 struct FdBlockW {
@@ -197,6 +263,16 @@ struct RecavsrModel {
     uint8_t* d_rgb;
     std::vector<bf16*> bb_k, bb_v, rf_k, rf_v;  // per layer planes: bb [2][4800][2][64], rf [8][...]
     size_t device_bytes_weights = 0, device_bytes_arena = 0;
+    // --- DiT weight streaming (resident_layers < layers) -----------------------------------------
+    int resident_layers = layers;           // layers [0, resident_layers) stay in the device blob
+    std::vector<long long> layer_host0;     // pinned-host offset of the layer's weight range
+    std::vector<size_t> layer_bytes;        // size of the layer's weight range
+    bf16* ring[2] = {nullptr, nullptr};     // device ring (2 slots)
+    size_t ring_slot_bytes = 0;
+    cudaStream_t copy_stream = nullptr;
+    cudaEvent_t slot_ready[2] = {nullptr, nullptr}, slot_free[2] = {nullptr, nullptr};
+    int slot_holds[2] = {-1, -1};
+    size_t host_pinned_weights_bytes = 0;
     Dumper* dumper = nullptr;
     cudaStream_t stream = nullptr;
 
@@ -221,8 +297,10 @@ struct RecavsrModel {
         router.parse(p->meta_s("kv_router_actions"));
         layers = (int)router.capacity.size();
         L.resize(layers);
-        device_bytes_weights = p->blob_bytes;
-#define GB(n) p->get<bf16>(n)
+        resident_layers = p->resident_layers >= 0 ? p->resident_layers : layers;
+        device_bytes_weights = p->device_bytes;
+        host_pinned_weights_bytes = p->host_bytes;
+#define GB(n) p->get<bf16>(n)   // resident entries only
 #define GF(n) p->get<float>(n)
         w_pe = GB("patch_embedding.weight");
         b_pe = GB("patch_embedding.bias");
@@ -245,11 +323,22 @@ struct RecavsrModel {
         t_cos = GF("rope.temporal_cos");
         t_sin = GF("rope.temporal_sin");
         for (int i = 0; i < 6; i++) noise[i] = GF("noise." + std::to_string(i));
+        layer_host0.assign(layers, 0);
+        layer_bytes.assign(layers, 0);
         for (int i = 0; i < layers; i++) {
             std::string b = "blocks." + std::to_string(i) + ".";
             L[i].modulation = GF(b + "modulation");
             L[i].cross_k = GB(b + "cross_k");
             L[i].cross_v = GB(b + "cross_v");
+            if (i >= resident_layers) {
+                // streamed: record the relative layout inside the layer's weight range (= first weight .. last weight)
+                long long h0 = p->host_offset(b + LayerW::NAMES[0]);
+                long long h1 = p->host_offset(b + LayerW::NAMES[16]) + p->info(b + LayerW::NAMES[16]).size;
+                layer_host0[i] = h0;
+                layer_bytes[i] = (size_t)(h1 - h0);
+                for (int k = 0; k < 17; k++) L[i].rel[k] = p->host_offset(b + LayerW::NAMES[k]) - h0;
+                continue;
+            }
             L[i].wqkv = GB(b + "attn1.to_qkv.weight");
             L[i].bqkv = GB(b + "attn1.to_qkv.bias");
             L[i].nq = GB(b + "attn1.norm_q.weight");
@@ -315,6 +404,47 @@ struct RecavsrModel {
         build_schedule();
         allocate();
         init_ops();
+        if (resident_layers < layers) {
+            ring_slot_bytes = 0;
+            for (int i = resident_layers; i < layers; i++) ring_slot_bytes = std::max(ring_slot_bytes, layer_bytes[i]);
+            ring_slot_bytes = (ring_slot_bytes + 255) / 256 * 256;
+            for (int s = 0; s < 2; s++) {
+                CK_CUDA(cudaMalloc(&ring[s], ring_slot_bytes));
+                CK_CUDA(cudaEventCreateWithFlags(&slot_ready[s], cudaEventDisableTiming));
+                CK_CUDA(cudaEventCreateWithFlags(&slot_free[s], cudaEventDisableTiming));
+            }
+            CK_CUDA(cudaStreamCreateWithFlags(&copy_stream, cudaStreamNonBlocking));
+            for (int s = 0; s < 2; s++) CK_CUDA(cudaEventRecord(slot_free[s], stream));  // both slots initially free
+            device_bytes_weights += 2 * ring_slot_bytes;
+        }
+    }
+    // Re-bind the 17 DiT weight pointers of a streamed layer to the slot that holds its weights.
+    void bind_layer(int l, int slot) {
+        const bf16* base = ring[slot];
+        LayerW& w = L[l];
+        w.wqkv = base + w.rel[0] / 2; w.bqkv = base + w.rel[1] / 2; w.nq = base + w.rel[2] / 2; w.nk = base + w.rel[3] / 2;
+        w.w_out1 = base + w.rel[4] / 2; w.b_out1 = base + w.rel[5] / 2; w.norm2_w = base + w.rel[6] / 2; w.norm2_b = base + w.rel[7] / 2;
+        w.wq2 = base + w.rel[8] / 2; w.bq2 = base + w.rel[9] / 2; w.nq2 = base + w.rel[10] / 2; w.w_out2 = base + w.rel[11] / 2;
+        w.b_out2 = base + w.rel[12] / 2; w.wff1 = base + w.rel[13] / 2; w.bff1 = base + w.rel[14] / 2; w.wff2 = base + w.rel[15] / 2;
+        w.bff2 = base + w.rel[16] / 2;
+    }
+    // Make layer l's weights available in a ring slot (copy on the copy stream, ordered by events). The copy
+    // waits only for the previous reader of the same slot, so it overlaps the previous layer's compute.
+    void ensure_layer(int l) {
+        if (l < resident_layers) return;
+        int slot = (l - resident_layers) & 1;
+        if (slot_holds[slot] == l) return;
+        CK_CUDA(cudaStreamWaitEvent(copy_stream, slot_free[slot], 0));
+        CK_CUDA(cudaMemcpyAsync(ring[slot], pkg->host_base + layer_host0[l], layer_bytes[l], cudaMemcpyHostToDevice, copy_stream));
+        CK_CUDA(cudaEventRecord(slot_ready[slot], copy_stream));
+        CK_CUDA(cudaStreamWaitEvent(stream, slot_ready[slot], 0));
+        slot_holds[slot] = l;
+    }
+    // Called after the last kernel that reads layer l's weights was enqueued on the compute stream.
+    void release_layer(int l) {
+        if (l < resident_layers) return;
+        int slot = (l - resident_layers) & 1;
+        CK_CUDA(cudaEventRecord(slot_free[slot], stream));
     }
 
     void build_schedule() { sched = ::build_schedule(router); }

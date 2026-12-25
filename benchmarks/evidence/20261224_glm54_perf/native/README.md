@@ -23,3 +23,17 @@ relative RMS <= ~0.05 except tensors whose reference dump has different semantic
 The largest residual is the refinement attention (logit span ~1.5e3, near-argmax softmax) where accumulated BF16
 input differences of ~0.1 % flip competing keys; a numpy re-computation from the executor's own q/k/v reproduces the
 executor's output, so this is precision sensitivity rather than a kernel defect (TRT FP16 deviates more: 42.99 dB).
+
+## Pareto configurations (2026-12-26)
+
+DiT layer weights can be streamed from pinned host memory through a 2-slot device ring (copy stream + events;
+modulation and cross-attention K/V stay resident). `--config fastest|balanced|lowmem` (or `--resident-layers N`).
+All three produce bit-identical output (sha256 `1d9acd20a7c2acde…`); quality identical to the table above.
+
+| configuration | resident DiT layers | device weights (+ring) | pinned host weights | peak device memory (nvidia-smi) | steady loop median (3 runs) |
+|---|---|---|---|---|---|
+| fastest (`fastest`) | 30 | 8.95 GiB | 0 | 12.7 GiB | **8.720 s** |
+| balanced (`balanced`) | 12 | 4.64 GiB | 4.85 GiB | 8.3 GiB | 8.811 s |
+| lowmem (`lowmem`) | 0 | 1.40 GiB | 8.09 GiB | **5.0 GiB** | 8.856 s |
+
+Files: `cuda_lowmem_B1.{eval,native}.json`, `cuda_balanced_B1.{eval,native}.json` (+ stdout logs).
