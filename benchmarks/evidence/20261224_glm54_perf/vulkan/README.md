@@ -18,14 +18,14 @@ resident. All three Pareto points produce **bit-identical output** (sha256 `e7c0
 
 | configuration | resident / streamed DiT layers | device memory | pinned host weights | steady loop median (3 runs) | output |
 |---|---|---|---|---|---|
-| lowest-VRAM = fastest (`--resident-layers 0`) | 0 / 30 | **4.21 GiB** | 8.09 GiB | **13.19 s** (4.62 fps) | identical |
-| balanced (auto-fit) | 7 / 23 | 6.10 GiB | 6.20 GiB | 13.47 s | identical |
-| max resident | 10 / 20 | 6.91 GiB | 5.39 GiB | 13.46 s | identical |
+| lowest-VRAM = fastest (`--resident-layers 0`) | 0 / 30 | **4.21 GiB** | 8.09 GiB | **12.76 s** (4.78 fps) | identical |
+| balanced (auto-fit) | 7 / 23 | 6.10 GiB | 6.20 GiB | 13.06 s | identical |
+| max resident | 10 / 20 | 6.91 GiB | 5.39 GiB | 13.06 s | identical |
 
-Headline (B1, 61 frames 320x240 -> 1280x960): **13.19 s** vs TensorRT FP16 13.572 s on the RTX 5060 Ti
-(3% faster, on a card with half the memory bandwith); quality PSNR-Y 45.63 (min 38.49) / SSIM-Y 0.99692
+Headline (B1, 61 frames 320x240 -> 1280x960): **12.76 s** vs TensorRT FP16 13.572 s on the RTX 5060 Ti
+(6% faster, on a card with roughly half the memory bandwidth); quality PSNR-Y 45.63 (min 38.49) / SSIM-Y 0.99692
 (min 0.98836) vs the frozen PyTorch reference -> quality gate passed (>= 42.99 / >= 0.9940).
-Package load 17.6 s (blob -> pinned FP16 weights + device upload), first use 13.18 s, deterministic across runs.
+Package load 18.1 s (blob -> pinned FP16 weights + device upload), deterministic across runs (identical sha256 for all three configurations).
 
 Numerical validation: every stage matches the PyTorch references within FP16 accumulation noise
 (`stage_compare_vs_pytorch` in `vulkan_B1.eval.json`: DiT block 0 stages <= 1.2 %, block 29 output 2.4 %,

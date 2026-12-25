@@ -33,6 +33,7 @@ shared int sh[16];                // per-subgroup window bounds (tmin, tmax, lmi
 shared float16_t sQ[8 * 16 * 128];   // per subgroup 2 tiles x 16 rows x 128 dims (32 KB)
 shared float16_t sK[32 * 128];       // 32 keys x 128 dims (8 KB); reused for P after the QK matmul
 shared float16_t sV[32 * 128];       // 8 KB
+shared float16_t sP[4 * 2 * 16 * 32];  // per subgroup/tile 16 rows x 32 keys (8 KB); P in its own region -> 3 barriers per tile
 uint ldA(uint elem2) { return a[elem2]; }
 uint ldKV(uint elem2) { return kv[elem2]; }
 // Q staging: 8 tiles x 16 rows x 64 pairs = 8192 pairs; thread t handles pairs t + 32*i
@@ -178,25 +179,24 @@ void main() {
                     for (int j = 0; j < 8; j++) oacc[qt][j][c] *= alpha;
                 }
             }
-            // --- P -> LDS (K region, dead after QK): per subgroup [tile][16 rows x 32 keys], row-major stride 32
-            barrier();
+            // --- P -> LDS: per subgroup [tile][16 rows x 32 keys], row-major stride 32 (no barrier before: private region)
             for (int qt = 0; qt < 2; qt++) {
                 for (int n = 0; n < 2; n++) {
                     float px = pv[qt][n][0], py = pv[qt][n][1], pz = pv[qt][n][2], pw = pv[qt][n][3];
                     float ox0 = subgroupShuffleXor(px, 1), oy0 = subgroupShuffleXor(py, 1), oz0 = subgroupShuffleXor(pz, 1), ow0 = subgroupShuffleXor(pw, 1);
                     if ((ncol & 1) == 0) {
                         uint base = sg * 1024u + uint(qt) * 512u + uint(mrow) * 32u + uint(n) * 16u + uint(ncol);
-                        sK[base] = float16_t(px);      sK[base + 1u] = float16_t(ox0);
-                        sK[base + 32u] = float16_t(py);  sK[base + 33u] = float16_t(oy0);
-                        sK[base + 64u] = float16_t(pz);  sK[base + 65u] = float16_t(oz0);
-                        sK[base + 96u] = float16_t(pw);  sK[base + 97u] = float16_t(ow0);
+                        sP[base] = float16_t(px);      sP[base + 1u] = float16_t(ox0);
+                        sP[base + 32u] = float16_t(py);  sP[base + 33u] = float16_t(oy0);
+                        sP[base + 64u] = float16_t(pz);  sP[base + 65u] = float16_t(oz0);
+                        sP[base + 96u] = float16_t(pw);  sP[base + 97u] = float16_t(ow0);
                     }
                 }
             }
             barrier();
             // O += P V : per query tile, A = P[16 q x 16 keys] (per n), B = V[16 keys x 16 d] (per n, j)
             coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> pf[2][2];
-            for (int qt = 0; qt < 2; qt++) for (int n = 0; n < 2; n++) coopMatLoad(pf[qt][n], sK, uint(sg * 1024 + qt * 512 + n * 16), 32u, gl_CooperativeMatrixLayoutRowMajor);
+            for (int qt = 0; qt < 2; qt++) for (int n = 0; n < 2; n++) coopMatLoad(pf[qt][n], sP, uint(sg * 1024 + qt * 512 + n * 16), 32u, gl_CooperativeMatrixLayoutRowMajor);
             coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> vf[8];
             for (int n = 0; n < 2; n++) {
                 for (int j = 0; j < 8; j++) coopMatLoad(vf[j], sV, uint((16 * n) * 128 + j * 16), 128u, gl_CooperativeMatrixLayoutRowMajor);

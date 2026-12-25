@@ -55,11 +55,11 @@
 [vk] loaded DiT layer 15 (streamed)
 [vk] loaded DiT layer 20 (streamed)
 [vk] loaded DiT layer 25 (streamed)
-[vk] package loaded in 17.7s: device weights 1.21 GiB (A 0.67, B 0.00, ring 0.54), pinned host weights 8.09 GiB, act 2.05 GiB, kv 0.91 GiB; device total 4.21 GiB
+[vk] package loaded in 18.1s: device weights 1.21 GiB (A 0.67, B 0.00, ring 0.54), pinned host weights 8.09 GiB, act 2.05 GiB, kv 0.91 GiB; device total 4.21 GiB
 [vk] before run: heap0 usage 4.22 / budget 6.90 GiB; device buffers 4.21 GiB; pinned host 8.09 GiB
-[vk] warmup 0: 13.181s
-[vk] run 0: 13.185s sha256=e7c08283a2cc275ec8c33b2b2630aa01767da8655f40525ee7d2efa75e77cf6b
-[vk] run 1: 13.190s sha256=e7c08283a2cc275ec8c33b2b2630aa01767da8655f40525ee7d2efa75e77cf6b
-[vk] run 2: 13.186s sha256=e7c08283a2cc275ec8c33b2b2630aa01767da8655f40525ee7d2efa75e77cf6b
-[vk] steady median 13.186s (4.63 fps) det=1
+[vk] warmup 0: 12.714s
+[vk] run 0: 12.760s sha256=e7c08283a2cc275ec8c33b2b2630aa01767da8655f40525ee7d2efa75e77cf6b
+[vk] run 1: 12.755s sha256=e7c08283a2cc275ec8c33b2b2630aa01767da8655f40525ee7d2efa75e77cf6b
+[vk] run 2: 12.780s sha256=e7c08283a2cc275ec8c33b2b2630aa01767da8655f40525ee7d2efa75e77cf6b
+[vk] steady median 12.760s (4.78 fps) det=1
 EXIT 0 
