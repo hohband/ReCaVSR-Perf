@@ -1,0 +1,35 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+
+// Elementwise SwiGLU (silu(gate) * up) or in-place add
+//   mode=0: out[i] = silu(a[i]) * b[i]
+//   mode=1: out[i] = a[i] + b[i]
+//   mode=2: out[i] = a[i] + b[i] * c[i % D]
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    uint n;
+    uint D;
+    int mode;
+} pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufA { float16_t a[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufB { float16_t b[]; };
+layout(set = 0, binding = 2, std430) readonly buffer BufC { float c[]; };
+layout(set = 0, binding = 3, std430) writeonly buffer BufOut { float16_t outBuf[]; };
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.n) return;
+    float av = float(a[i]);
+    float bv = float(b[i]);
+    if (pc.mode == 0) {
+        float sg = av / (1.0 + exp(-av));
+        outBuf[i] = float16_t(sg * bv);
+    } else if (pc.mode == 1) {
+        outBuf[i] = float16_t(av + bv);
+    } else {
+        outBuf[i] = float16_t(av + bv * c[i % pc.D]);
+    }
+}

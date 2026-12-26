@@ -1,0 +1,25 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+
+// Copy strided FP16 matrix slice: dst[r, c] = src[r * src_stride + src_off + c]
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    int M;
+    int D;
+    int src_stride;
+    int src_off;
+} pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufSrc { float16_t src[]; };
+layout(set = 0, binding = 1, std430) writeonly buffer BufDst { float16_t dst[]; };
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    uint total = uint(pc.M) * uint(pc.D);
+    if (idx >= total) return;
+    uint r = idx / uint(pc.D);
+    uint c = idx - r * uint(pc.D);
+    dst[idx] = src[r * uint(pc.src_stride) + uint(pc.src_off) + c];
+}

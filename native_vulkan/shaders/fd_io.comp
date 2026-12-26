@@ -1,0 +1,56 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+#extension GL_EXT_shader_8bit_storage : enable
+
+// FlashDecoder latent denorm & final pixel_shuffle(16) -> uint8 RGB
+//   mode=0: denorm latent [48, T_blk, H, W] f32 -> [H*W, 48] fp16
+//   mode=1: pixel_shuffle [4, LH, LW, 768] fp16 -> [T_emit, LH*16, LW*16, 3] uint8
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    uint total;
+    int LH;
+    int LW;
+    int T_blk;
+    int t_idx;
+    int first;
+    int mode;
+} pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufF32 { float lat_f32[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufMean { float mean_v[]; };
+layout(set = 0, binding = 2, std430) readonly buffer BufStd { float std_v[]; };
+layout(set = 0, binding = 3, std430) readonly buffer BufPix16 { float16_t pix16[]; };
+layout(set = 0, binding = 4, std430) writeonly buffer BufLat16 { float16_t lat16[]; };
+layout(set = 0, binding = 5, std430) writeonly buffer BufRGB { uint8_t out_rgb[]; };
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= pc.total) return;
+    if (pc.mode == 0) {
+        int c = int(idx % 48u);
+        int hw = int(idx / 48u);
+        int y = hw / pc.LW;
+        int x = hw - y * pc.LW;
+        float v = lat_f32[((c * pc.T_blk + pc.t_idx) * pc.LH + y) * pc.LW + x];
+        lat16[idx] = float16_t(v * std_v[c] + mean_v[c]);
+    } else {
+        int OH = pc.LH * 16, OW = pc.LW * 16;
+        int t_off = (pc.first != 0) ? 3 : 0;
+        int c = int(idx % 3u);
+        uint tmp = idx / 3u;
+        int x = int(tmp % uint(OW)); tmp /= uint(OW);
+        int y = int(tmp % uint(OH));
+        int te = int(tmp / uint(OH));
+        int t = te + t_off;
+        int ly = y >> 4, ph = y & 15;
+        int lx = x >> 4, pw = x & 15;
+        int ch = c * 256 + ph * 16 + pw;
+        float v = float(pix16[(((t * pc.LH + ly) * pc.LW + lx) * 768) + ch]);
+        v = clamp(v, -1.0, 1.0);
+        int u = clamp(int(round((v + 1.0) * 127.5)), 0, 255);
+        out_rgb[idx] = uint8_t(u);
+    }
+}

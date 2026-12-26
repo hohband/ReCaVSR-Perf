@@ -1,0 +1,86 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : enable
+#extension GL_EXT_shader_8bit_storage : enable
+
+// Utility ops for ReCaVSR Vulkan executor:
+//   mode=0: rgb_u8 -> pixel_unshuffle16 FP16 [-1,1] [T, H16, W16, 768]
+//   mode=1: patchify_f32 [48, T, LH, LW] -> [T*TH*TW, 192] FP16
+//   mode=2: patchify_f16 [48, T, LH, LW] -> [T*TH*TW, 192] FP16
+//   mode=3: fd_group_lr_early [4, HW, 48] -> [HW, 192] FP16
+//   mode=4: fd_temporal_permute [HW, 4, 512] -> [4, HW, 512] FP16
+//   mode=5: silu_inplace FP16
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    uint total;
+    int p0;
+    int p1;
+    int p2;
+    int p3;
+    int mode;
+} pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufU8 { uint8_t in_u8[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufF32 { float in_f32[]; };
+layout(set = 0, binding = 2, std430) buffer BufF16 { float16_t buf_f16[]; };
+layout(set = 0, binding = 3, std430) writeonly buffer BufOut16 { float16_t out_f16[]; };
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= pc.total) return;
+
+    if (pc.mode == 0) {
+        // p0=H, p1=W; out_f16 [T, H/16, W/16, 768]
+        int H = pc.p0, W = pc.p1, H16 = H / 16, W16 = W / 16;
+        int c_pack = int(idx % 768u);
+        uint tmp = idx / 768u;
+        int x16 = int(tmp % uint(W16)); tmp /= uint(W16);
+        int y16 = int(tmp % uint(H16));
+        int t = int(tmp / uint(H16));
+        int c = c_pack / 256;
+        int rem = c_pack - c * 256;
+        int y = y16 * 16 + (rem >> 4);
+        int x = x16 * 16 + (rem & 15);
+        uint px = uint(in_u8[((t * H + y) * W + x) * 3 + c]);
+        out_f16[idx] = float16_t(float(px) / 127.5 - 1.0);
+    } else if (pc.mode == 1) {
+        // p0=T, p1=LH, p2=LW
+        int T = pc.p0, LH = pc.p1, LW = pc.p2, TH = LH / 2, TW = LW / 2;
+        int k = int(idx % 192u);
+        uint tmp = idx / 192u;
+        int x = int(tmp % uint(TW)); tmp /= uint(TW);
+        int y = int(tmp % uint(TH));
+        int t = int(tmp / uint(TH));
+        int c = k >> 2, ph = (k >> 1) & 1, pw = k & 1;
+        out_f16[idx] = float16_t(in_f32[((c * T + t) * LH + (y * 2 + ph)) * LW + (x * 2 + pw)]);
+    } else if (pc.mode == 2) {
+        int T = pc.p0, LH = pc.p1, LW = pc.p2, TH = LH / 2, TW = LW / 2;
+        int k = int(idx % 192u);
+        uint tmp = idx / 192u;
+        int x = int(tmp % uint(TW)); tmp /= uint(TW);
+        int y = int(tmp % uint(TH));
+        int t = int(tmp / uint(TH));
+        int c = k >> 2, ph = (k >> 1) & 1, pw = k & 1;
+        out_f16[idx] = buf_f16[((c * T + t) * LH + (y * 2 + ph)) * LW + (x * 2 + pw)];
+    } else if (pc.mode == 3) {
+        // p0=HW
+        int HW = pc.p0;
+        int k = int(idx % 192u);
+        int hw = int(idx / 192u);
+        int t = k / 48, c = k - t * 48;
+        out_f16[idx] = buf_f16[(t * HW + hw) * 48 + c];
+    } else if (pc.mode == 4) {
+        // p0=HW, p1=D
+        int HW = pc.p0, D = pc.p1;
+        int d = int(idx % uint(D));
+        uint tmp = idx / uint(D);
+        int hw = int(tmp % uint(HW));
+        int t = int(tmp / uint(HW));
+        out_f16[idx] = buf_f16[(hw * 4 + t) * D + d];
+    } else {
+        float v = float(buf_f16[idx]);
+        buf_f16[idx] = float16_t(v / (1.0 + exp(-v)));
+    }
+}

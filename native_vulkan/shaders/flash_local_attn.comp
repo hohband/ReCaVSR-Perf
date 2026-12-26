@@ -1,0 +1,92 @@
+#version 460
+#extension GL_KHR_shader_subgroup_arithmetic : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+
+// FlashDecoder GQA 8/2 Local Attention (head_dim=64, unclamped 24x24 window, 3D RoPE)
+// Workgroup: 128 threads = 4 Wave32 subgroups (1 subgroup per query token)
+layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    int H;
+    int W;
+    int QF;
+    int NF;
+    int WH;
+    int WW;
+} pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufQ { float16_t Q[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufK { float16_t K[]; };
+layout(set = 0, binding = 2, std430) readonly buffer BufV { float16_t V[]; };
+layout(set = 0, binding = 3, std430) writeonly buffer BufOut { float16_t outBuf[]; };
+
+float inv_freq(uint pair_idx, float dim) {
+    return pow(10000.0, -float(2u * pair_idx) / dim);
+}
+
+void apply_rope(inout float x0, inout float x1, int t, int h, int w, uint pair_idx) {
+    float angle;
+    if (pair_idx < 8u) angle = float(t) * inv_freq(pair_idx, 16.0);
+    else if (pair_idx < 20u) angle = float(h) * inv_freq(pair_idx - 8u, 24.0);
+    else angle = float(w) * inv_freq(pair_idx - 20u, 24.0);
+    float c = cos(angle), s = sin(angle);
+    float r0 = x0 * c - x1 * s;
+    float r1 = x0 * s + x1 * c;
+    x0 = r0; x1 = r1;
+}
+
+void main() {
+    uint wid = gl_SubgroupID;
+    uint lane = gl_SubgroupInvocationID;
+    uint qx = gl_WorkGroupID.x * 4u + wid;
+    uint row_id = gl_WorkGroupID.y;
+    uint qh = gl_WorkGroupID.z;
+    if (qx >= uint(pc.W)) return;
+
+    uint kvh = qh / 4u;
+    uint qt_local = row_id / uint(pc.H);
+    uint qy = row_id - qt_local * uint(pc.H);
+    uint span = uint(pc.H * pc.W);
+    int qt_abs = (pc.NF - pc.QF) + int(qt_local);
+    float scale = inversesqrt(64.0) * 1.4426950408889634;
+
+    uint qi = qt_local * span + qy * uint(pc.W) + qx;
+    uint qo = qi * 512u + qh * 64u + lane * 2u;
+    float q0 = float(Q[qo + 0u]);
+    float q1 = float(Q[qo + 1u]);
+    apply_rope(q0, q1, qt_abs, int(qy), int(qx), lane);
+    q0 = float(float16_t(q0)) * scale;
+    q1 = float(float16_t(q1)) * scale;
+
+    int y_lo = max(0, int(qy) - pc.WH / 2);
+    int y_hi = min(pc.H, int(qy) + pc.WH / 2);
+    int x_lo = max(0, int(qx) - pc.WW / 2);
+    int x_hi = min(pc.W, int(qx) + pc.WW / 2);
+
+    float m_i = -1e30, l_i = 0.0, o0 = 0.0, o1 = 0.0;
+    for (int kt = 0; kt < pc.NF; ++kt) {
+        uint kt_base = uint(kt) * span;
+        for (int ky = y_lo; ky < y_hi; ++ky) {
+            for (int kx = x_lo; kx < x_hi; ++kx) {
+                uint ki = (kt_base + uint(ky * pc.W + kx)) * 128u + kvh * 64u + lane * 2u;
+                float k0 = float(K[ki + 0u]);
+                float k1 = float(K[ki + 1u]);
+                apply_rope(k0, k1, kt, ky, kx, lane);
+                k0 = float(float16_t(k0));
+                k1 = float(float16_t(k1));
+                float dot = subgroupAdd(q0 * k0 + q1 * k1);
+                float m_new = max(m_i, dot);
+                float alpha = exp2(m_i - m_new);
+                float p = exp2(dot - m_new);
+                l_i = l_i * alpha + p;
+                o0 = o0 * alpha + p * float(V[ki + 0u]);
+                o1 = o1 * alpha + p * float(V[ki + 1u]);
+                m_i = m_new;
+            }
+        }
+    }
+    float inv_l = 1.0 / max(l_i, 1e-20);
+    outBuf[qo + 0u] = float16_t(o0 * inv_l);
+    outBuf[qo + 1u] = float16_t(o1 * inv_l);
+}

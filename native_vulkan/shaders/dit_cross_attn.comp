@@ -1,0 +1,100 @@
+#version 460
+#extension GL_KHR_shader_subgroup_arithmetic : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+
+// DiT Cross-Attention: Q[M, 24, 128] x CK[512, 24, 128]^T -> softmax -> CV[512, 24, 128]
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    int M;
+    int KLEN;
+    int HEADS;
+} pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufQ { float16_t Q[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufCK { float16_t CK[]; };
+layout(set = 0, binding = 2, std430) readonly buffer BufCV { float16_t CV[]; };
+layout(set = 0, binding = 3, std430) writeonly buffer BufOut { float16_t outBuf[]; };
+
+const uint HD = 128u;
+const uint TILE_K = 32u;
+shared float16_t s_K[TILE_K * HD];
+shared float16_t s_V[TILE_K * HD];
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint wid = gl_SubgroupID;
+    uint lane = gl_SubgroupInvocationID;
+    uint qi = gl_WorkGroupID.x * 8u + wid;
+    uint head = gl_WorkGroupID.y;
+    bool valid_q = (qi < uint(pc.M));
+    uint stride_tok = uint(pc.HEADS) * HD;
+    float scale = inversesqrt(128.0) * 1.4426950408889634;
+
+    float q0 = 0.0, q1 = 0.0, q2 = 0.0, q3 = 0.0;
+    if (valid_q) {
+        uint qo = qi * stride_tok + head * HD + lane * 4u;
+        q0 = float(Q[qo + 0u]) * scale;
+        q1 = float(Q[qo + 1u]) * scale;
+        q2 = float(Q[qo + 2u]) * scale;
+        q3 = float(Q[qo + 3u]) * scale;
+    }
+
+    float m_i = -1e30;
+    float l_i = 0.0;
+    float o0 = 0.0, o1 = 0.0, o2 = 0.0, o3 = 0.0;
+
+    for (uint kbase = 0u; kbase < uint(pc.KLEN); kbase += TILE_K) {
+        uint kcount = min(TILE_K, uint(pc.KLEN) - kbase);
+        for (uint e = tid; e < kcount * (HD / 4u); e += 256u) {
+            uint kk = e / (HD / 4u);
+            uint d4 = (e % (HD / 4u)) * 4u;
+            uint ki = (kbase + kk) * stride_tok + head * HD + d4;
+            uint so = kk * HD + d4;
+            s_K[so + 0u] = CK[ki + 0u]; s_K[so + 1u] = CK[ki + 1u];
+            s_K[so + 2u] = CK[ki + 2u]; s_K[so + 3u] = CK[ki + 3u];
+            s_V[so + 0u] = CV[ki + 0u]; s_V[so + 1u] = CV[ki + 1u];
+            s_V[so + 2u] = CV[ki + 2u]; s_V[so + 3u] = CV[ki + 3u];
+        }
+        barrier();
+
+        if (valid_q) {
+            float scores[32];
+            float m_tile = -1e30;
+            for (uint kk = 0u; kk < kcount; ++kk) {
+                uint so = kk * HD + lane * 4u;
+                float dot = q0 * float(s_K[so + 0u]) + q1 * float(s_K[so + 1u])
+                          + q2 * float(s_K[so + 2u]) + q3 * float(s_K[so + 3u]);
+                dot = subgroupAdd(dot);
+                scores[kk] = dot;
+                m_tile = max(m_tile, dot);
+            }
+            float m_new = max(m_i, m_tile);
+            float alpha = exp2(m_i - m_new);
+            float l_new = l_i * alpha;
+            o0 *= alpha; o1 *= alpha; o2 *= alpha; o3 *= alpha;
+            for (uint kk = 0u; kk < kcount; ++kk) {
+                float p = exp2(scores[kk] - m_new);
+                l_new += p;
+                uint so = kk * HD + lane * 4u;
+                o0 += p * float(s_V[so + 0u]);
+                o1 += p * float(s_V[so + 1u]);
+                o2 += p * float(s_V[so + 2u]);
+                o3 += p * float(s_V[so + 3u]);
+            }
+            m_i = m_new;
+            l_i = l_new;
+        }
+        barrier();
+    }
+
+    if (valid_q) {
+        float inv_l = 1.0 / max(l_i, 1e-20);
+        uint oo = qi * stride_tok + head * HD + lane * 4u;
+        outBuf[oo + 0u] = float16_t(o0 * inv_l);
+        outBuf[oo + 1u] = float16_t(o1 * inv_l);
+        outBuf[oo + 2u] = float16_t(o2 * inv_l);
+        outBuf[oo + 3u] = float16_t(o3 * inv_l);
+    }
+}

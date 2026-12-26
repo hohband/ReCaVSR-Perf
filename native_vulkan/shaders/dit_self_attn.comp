@@ -1,0 +1,189 @@
+#version 460
+#extension GL_KHR_shader_subgroup_arithmetic : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+
+// DiT paired_local self-attention (FP16 storage, FP32 accumulation & online softmax)
+// Workgroup: 256 threads = 8 Wave32 subgroups, 1 subgroup per query token in row (qt, qy)
+// Grid: (cdiv(W, 8), H * QT, HEADS)
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    int H;
+    int W;
+    int QT;
+    int CAP;
+    int HEADS;
+    int WH;
+    int WW;
+    int TDIM;
+} pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufQ { float16_t Q[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufCK { float16_t CK[]; };
+layout(set = 0, binding = 2, std430) readonly buffer BufCV { float16_t CV[]; };
+layout(set = 0, binding = 3, std430) readonly buffer BufPK { float16_t PK[]; };
+layout(set = 0, binding = 4, std430) readonly buffer BufPV { float16_t PV[]; };
+layout(set = 0, binding = 5, std430) readonly buffer BufSlots { int slots[]; };
+layout(set = 0, binding = 6, std430) readonly buffer BufPPos { int ppos[]; };
+layout(set = 0, binding = 7, std430) readonly buffer BufQPos { int qpos[]; };
+layout(set = 0, binding = 8, std430) readonly buffer BufTCos { float tcos[]; };
+layout(set = 0, binding = 9, std430) readonly buffer BufTSin { float tsin[]; };
+layout(set = 0, binding = 10, std430) writeonly buffer BufOut { float16_t outBuf[]; };
+
+const uint HD = 128u;
+const uint TILE_K = 32u;
+
+shared float16_t s_K[TILE_K * HD];
+shared float16_t s_V[TILE_K * HD];
+shared float s_c[32];
+shared float s_s[32];
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint wid = gl_SubgroupID;          // 0..7
+    uint lane = gl_SubgroupInvocationID; // 0..31
+
+    uint qx_base = gl_WorkGroupID.x * 8u;
+    uint row_id = gl_WorkGroupID.y;
+    uint head = gl_WorkGroupID.z;
+    uint qt = row_id / uint(pc.H);
+    uint qy = row_id - qt * uint(pc.H);
+    uint qx = qx_base + wid;
+    bool valid_q = (qx < uint(pc.W));
+
+    uint span = uint(pc.H * pc.W);
+    uint stride_tok = uint(pc.HEADS) * HD;
+    int top = min(max(int(qy) - pc.WH / 2, 0), pc.H - pc.WH);
+    uint num_k = uint(pc.WH * pc.WW);
+    float scale = inversesqrt(128.0) * 1.4426950408889634;
+
+    float q0 = 0.0, q1 = 0.0, q2 = 0.0, q3 = 0.0;
+    if (valid_q) {
+        uint qi = qt * span + qy * uint(pc.W) + qx;
+        uint qoff = qi * stride_tok + head * HD + lane * 4u;
+        q0 = float(Q[qoff + 0u]);
+        q1 = float(Q[qoff + 1u]);
+        q2 = float(Q[qoff + 2u]);
+        q3 = float(Q[qoff + 3u]);
+        uint pos = uint(qpos[qt]);
+        uint half_t = uint(pc.TDIM) / 2u;
+        uint p0 = lane * 2u;
+        if (p0 < half_t) {
+            float c = tcos[pos * half_t + p0];
+            float s = tsin[pos * half_t + p0];
+            float r0 = q0 * c - q1 * s;
+            float r1 = q0 * s + q1 * c;
+            q0 = r0; q1 = r1;
+        }
+        uint p1 = p0 + 1u;
+        if (p1 < half_t) {
+            float c = tcos[pos * half_t + p1];
+            float s = tsin[pos * half_t + p1];
+            float r2 = q2 * c - q3 * s;
+            float r3 = q2 * s + q3 * c;
+            q2 = r2; q3 = r3;
+        }
+        q0 *= scale; q1 *= scale; q2 *= scale; q3 *= scale;
+    }
+
+    float m_i = -1e30;
+    float l_i = 0.0;
+    float o0 = 0.0, o1 = 0.0, o2 = 0.0, o3 = 0.0;
+    uint half_t = uint(pc.TDIM) / 2u;
+
+    for (int plane = 0; plane < pc.CAP + pc.QT; ++plane) {
+        bool is_past = (plane < pc.CAP);
+        int slot = is_past ? slots[plane] : (plane - pc.CAP);
+        if (slot < 0) continue;
+        uint tpos = uint(is_past ? ppos[plane] : qpos[slot]);
+
+        if (tid < half_t) {
+            s_c[tid] = tcos[tpos * half_t + tid];
+            s_s[tid] = tsin[tpos * half_t + tid];
+        }
+        barrier();
+
+        uint plane_base = uint(slot) * span;
+        for (uint kbase = 0u; kbase < num_k; kbase += TILE_K) {
+            uint kcount = min(TILE_K, num_k - kbase);
+            for (uint e = tid; e < kcount * (HD / 4u); e += 256u) {
+                uint kk = e / (HD / 4u);
+                uint d4 = (e % (HD / 4u)) * 4u;
+                uint kp = kbase + kk;
+                uint ky = uint(top) + kp / uint(pc.WW);
+                uint kx = kp % uint(pc.WW);
+                uint ki = (plane_base + ky * uint(pc.W) + kx) * stride_tok + head * HD + d4;
+                float k0 = float(is_past ? PK[ki + 0u] : CK[ki + 0u]);
+                float k1 = float(is_past ? PK[ki + 1u] : CK[ki + 1u]);
+                float k2 = float(is_past ? PK[ki + 2u] : CK[ki + 2u]);
+                float k3 = float(is_past ? PK[ki + 3u] : CK[ki + 3u]);
+                uint p0 = d4 / 2u;
+                if (p0 < half_t) {
+                    float c = s_c[p0], s = s_s[p0];
+                    float t0 = k0 * c - k1 * s;
+                    float t1 = k0 * s + k1 * c;
+                    k0 = t0; k1 = t1;
+                }
+                uint p1 = p0 + 1u;
+                if (p1 < half_t) {
+                    float c = s_c[p1], s = s_s[p1];
+                    float t2 = k2 * c - k3 * s;
+                    float t3 = k2 * s + k3 * c;
+                    k2 = t2; k3 = t3;
+                }
+                uint so = kk * HD + d4;
+                s_K[so + 0u] = float16_t(k0);
+                s_K[so + 1u] = float16_t(k1);
+                s_K[so + 2u] = float16_t(k2);
+                s_K[so + 3u] = float16_t(k3);
+                s_V[so + 0u] = is_past ? PV[ki + 0u] : CV[ki + 0u];
+                s_V[so + 1u] = is_past ? PV[ki + 1u] : CV[ki + 1u];
+                s_V[so + 2u] = is_past ? PV[ki + 2u] : CV[ki + 2u];
+                s_V[so + 3u] = is_past ? PV[ki + 3u] : CV[ki + 3u];
+            }
+            barrier();
+
+            if (valid_q) {
+                float scores[32];
+                float m_tile = -1e30;
+                for (uint kk = 0u; kk < kcount; ++kk) {
+                    uint so = kk * HD + lane * 4u;
+                    float dot = q0 * float(s_K[so + 0u])
+                              + q1 * float(s_K[so + 1u])
+                              + q2 * float(s_K[so + 2u])
+                              + q3 * float(s_K[so + 3u]);
+                    dot = subgroupAdd(dot);
+                    scores[kk] = dot;
+                    m_tile = max(m_tile, dot);
+                }
+                float m_new = max(m_i, m_tile);
+                float alpha = exp2(m_i - m_new);
+                float l_new = l_i * alpha;
+                o0 *= alpha; o1 *= alpha; o2 *= alpha; o3 *= alpha;
+                for (uint kk = 0u; kk < kcount; ++kk) {
+                    float p = exp2(scores[kk] - m_new);
+                    l_new += p;
+                    uint so = kk * HD + lane * 4u;
+                    o0 += p * float(s_V[so + 0u]);
+                    o1 += p * float(s_V[so + 1u]);
+                    o2 += p * float(s_V[so + 2u]);
+                    o3 += p * float(s_V[so + 3u]);
+                }
+                m_i = m_new;
+                l_i = l_new;
+            }
+            barrier();
+        }
+    }
+
+    if (valid_q) {
+        float inv_l = 1.0 / max(l_i, 1e-20);
+        uint qi = qt * span + qy * uint(pc.W) + qx;
+        uint ooff = qi * stride_tok + head * HD + lane * 4u;
+        outBuf[ooff + 0u] = float16_t(o0 * inv_l);
+        outBuf[ooff + 1u] = float16_t(o1 * inv_l);
+        outBuf[ooff + 2u] = float16_t(o2 * inv_l);
+        outBuf[ooff + 3u] = float16_t(o3 * inv_l);
+    }
+}

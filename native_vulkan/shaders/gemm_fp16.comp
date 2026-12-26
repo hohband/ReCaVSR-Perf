@@ -1,0 +1,110 @@
+#version 460
+#extension GL_KHR_memory_scope_semantics : enable
+#extension GL_KHR_cooperative_matrix : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+
+// RDNA4 Cooperative Matrix FP16 GEMM (C[M,N] = A[M,K] @ B[N,K]^T + bias[N])
+// Workgroup: 64 threads = 2 RDNA4 Wave32 subgroups
+// Tile: BM=32, BN=64, BK=32 (each wave computes 16x64 or 32x32)
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    int M;
+    int N;
+    int K;
+    int epi; // 0=none, 1=bias, 2=bias+gelu, 3=bias+add, 4=bias+gate*add
+} pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufA { float16_t A[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufB { float16_t B[]; };
+layout(set = 0, binding = 2, std430) readonly buffer BufBias { float bias[]; };
+layout(set = 0, binding = 3, std430) readonly buffer BufGate { float gate[]; };
+layout(set = 0, binding = 4, std430) buffer BufC { float16_t C[]; };
+
+const uint BM = 32;
+const uint BN = 64;
+const uint BK = 32;
+
+shared float16_t smemA[BM * BK];
+shared float16_t smemB[BN * BK];
+shared float smemC[BM * BN];
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint wid = tid / 32u;  // 0 or 1
+    uint block_m = gl_WorkGroupID.y * BM;
+    uint block_n = gl_WorkGroupID.x * BN;
+    if (block_m >= uint(pc.M) || block_n >= uint(pc.N)) return;
+
+    // Each wave computes 2x2 coopmat<float, 16, 16, 16> along N:
+    //   wave 0 -> rows [0..15], cols [0..63] (4 tiles of 16x16)
+    //   wave 1 -> rows [16..31], cols [0..63]
+    uint wm = wid * 16u;
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc0 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc1 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc2 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc3 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+
+    for (uint k0 = 0; k0 < uint(pc.K); k0 += BK) {
+        // Load A [BM, BK] = 1024 fp16 (64 threads -> 16 elems/thread)
+        for (uint e = tid; e < BM * BK; e += 64u) {
+            uint r = e / BK;
+            uint c = e % BK;
+            uint gm = block_m + r;
+            uint gk = k0 + c;
+            smemA[e] = (gm < uint(pc.M) && gk < uint(pc.K)) ? A[gm * uint(pc.K) + gk] : float16_t(0.0);
+        }
+        // Load B [BN, BK] = 2048 fp16 (64 threads -> 32 elems/thread)
+        for (uint e = tid; e < BN * BK; e += 64u) {
+            uint r = e / BK;
+            uint c = e % BK;
+            uint gn = block_n + r;
+            uint gk = k0 + c;
+            smemB[e] = (gn < uint(pc.N) && gk < uint(pc.K)) ? B[gn * uint(pc.K) + gk] : float16_t(0.0);
+        }
+        barrier();
+
+        for (uint ks = 0; ks < BK; ks += 16u) {
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> matA;
+            coopMatLoad(matA, smemA, wm * BK + ks, BK, gl_CooperativeMatrixLayoutRowMajor);
+
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> matB0, matB1, matB2, matB3;
+            coopMatLoad(matB0, smemB,  0u * BK + ks, BK, gl_CooperativeMatrixLayoutColumnMajor);
+            coopMatLoad(matB1, smemB, 16u * BK + ks, BK, gl_CooperativeMatrixLayoutColumnMajor);
+            coopMatLoad(matB2, smemB, 32u * BK + ks, BK, gl_CooperativeMatrixLayoutColumnMajor);
+            coopMatLoad(matB3, smemB, 48u * BK + ks, BK, gl_CooperativeMatrixLayoutColumnMajor);
+
+            acc0 = coopMatMulAdd(matA, matB0, acc0);
+            acc1 = coopMatMulAdd(matA, matB1, acc1);
+            acc2 = coopMatMulAdd(matA, matB2, acc2);
+            acc3 = coopMatMulAdd(matA, matB3, acc3);
+        }
+        barrier();
+    }
+
+    coopMatStore(acc0, smemC, wm * BN +  0u, BN, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatStore(acc1, smemC, wm * BN + 16u, BN, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatStore(acc2, smemC, wm * BN + 32u, BN, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatStore(acc3, smemC, wm * BN + 48u, BN, gl_CooperativeMatrixLayoutRowMajor);
+    barrier();
+
+    for (uint e = tid; e < BM * BN; e += 64u) {
+        uint r = e / BN;
+        uint c = e % BN;
+        uint gm = block_m + r;
+        uint gn = block_n + c;
+        if (gm < uint(pc.M) && gn < uint(pc.N)) {
+            float v = smemC[e];
+            if (pc.epi >= 1) v += bias[gn];
+            if (pc.epi == 2) {
+                float x3 = v * v * v;
+                v = 0.5 * v * (1.0 + tanh(0.7978845608 * (v + 0.044715 * x3)));
+            }
+            uint idx = gm * uint(pc.N) + gn;
+            if (pc.epi == 3) v += float(C[idx]);
+            else if (pc.epi == 4) v = float(C[idx]) + v * gate[gn];
+            C[idx] = float16_t(v);
+        }
+    }
+}

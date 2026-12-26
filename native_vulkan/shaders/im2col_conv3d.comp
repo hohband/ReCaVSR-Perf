@@ -1,0 +1,70 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+
+// Coalesced CausalConv3d im2col shader (exact match to native_cuda/kernels_ops.cuh)
+// Weight is packed [C_out, 4, 3, 3, C_in] -> output row is [36 * C_in]
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    int row_offset;
+    int hist_len;
+    int seen_frames;
+    int T_cur;
+    int H;
+    int W;
+    int C_in;
+    int t_stride;
+    int s_stride;
+    int OH;
+    int OW;
+} pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufX { float16_t x[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufH { float16_t hist[]; };
+layout(set = 0, binding = 2, std430) writeonly buffer BufCol { float16_t col_out[]; };
+
+void main() {
+    int next_endpoint = ((pc.seen_frames + pc.t_stride - 1) / pc.t_stride) * pc.t_stride;
+    int out_idx = pc.row_offset + int(gl_WorkGroupID.x);
+    int ox = out_idx % pc.OW;
+    int tmp = out_idx / pc.OW;
+    int oy = tmp % pc.OH;
+    int ot = tmp / pc.OH;
+
+    int t_end = next_endpoint + ot * pc.t_stride;
+    int comb_start = pc.seen_frames - pc.hist_len;
+    uint K_full = uint(pc.C_in) * 36u;
+    uint dst_base = gl_WorkGroupID.x * K_full;
+
+    for (int tap = 0; tap < 36; ++tap) {
+        int kt = tap / 9;
+        int rem = tap - kt * 9;
+        int kh = rem / 3;
+        int kw = rem - kh * 3;
+        int iy = oy * pc.s_stride + kh - 1;
+        int ix = ox * pc.s_stride + kw - 1;
+        bool sp_ok = (iy >= 0 && iy < pc.H && ix >= 0 && ix < pc.W);
+        uint dst_tap = dst_base + uint(tap) * uint(pc.C_in);
+        if (sp_ok) {
+            int t_abs = max(t_end - 3 + kt, 0);
+            int local_t = t_abs - comb_start;
+            if (local_t < pc.hist_len && pc.hist_len > 0) {
+                uint sb = uint((local_t * pc.H + iy) * pc.W + ix) * uint(pc.C_in);
+                for (uint ci = gl_LocalInvocationID.x; ci < uint(pc.C_in); ci += 256u) {
+                    col_out[dst_tap + ci] = hist[sb + ci];
+                }
+            } else {
+                int xt = local_t - pc.hist_len;
+                uint sb = uint((xt * pc.H + iy) * pc.W + ix) * uint(pc.C_in);
+                for (uint ci = gl_LocalInvocationID.x; ci < uint(pc.C_in); ci += 256u) {
+                    col_out[dst_tap + ci] = x[sb + ci];
+                }
+            }
+        } else {
+            for (uint ci = gl_LocalInvocationID.x; ci < uint(pc.C_in); ci += 256u) {
+                col_out[dst_tap + ci] = float16_t(0.0);
+            }
+        }
+    }
+}

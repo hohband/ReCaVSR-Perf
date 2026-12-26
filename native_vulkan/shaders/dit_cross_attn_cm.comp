@@ -1,0 +1,145 @@
+#version 460
+#extension GL_KHR_memory_scope_semantics : enable
+#extension GL_KHR_shader_subgroup_basic : enable
+#extension GL_KHR_shader_subgroup_arithmetic : enable
+#extension GL_KHR_cooperative_matrix : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+
+// RDNA4 Cooperative Matrix (Wave32) DiT Cross-Attention (KLEN=512, HD=128)
+layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC { int M; int KLEN; int HEADS; } pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufQ { float16_t Q[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufCK { float16_t CK[]; };
+layout(set = 0, binding = 2, std430) readonly buffer BufCV { float16_t CV[]; };
+layout(set = 0, binding = 3, std430) writeonly buffer BufOut { float16_t outBuf[]; };
+
+const uint HD = 128u;
+const uint TILE_K = 32u;
+
+shared float16_t s_Q[4u * 16u * HD];
+shared float16_t s_K[TILE_K * HD];
+shared float16_t s_V[TILE_K * HD];
+shared float s_S[4u * 16u * TILE_K];
+shared float16_t s_P[4u * 16u * TILE_K];
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint wid = gl_SubgroupID;
+    uint lane = gl_SubgroupInvocationID;
+    uint q_base = gl_WorkGroupID.x * 64u + wid * 16u;
+    uint head = gl_WorkGroupID.y;
+    uint stride_tok = uint(pc.HEADS) * HD;
+    float scale = inversesqrt(128.0) * 1.4426950408889634;
+
+    uint qb = wid * 16u * HD;
+    for (uint r = 0u; r < 16u; ++r) {
+        uint qi = q_base + r;
+        uint d4 = lane * 4u;
+        if (qi < uint(pc.M)) {
+            uint qo = qi * stride_tok + head * HD + d4;
+            s_Q[qb + r * HD + d4 + 0u] = float16_t(float(Q[qo + 0u]) * scale);
+            s_Q[qb + r * HD + d4 + 1u] = float16_t(float(Q[qo + 1u]) * scale);
+            s_Q[qb + r * HD + d4 + 2u] = float16_t(float(Q[qo + 2u]) * scale);
+            s_Q[qb + r * HD + d4 + 3u] = float16_t(float(Q[qo + 3u]) * scale);
+        } else {
+            s_Q[qb + r * HD + d4 + 0u] = float16_t(0.0); s_Q[qb + r * HD + d4 + 1u] = float16_t(0.0);
+            s_Q[qb + r * HD + d4 + 2u] = float16_t(0.0); s_Q[qb + r * HD + d4 + 3u] = float16_t(0.0);
+        }
+    }
+    subgroupBarrier();
+
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> mQ[8];
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> mO[8];
+    for (uint kc = 0u; kc < 8u; ++kc) {
+        coopMatLoad(mQ[kc], s_Q, qb + kc * 16u, HD, gl_CooperativeMatrixLayoutRowMajor);
+        mO[kc] = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+    }
+
+    float m_row[16], l_row[16];
+    for (int i = 0; i < 16; ++i) { m_row[i] = -1e30; l_row[i] = 0.0; }
+    uint sb = wid * 16u * TILE_K;
+
+    for (uint kbase = 0u; kbase < uint(pc.KLEN); kbase += TILE_K) {
+        uint kcount = min(TILE_K, uint(pc.KLEN) - kbase);
+        for (uint e = tid; e < TILE_K * (HD / 4u); e += 128u) {
+            uint kk = e >> 5u, d4 = (e & 31u) << 2u, so = kk * HD + d4;
+            if (kk < kcount) {
+                uint ki = (kbase + kk) * stride_tok + head * HD + d4;
+                s_K[so + 0u] = CK[ki + 0u]; s_K[so + 1u] = CK[ki + 1u];
+                s_K[so + 2u] = CK[ki + 2u]; s_K[so + 3u] = CK[ki + 3u];
+                s_V[so + 0u] = CV[ki + 0u]; s_V[so + 1u] = CV[ki + 1u];
+                s_V[so + 2u] = CV[ki + 2u]; s_V[so + 3u] = CV[ki + 3u];
+            } else {
+                s_K[so + 0u] = float16_t(0.0); s_K[so + 1u] = float16_t(0.0);
+                s_K[so + 2u] = float16_t(0.0); s_K[so + 3u] = float16_t(0.0);
+                s_V[so + 0u] = float16_t(0.0); s_V[so + 1u] = float16_t(0.0);
+                s_V[so + 2u] = float16_t(0.0); s_V[so + 3u] = float16_t(0.0);
+            }
+        }
+        barrier();
+
+        coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> s0 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+        coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> s1 = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+        for (uint kc = 0u; kc < 8u; ++kc) {
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> k0, k1;
+            coopMatLoad(k0, s_K,  0u * HD + kc * 16u, HD, gl_CooperativeMatrixLayoutColumnMajor);
+            coopMatLoad(k1, s_K, 16u * HD + kc * 16u, HD, gl_CooperativeMatrixLayoutColumnMajor);
+            s0 = coopMatMulAdd(mQ[kc], k0, s0);
+            s1 = coopMatMulAdd(mQ[kc], k1, s1);
+        }
+        coopMatStore(s0, s_S, sb +  0u, TILE_K, gl_CooperativeMatrixLayoutRowMajor);
+        coopMatStore(s1, s_S, sb + 16u, TILE_K, gl_CooperativeMatrixLayoutRowMajor);
+        subgroupBarrier();
+
+        float a_row[16];
+        for (uint r = 0u; r < 16u; ++r) {
+            float sv = (lane < kcount) ? s_S[sb + r * TILE_K + lane] : -1e30;
+            float rm = subgroupMax(sv);
+            float mn = max(m_row[r], rm);
+            float alpha = exp2(m_row[r] - mn);
+            float p = (lane < kcount) ? exp2(sv - mn) : 0.0;
+            float rs = subgroupAdd(p);
+            s_P[sb + r * TILE_K + lane] = float16_t(p);
+            m_row[r] = mn; l_row[r] = l_row[r] * alpha + rs; a_row[r] = alpha;
+        }
+        subgroupBarrier();
+
+        for (uint dc = 0u; dc < 8u; dc += 2u) {
+            coopMatStore(mO[dc],     s_S, sb +  0u, TILE_K, gl_CooperativeMatrixLayoutRowMajor);
+            coopMatStore(mO[dc + 1], s_S, sb + 16u, TILE_K, gl_CooperativeMatrixLayoutRowMajor);
+            subgroupBarrier();
+            for (uint r = 0u; r < 16u; ++r) s_S[sb + r * TILE_K + lane] *= a_row[r];
+            subgroupBarrier();
+            coopMatLoad(mO[dc],     s_S, sb +  0u, TILE_K, gl_CooperativeMatrixLayoutRowMajor);
+            coopMatLoad(mO[dc + 1], s_S, sb + 16u, TILE_K, gl_CooperativeMatrixLayoutRowMajor);
+        }
+        coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> p0, p1;
+        coopMatLoad(p0, s_P, sb +  0u, TILE_K, gl_CooperativeMatrixLayoutRowMajor);
+        coopMatLoad(p1, s_P, sb + 16u, TILE_K, gl_CooperativeMatrixLayoutRowMajor);
+        for (uint dc = 0u; dc < 8u; ++dc) {
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> v0, v1;
+            coopMatLoad(v0, s_V,  0u * HD + dc * 16u, HD, gl_CooperativeMatrixLayoutRowMajor);
+            coopMatLoad(v1, s_V, 16u * HD + dc * 16u, HD, gl_CooperativeMatrixLayoutRowMajor);
+            mO[dc] = coopMatMulAdd(p0, v0, mO[dc]);
+            mO[dc] = coopMatMulAdd(p1, v1, mO[dc]);
+        }
+        barrier();
+    }
+
+    for (uint dc = 0u; dc < 8u; dc += 2u) {
+        coopMatStore(mO[dc],     s_S, sb +  0u, TILE_K, gl_CooperativeMatrixLayoutRowMajor);
+        coopMatStore(mO[dc + 1], s_S, sb + 16u, TILE_K, gl_CooperativeMatrixLayoutRowMajor);
+        subgroupBarrier();
+        for (uint r = 0u; r < 16u; ++r) {
+            uint qi = q_base + r;
+            if (qi < uint(pc.M)) {
+                float inv_l = 1.0 / max(l_row[r], 1e-20);
+                outBuf[qi * stride_tok + head * HD + dc * 16u + lane] = float16_t(s_S[sb + r * TILE_K + lane] * inv_l);
+            }
+        }
+        subgroupBarrier();
+    }
+}

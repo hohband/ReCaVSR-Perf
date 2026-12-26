@@ -1,0 +1,47 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+#extension GL_EXT_shader_8bit_storage : enable
+
+// Vectorized per-row INT8 -> FP16 dequantizer (16 int8 -> 2 uvec4 fp16 per thread!)
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    uint N;
+    uint K; // assumed multiple of 16 (true for all DiT & LQ matrices!)
+} pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufW { uvec4 W16[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufS { float scale[]; };
+layout(set = 0, binding = 2, std430) writeonly buffer BufOut { uvec4 O8[]; };
+
+uint pack_2_f16(float a, float b) {
+    return packFloat2x16(f16vec2(float16_t(a), float16_t(b)));
+}
+
+int s8(uint word, uint byte_idx) {
+    return bitfieldExtract(int(word), int(byte_idx * 8u), 8);
+}
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    uint K16 = pc.K >> 4u;
+    uint total = pc.N * K16;
+    if (idx >= total) return;
+    uint n = idx / K16;
+    float sc = scale[n];
+    uvec4 w = W16[idx];
+
+    uint o0 = pack_2_f16(float(s8(w.x, 0u)) * sc, float(s8(w.x, 1u)) * sc);
+    uint o1 = pack_2_f16(float(s8(w.x, 2u)) * sc, float(s8(w.x, 3u)) * sc);
+    uint o2 = pack_2_f16(float(s8(w.y, 0u)) * sc, float(s8(w.y, 1u)) * sc);
+    uint o3 = pack_2_f16(float(s8(w.y, 2u)) * sc, float(s8(w.y, 3u)) * sc);
+    uint o4 = pack_2_f16(float(s8(w.z, 0u)) * sc, float(s8(w.z, 1u)) * sc);
+    uint o5 = pack_2_f16(float(s8(w.z, 2u)) * sc, float(s8(w.z, 3u)) * sc);
+    uint o6 = pack_2_f16(float(s8(w.w, 0u)) * sc, float(s8(w.w, 1u)) * sc);
+    uint o7 = pack_2_f16(float(s8(w.w, 2u)) * sc, float(s8(w.w, 3u)) * sc);
+
+    O8[idx * 2u + 0u] = uvec4(o0, o1, o2, o3);
+    O8[idx * 2u + 1u] = uvec4(o4, o5, o6, o7);
+}

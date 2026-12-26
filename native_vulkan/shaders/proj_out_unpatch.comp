@@ -1,0 +1,48 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+
+// Exact FP32 proj_out + unpatch (c = col % 48, pw = (col/48)&1, ph = (col/96)&1) + residual + recycle!
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    int M;
+    int T;
+    int LH;
+    int LW;
+} pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufN { float16_t norm_h[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufW { float weight[]; };
+layout(set = 0, binding = 2, std430) readonly buffer BufB { float bias[]; };
+layout(set = 0, binding = 3, std430) readonly buffer BufNoise { float noise[]; };
+layout(set = 0, binding = 4, std430) writeonly buffer BufRes { float result[]; };
+layout(set = 0, binding = 5, std430) writeonly buffer BufRec { float16_t recycle[]; };
+
+void main() {
+    int row = int(gl_WorkGroupID.x);
+    int col = int(gl_WorkGroupID.y * 64u + gl_LocalInvocationID.x);
+    if (row >= pc.M || col >= 192) return;
+    uint hb = uint(row) * 3072u;
+    uint wb = uint(col) * 3072u;
+    float acc = bias[col];
+    for (uint k = 0u; k < 3072u; ++k) {
+        acc += float(norm_h[hb + k]) * weight[wb + k];
+    }
+    int TH = pc.LH / 2, TW = pc.LW / 2;
+    int x = row % TW;
+    int tmp = row / TW;
+    int y = tmp % TH;
+    int t = tmp / TH;
+    int c = col % 48;
+    int pw = (col / 48) & 1;
+    int ph = (col / 96) & 1;
+    int out_idx = ((c * pc.T + t) * pc.LH + (y * 2 + ph)) * pc.LW + (x * 2 + pw);
+    float val = noise[out_idx] - acc;
+    result[out_idx] = val;
+    if (t >= pc.T - 2) {
+        int rt = t - (pc.T - 2);
+        int rec_idx = ((c * 2 + rt) * pc.LH + (y * 2 + ph)) * pc.LW + (x * 2 + pw);
+        recycle[rec_idx] = float16_t(val);
+    }
+}

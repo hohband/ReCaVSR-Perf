@@ -1,0 +1,104 @@
+#version 460
+#extension GL_KHR_memory_scope_semantics : enable
+#extension GL_KHR_shader_subgroup_basic : enable
+#extension GL_KHR_cooperative_matrix : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+
+// RDNA4 (Wave32) High-Throughput Cooperative Matrix FP16 GEMM
+// Tile: BM=128, BN=128, BK=32, 8 Wave32 subgroups (256 threads)
+//   Cuts B global bandwidth in HALF vs BM=64 while keeping 2x4 coopmat/wave!
+//   28 KB total LDS -> high occupancy on RDNA4!
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC { int M; int N; int K; int epi; } pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufA { uvec4 A4[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufB { uvec4 B4[]; };
+layout(set = 0, binding = 2, std430) readonly buffer BufBias { float bias[]; };
+layout(set = 0, binding = 3, std430) readonly buffer BufGate { float gate[]; };
+layout(set = 0, binding = 4, std430) buffer BufC { float16_t C[]; };
+
+const uint BM = 128u;
+const uint BN = 128u;
+const uint BK = 32u;
+const uint BK4 = 4u;
+const uint SMEM_STRIDE4 = 5u;
+
+shared uvec4 smemA4[BM * SMEM_STRIDE4];
+shared uvec4 smemB4[BN * SMEM_STRIDE4];
+shared float smemC[8 * 16 * 16];
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint wid = gl_SubgroupID;          // 0..7
+    uint wy = wid >> 1u;               // 0..3 (32 rows each)
+    uint wx = wid & 1u;                // 0..1 (64 cols each)
+    uint block_m = gl_WorkGroupID.y * BM;
+    uint block_n = gl_WorkGroupID.x * BN;
+    if (block_m >= uint(pc.M) || block_n >= uint(pc.N)) return;
+
+    uint K4 = uint(pc.K) >> 3u;
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc[2][4];
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < 4; ++j)
+            acc[i][j] = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+
+    uint n_kt = (uint(pc.K) + BK - 1u) / BK;
+    for (uint kt = 0u; kt < n_kt; ++kt) {
+        uint k0_4 = kt * BK4;
+        for (uint e = tid; e < BM * BK4; e += 256u) {
+            uint r = e >> 2u; uint c4 = e & 3u;
+            uint gm = block_m + r; uint gk4 = k0_4 + c4;
+            smemA4[r * SMEM_STRIDE4 + c4] = (gm < uint(pc.M) && gk4 < K4) ? A4[gm * K4 + gk4] : uvec4(0u);
+        }
+        for (uint e = tid; e < BN * BK4; e += 256u) {
+            uint r = e >> 2u; uint c4 = e & 3u;
+            uint gn = block_n + r; uint gk4 = k0_4 + c4;
+            smemB4[r * SMEM_STRIDE4 + c4] = (gn < uint(pc.N) && gk4 < K4) ? B4[gn * K4 + gk4] : uvec4(0u);
+        }
+        barrier();
+
+        for (uint ks4 = 0u; ks4 < BK4; ks4 += 2u) {
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> mA[2];
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> mB[4];
+            coopMatLoad(mA[0], smemA4, (wy * 32u) * SMEM_STRIDE4 + ks4, SMEM_STRIDE4, gl_CooperativeMatrixLayoutRowMajor);
+            coopMatLoad(mA[1], smemA4, (wy * 32u + 16u) * SMEM_STRIDE4 + ks4, SMEM_STRIDE4, gl_CooperativeMatrixLayoutRowMajor);
+            for (uint ni = 0u; ni < 4u; ++ni) {
+                coopMatLoad(mB[ni], smemB4, (wx * 64u + ni * 16u) * SMEM_STRIDE4 + ks4, SMEM_STRIDE4, gl_CooperativeMatrixLayoutColumnMajor);
+            }
+            for (uint mi = 0u; mi < 2u; ++mi)
+                for (uint ni = 0u; ni < 4u; ++ni)
+                    acc[mi][ni] = coopMatMulAdd(mA[mi], mB[ni], acc[mi][ni]);
+        }
+        barrier();
+    }
+
+    uint lane = gl_SubgroupInvocationID;
+    uint wbase = wid * 256u;
+    for (uint mi = 0u; mi < 2u; ++mi) {
+        uint gm0 = block_m + wy * 32u + mi * 16u;
+        for (uint ni = 0u; ni < 4u; ++ni) {
+            uint gn0 = block_n + wx * 64u + ni * 16u;
+            coopMatStore(acc[mi][ni], smemC, wbase, 16u, gl_CooperativeMatrixLayoutRowMajor);
+            subgroupBarrier();
+            for (uint e = lane; e < 256u; e += 32u) {
+                uint r = e >> 4u, c = e & 15u;
+                uint gm = gm0 + r, gn = gn0 + c;
+                if (gm < uint(pc.M) && gn < uint(pc.N)) {
+                    float v = smemC[wbase + e];
+                    if (pc.epi >= 1) v += bias[gn];
+                    if (pc.epi == 2) {
+                        float x3 = v * v * v;
+                        v = 0.5 * v * (1.0 + tanh(0.7978845608 * (v + 0.044715 * x3)));
+                    }
+                    uint idx = gm * uint(pc.N) + gn;
+                    if (pc.epi == 3) v += float(C[idx]);
+                    else if (pc.epi == 4) v = float(C[idx]) + v * gate[gn];
+                    C[idx] = float16_t(v);
+                }
+            }
+            subgroupBarrier();
+        }
+    }
+}

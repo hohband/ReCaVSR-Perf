@@ -1,0 +1,77 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+#extension GL_EXT_shader_16bit_storage : enable
+
+// Unified LayerNorm + RMSNorm shader:
+//   mode=0: affine-free LayerNorm + (1+scale)+shift -> FP16
+//   mode=1: affine LayerNorm (gamma, beta) -> FP16
+//   mode=2: RMSNorm across D (weight) -> FP16 (from strided src)
+//   mode=3: RMSNorm across D + SiLU (for LQ4xProj)
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    int rows;
+    int D;
+    int src_stride;
+    int src_off;
+    int mode;
+    float eps;
+} pc;
+
+layout(set = 0, binding = 0, std430) readonly buffer BufIn { float16_t src[]; };
+layout(set = 0, binding = 1, std430) readonly buffer BufA { float pA[]; }; // shift or gamma or weight
+layout(set = 0, binding = 2, std430) readonly buffer BufB { float pB[]; }; // scale or beta
+layout(set = 0, binding = 3, std430) writeonly buffer BufOut { float16_t dst[]; };
+
+shared float s_sum[256];
+shared float s_sq[256];
+
+void main() {
+    uint row = gl_WorkGroupID.x;
+    if (row >= uint(pc.rows)) return;
+    uint tid = gl_LocalInvocationID.x;
+    uint sbase = row * uint(pc.src_stride) + uint(pc.src_off);
+    uint dbase = row * uint(pc.D);
+
+    float sum = 0.0;
+    float sq = 0.0;
+    for (uint i = tid; i < uint(pc.D); i += 256u) {
+        float v = float(src[sbase + i]);
+        sum += v;
+        sq += v * v;
+    }
+    s_sum[tid] = sum;
+    s_sq[tid] = sq;
+    barrier();
+    for (uint s = 128u; s > 0u; s >>= 1u) {
+        if (tid < s) {
+            s_sum[tid] += s_sum[tid + s];
+            s_sq[tid] += s_sq[tid + s];
+        }
+        barrier();
+    }
+    float mean = s_sum[0] / float(pc.D);
+    float inv_std;
+    if (pc.mode <= 1) {
+        float var = max(s_sq[0] / float(pc.D) - mean * mean, 0.0);
+        inv_std = inversesqrt(var + pc.eps);
+    } else {
+        inv_std = inversesqrt(s_sq[0] / float(pc.D) + pc.eps);
+    }
+
+    for (uint i = tid; i < uint(pc.D); i += 256u) {
+        float v = float(src[sbase + i]);
+        if (pc.mode == 0) {
+            v = (v - mean) * inv_std * (1.0 + pB[i]) + pA[i];
+        } else if (pc.mode == 1) {
+            v = (v - mean) * inv_std * pA[i] + pB[i];
+        } else if (pc.mode == 2) {
+            v = v * inv_std * pA[i];
+        } else {
+            v = v * inv_std * pA[i];
+            v = float(float16_t(v));
+            v = v / (1.0 + exp(-v));
+        }
+        dst[dbase + i] = float16_t(v);
+    }
+}
