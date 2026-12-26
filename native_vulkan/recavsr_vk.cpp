@@ -436,8 +436,8 @@ struct KVLayer {
 };
 
 int main(int argc, char** argv) {
-    std::string wbin, manifest, spv_dir, lr_up, noise_dir, out_bin, gemm_spv = "gemm_w8a16_cm.spv";
-    int warmups = 1, runs = 2, gemm_bm = 128;
+    std::string wbin, manifest, spv_dir, lr_up, noise_dir, out_bin, gemm_spv = "gemm_w8a16_cm.spv", sa_spv = "dit_self_attn_cm.spv", fa_spv = "flash_local_attn_cm.spv";
+    int warmups = 1, runs = 2, gemm_bm = 128, sa_rows = 1, fa_rows = 1;
     bool prof_flag = false;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -449,6 +449,10 @@ int main(int argc, char** argv) {
         else if (a == "--out" && i + 1 < argc) out_bin = argv[++i];
         else if (a == "--gemm" && i + 1 < argc) gemm_spv = argv[++i];
         else if (a == "--bm" && i + 1 < argc) gemm_bm = atoi(argv[++i]);
+        else if (a == "--sa" && i + 1 < argc) sa_spv = argv[++i];
+        else if (a == "--sa-rows" && i + 1 < argc) sa_rows = atoi(argv[++i]);
+        else if (a == "--fa" && i + 1 < argc) fa_spv = argv[++i];
+        else if (a == "--fa-rows" && i + 1 < argc) fa_rows = atoi(argv[++i]);
         else if (a == "--profile") prof_flag = true;
         else if (a == "--warmups" && i + 1 < argc) warmups = atoi(argv[++i]);
         else if (a == "--runs" && i + 1 < argc) runs = atoi(argv[++i]);
@@ -541,7 +545,9 @@ int main(int argc, char** argv) {
     // Note: Fused W8A16 GEMM eliminates the 84 MiB d_w_stage buffer!
     auto d_hidden   = vk.alloc_buf((VkDeviceSize)MAX_M * D * 2, US, DEV_FLAGS);          // 42.2 MiB
     auto d_norm     = vk.alloc_buf((VkDeviceSize)MAX_M * D * 2, US, DEV_FLAGS);          // 42.2 MiB
-    auto d_qkv      = vk.alloc_buf((VkDeviceSize)MAX_M * D * 3 * 2, US, DEV_FLAGS);      // 126.6 MiB
+    // Allocate d_lq_u (147.7 MiB) and alias d_qkv (126.6 MiB) onto it — saves 126.6 MiB cleanly!
+    auto d_lq_u     = vk.alloc_buf((VkDeviceSize)21 * FD_SPAN * 768 * 2, US, DEV_FLAGS); // 147.7 MiB
+    VkCtx::Buf d_qkv = { d_lq_u.buf, d_lq_u.mem, (VkDeviceSize)MAX_M * D * 3 * 2 };      // 126.6 MiB (aliased!)
     auto d_q        = vk.alloc_buf((VkDeviceSize)MAX_M * D * 2, US, DEV_FLAGS);          // 42.2 MiB
     auto d_k        = vk.alloc_buf((VkDeviceSize)MAX_M * D * 2, US, DEV_FLAGS);          // 42.2 MiB
     auto d_v        = vk.alloc_buf((VkDeviceSize)MAX_M * D * 2, US, DEV_FLAGS);          // 42.2 MiB
@@ -553,8 +559,6 @@ int main(int argc, char** argv) {
     auto d_qpos     = vk.alloc_buf(MAX_T * 4, US, STG_FLAGS);
     auto d_dummy_f  = vk.alloc_buf(D * 4, US, STG_FLAGS); memset(d_dummy_f.mapped, 0, D * 4);
     auto d_lr_chunk = vk.alloc_buf((VkDeviceSize)21 * H * W * 3, US, STG_FLAGS);
-    // LQ streaming buffers (use d_ffn_mid as im2col scratch!)
-    auto d_lq_u     = vk.alloc_buf((VkDeviceSize)21 * FD_SPAN * 768 * 2, US, DEV_FLAGS); // 147.7 MiB
     auto d_lq_c1    = vk.alloc_buf((VkDeviceSize)11 * FD_SPAN * 2048 * 2, US, DEV_FLAGS);// 206.3 MiB
     auto d_lq_h1    = vk.alloc_buf((VkDeviceSize)3 * FD_SPAN * 768 * 2, US, DEV_FLAGS);  // 21.1 MiB
     auto d_lq_h2    = vk.alloc_buf((VkDeviceSize)3 * FD_SPAN * 2048 * 2, US, DEV_FLAGS); // 56.3 MiB
@@ -568,7 +572,7 @@ int main(int argc, char** argv) {
     VkCtx::Buf d_fd_tp  = { d_k.buf,        d_k.mem,        (VkDeviceSize)FD_SPAN * FD_HID * 2 };
     VkCtx::Buf d_fd_lat = { d_patch_in.buf, d_patch_in.mem, (VkDeviceSize)FD_SPAN * 48 * 2 };
     VkCtx::Buf d_fd_lrp = { d_v.buf,        d_v.mem,        (VkDeviceSize)4 * FD_SPAN * 768 * 2 };
-    VkCtx::Buf d_fd_lrf = { d_lq_u.buf,     d_lq_u.mem,     (VkDeviceSize)4 * FD_SPAN * 48 * 2 };
+    auto d_fd_lrf = vk.alloc_buf((VkDeviceSize)4 * FD_SPAN * 48 * 2, US, DEV_FLAGS); // 1.8 MiB dedicated (d_lq_u reused by d_qkv/d_fd_u)
     VkCtx::Buf d_fd_lre = { d_attn_out.buf, d_attn_out.mem, (VkDeviceSize)FD_SPAN * 192 * 2 };
     VkCtx::Buf d_fd_lrl = { d_v.buf,        d_v.mem,        (VkDeviceSize)4 * FD_SPAN * FD_DIM * 2 };
     VkCtx::Buf d_fd_pix = { d_qkv.buf,      d_qkv.mem,      (VkDeviceSize)4 * FD_SPAN * 768 * 2 };
@@ -593,9 +597,9 @@ int main(int argc, char** argv) {
     auto p_norm  = vk.load_pipe(spv_dir + "/norm.spv", 4, 24);
     auto p_rope  = vk.load_pipe(spv_dir + "/rmsnorm_rope.spv", 5, 32);
     auto p_copy  = vk.load_pipe(spv_dir + "/copy_strided.spv", 2, 16);
-    auto p_sa    = vk.load_pipe(spv_dir + "/dit_self_attn_cm.spv", 11, 32);
+    auto p_sa    = vk.load_pipe(spv_dir + "/" + sa_spv, 11, 32);
     auto p_ca    = vk.load_pipe(spv_dir + "/dit_cross_attn_cm.spv", 4, 12);
-    auto p_fa    = vk.load_pipe(spv_dir + "/flash_local_attn_cm.spv", 4, 24);
+    auto p_fa    = vk.load_pipe(spv_dir + "/" + fa_spv, 4, 24);
     auto p_ew    = vk.load_pipe(spv_dir + "/ewise.spv", 4, 12);
     auto p_io    = vk.load_pipe(spv_dir + "/ops_io.spv", 4, 24);
     auto p_im2   = vk.load_pipe(spv_dir + "/im2col_conv3d.spv", 3, 44);
@@ -704,11 +708,11 @@ int main(int argc, char** argv) {
                     for (int n0 = 0; n0 < 2048; n0 += 512) {
                         int nc = std::min(512, 2048 - n0);
                         rec_w8a16(d_ffn_mid.buf, "lq.conv1.weight", bi_sub("lq.conv1.bias", n0 * 4, nc * 4), dummy_bi,
-                                  d_qkv.buf, rc, nc, 768 * 36, 1, 0, n0);
+                                  d_attn_out.buf, rc, nc, 768 * 36, 1, 0, n0);
                         std::vector<VkBufferCopy> bcs(rc);
                         for (int rr = 0; rr < rc; ++rr)
                             bcs[rr] = { (VkDeviceSize)rr * nc * 2, (VkDeviceSize)(r0 + rr) * 2048 * 2 + n0 * 2, (VkDeviceSize)nc * 2 };
-                        vk.cmd_copy(vk.cmd, d_qkv.buf, d_lq_c1.buf, (uint32_t)rc, bcs.data());
+                        vk.cmd_copy(vk.cmd, d_attn_out.buf, d_lq_c1.buf, (uint32_t)rc, bcs.data());
                         vk.barrier();
                     }
                     if ((r0 / IM2COL_ROWS) % 16 == 15) {
@@ -730,11 +734,11 @@ int main(int argc, char** argv) {
                     for (int n0 = 0; n0 < 3072; n0 += 512) {
                         int nc = std::min(512, 3072 - n0);
                         rec_w8a16(d_ffn_mid.buf, "lq.conv2.weight", bi_sub("lq.conv2.bias", n0 * 4, nc * 4), dummy_bi,
-                                  d_qkv.buf, rc, nc, 2048 * 36, 1, 0, n0);
+                                  d_attn_out.buf, rc, nc, 2048 * 36, 1, 0, n0);
                         std::vector<VkBufferCopy> bcs(rc);
                         for (int rr = 0; rr < rc; ++rr)
                             bcs[rr] = { (VkDeviceSize)rr * nc * 2, (VkDeviceSize)(r0 + rr) * 3072 * 2 + n0 * 2, (VkDeviceSize)nc * 2 };
-                        vk.cmd_copy(vk.cmd, d_qkv.buf, d_lq_c2.buf, (uint32_t)rc, bcs.data());
+                        vk.cmd_copy(vk.cmd, d_attn_out.buf, d_lq_c2.buf, (uint32_t)rc, bcs.data());
                         vk.barrier();
                     }
                 }
@@ -786,7 +790,7 @@ int main(int argc, char** argv) {
                     });
                     struct { int H, W, QT, CAP, HEADS, WH, WW, TDIM; } sapc = { TH, TW, T_lat, kv[l].capacity, HEADS, 22, 40, 44 };
                     vk.ts_mark(4);
-                    vk.dispatch(p_sa, ds_sa, &sapc, 32, 1, TH * T_lat, HEADS);
+                    vk.dispatch(p_sa, ds_sa, &sapc, 32, 1, ((TH + sa_rows - 1) / sa_rows) * T_lat, HEADS);
                     vk.ts_end(4);
                 }
                 rec_w8a16(d_attn_out.buf, pfx + ".a1.o_w", bi(pfx + ".a1.o_b"), m_gate, d_hidden.buf, M, D, D, 4);
@@ -874,7 +878,7 @@ int main(int argc, char** argv) {
                         auto ds_fa = vk.make_ds(p_fa, { { d_fd_q.buf, 0, VK_WHOLE_SIZE }, { d_bb_k[bi_l].buf, 0, d_bb_k[bi_l].size }, { d_bb_v[bi_l].buf, 0, d_bb_v[bi_l].size }, { d_fd_ao.buf, 0, VK_WHOLE_SIZE } });
                         struct { int H, W, QF, NF, WH, WW; } fapc = { LH, LW, 1, bb_nf, 24, 24 };
                         vk.ts_mark(6);
-                        vk.dispatch(p_fa, ds_fa, &fapc, 24, (LW + 15) / 16, LH, 2);
+                        vk.dispatch(p_fa, ds_fa, &fapc, 24, (LW + 15) / 16, (LH + fa_rows - 1) / fa_rows, 2);
                         vk.ts_end(6);
                     }
                     rec_fp16_lin(d_fd_ao.buf, bp + ".attention.output.weight", bi(bp + ".attention.output.bias"), d_fd_h.buf, FD_SPAN, FD_DIM, FD_DIM, 3);
@@ -924,7 +928,7 @@ int main(int argc, char** argv) {
                         auto ds_fa = vk.make_ds(p_fa, { { d_fd_q.buf, 0, VK_WHOLE_SIZE }, { d_rf_k[ri].buf, 0, d_rf_k[ri].size }, { d_rf_v[ri].buf, 0, d_rf_v[ri].size }, { d_fd_ao.buf, 0, VK_WHOLE_SIZE } });
                         struct { int H, W, QF, NF, WH, WW; } fapc = { LH, LW, 4, rf_nf, 24, 24 };
                         vk.ts_mark(6);
-                        vk.dispatch(p_fa, ds_fa, &fapc, 24, (LW + 15) / 16, LH * 4, 2);
+                        vk.dispatch(p_fa, ds_fa, &fapc, 24, (LW + 15) / 16, ((LH + fa_rows - 1) / fa_rows) * 4, 2);
                         vk.ts_end(6);
                     }
                     rec_fp16_lin(d_fd_ao.buf, rp + ".attention.output.weight", bi(rp + ".attention.output.bias"), d_fd_h.buf, rf_tok, FD_DIM, FD_DIM, 3);

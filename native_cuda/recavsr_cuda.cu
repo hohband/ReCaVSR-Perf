@@ -555,9 +555,7 @@ int main(int argc, char** argv) {
         CUDA_CHECK(cudaMalloc(&d_act_e4m3, max_e4m3));
         CUDA_CHECK(cudaMalloc(&d_act_scale, (size_t)MAX_M * 4));
     }
-    if (is_int8) {
-        CUDA_CHECK(cudaMalloc(&d_w_stage, (size_t)FFN * D * 2)); // 84 MiB reusable staging!
-    }
+    // Fused W8A16 GEMM eliminates the 84 MiB d_w_stage buffer completely!
 
     // Alias FlashDecoder activations onto already-allocated DiT scratch buffers (never run concurrently! saves >400 MiB)
     const int FD_DIM = 512, FD_HID = 2048, FD_KV = 128;
@@ -596,27 +594,11 @@ int main(int argc, char** argv) {
         if (is_int8) {
             const int8_t* W8 = reinterpret_cast<const int8_t*>(u8_ptr(wname));
             const float* wsc = f32_ptr(wname + ".scale");
-            // Handle large conv1/conv2 matrices by N-chunking (fits 84 MiB d_w_stage!)
-            int n_step = ((int64_t)N * K > (int64_t)FFN * D) ? 512 : N;
-            for (int n0 = 0; n0 < N; n0 += n_step) {
-                int nc = std::min(n_step, N - n0);
-                launch_dequant_i8_to_bf16(W8 + (int64_t)n0 * K, wsc + n0, d_w_stage, nc, K, st);
-                const float* bp = bias ? (bias + n0) : nullptr;
-                const float* gp = gate ? (gate + n0) : nullptr;
-                if (n_step == N) {
-                    if (epi == EPI_BIAS) launch_gemm_bf16<EPI_BIAS>(A, d_w_stage, bp, nullptr, C, M, nc, K, st);
-                    else if (epi == EPI_BIAS_GELU) launch_gemm_bf16<EPI_BIAS_GELU>(A, d_w_stage, bp, nullptr, C, M, nc, K, st);
-                    else if (epi == EPI_BIAS_ADD) launch_gemm_bf16<EPI_BIAS_ADD>(A, d_w_stage, bp, nullptr, C, M, nc, K, st);
-                    else if (epi == EPI_BIAS_GATE_ADD) launch_gemm_bf16<EPI_BIAS_GATE_ADD>(A, d_w_stage, bp, gp, C, M, nc, K, st);
-                    else if (epi == EPI_BIAS_SILU) launch_gemm_bf16<EPI_BIAS_SILU>(A, d_w_stage, bp, nullptr, C, M, nc, K, st);
-                } else {
-                    // For chunked conv1/conv2: write contiguous [M, nc] into upper half of d_ffn_mid (safe!), then copy strided into C + n0
-                    __nv_bfloat16* d_tmp_c = d_ffn_mid + (int64_t)IM2COL_MAX_ROWS * 2048 * 36;
-                    launch_gemm_bf16<EPI_BIAS>(A, d_w_stage, bp, nullptr, d_tmp_c, M, nc, K, st);
-                    CUDA_CHECK(cudaMemcpy2DAsync(C + n0, (size_t)N * 2, d_tmp_c, (size_t)nc * 2,
-                                                 (size_t)nc * 2, (size_t)M, cudaMemcpyDeviceToDevice, st));
-                }
-            }
+            if (epi == EPI_BIAS) launch_gemm_w8a16<EPI_BIAS>(A, W8, wsc, bias, nullptr, C, M, N, K, st);
+            else if (epi == EPI_BIAS_GELU) launch_gemm_w8a16<EPI_BIAS_GELU>(A, W8, wsc, bias, nullptr, C, M, N, K, st);
+            else if (epi == EPI_BIAS_ADD) launch_gemm_w8a16<EPI_BIAS_ADD>(A, W8, wsc, bias, nullptr, C, M, N, K, st);
+            else if (epi == EPI_BIAS_GATE_ADD) launch_gemm_w8a16<EPI_BIAS_GATE_ADD>(A, W8, wsc, bias, gate, C, M, N, K, st);
+            else if (epi == EPI_BIAS_SILU) launch_gemm_w8a16<EPI_BIAS_SILU>(A, W8, wsc, bias, nullptr, C, M, N, K, st);
             return;
         }
         if (!is_fp8) {
