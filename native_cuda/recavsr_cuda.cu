@@ -754,8 +754,8 @@ int main(int argc, char** argv) {
 
                 // Self-attention (Tensor Core FlashAttention!)
                 kv[l].upload_history(origin, stream);
-                dim3 g_sa(1, TH * T_lat, HEADS);
-                k_dit_self_attn_mma_bf16<128, 44><<<g_sa, 128, 0, stream>>>(
+                dim3 g_sa(1, ((TH + 1) / 2) * T_lat, HEADS);
+                k_dit_self_attn_2row_mma_bf16<128, 44><<<g_sa, 192, 0, stream>>>(
                     d_q, d_k, d_v, kv[l].d_key, kv[l].d_val,
                     kv[l].d_slots, kv[l].d_ppos, d_qpos, tm_cos, tm_sin,
                     d_attn_out, TH, TW, T_lat, kv[l].capacity, HEADS, WH, WW);
