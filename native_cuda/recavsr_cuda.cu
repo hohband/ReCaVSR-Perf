@@ -386,6 +386,7 @@ struct Args {
     std::string dump_latents_dir;
     int warmups = 1;
     int runs = 3;
+    int w8a8_mode = 0; // 0=W8A16, 1=all INT8 W8A8, 2=FFN-only INT8 W8A8
     int frames = 61;
     int out_h = 960;
     int out_w = 1280;
@@ -406,6 +407,14 @@ static Args parse_args(int argc, char** argv) {
         else if (k == "--dump-latents" && i + 1 < argc) a.dump_latents_dir = argv[++i];
         else if (k == "--warmups" && i + 1 < argc) a.warmups = atoi(argv[++i]);
         else if (k == "--runs" && i + 1 < argc) a.runs = atoi(argv[++i]);
+        else if (k == "--w8a8") a.w8a8_mode = 1;
+        else if (k == "--w8a8-ffn") a.w8a8_mode = 2;
+        else if (k == "--w8a8-w1") a.w8a8_mode = 3;
+        else if (k == "--w8a8-ffn-mid") a.w8a8_mode = 4;
+        else if (k == "--w8a8-ffn-mid6") a.w8a8_mode = 5;
+        else if (k == "--w8a8-w1-w2mid8") a.w8a8_mode = 6;
+        else if (k == "--w8a8-w1-w2mid10") a.w8a8_mode = 7;
+        else if (k == "--w8a8-w1-w2mid12") a.w8a8_mode = 8;
     }
     return a;
 }
@@ -552,10 +561,9 @@ int main(int argc, char** argv) {
     __nv_bfloat16* d_w_stage = nullptr;
     const bool has_fp8 = (mode == "fp8" || mode == "int8_ffn_fp8" || mode == "bf16_ffn_fp8");
     const bool is_mixed = (mode == "int8_ffn_fp8" || mode == "bf16_ffn_fp8");
-    if (has_fp8) {
-        if (is_mixed) {
-            // Alias e4m3 activation scratch onto d_qkv (126.6 MiB > 98.4 MiB max FFN, dead during FFN!) -> ZERO extra VRAM!
-            d_act_e4m3 = reinterpret_cast<uint8_t*>(d_qkv);
+    if (has_fp8 || args.w8a8_mode > 0) {
+        if (is_mixed || args.w8a8_mode > 0) {
+            d_act_e4m3 = reinterpret_cast<uint8_t*>(d_qkv); // zero extra VRAM for FFN!
         } else {
             size_t max_e4m3 = std::max((size_t)MAX_M * FFN, (size_t)IM2COL_MAX_ROWS * 2048 * 36);
             CUDA_CHECK(cudaMalloc(&d_act_e4m3, max_e4m3));
@@ -599,9 +607,32 @@ int main(int argc, char** argv) {
                           const float* bias, const float* gate,
                           __nv_bfloat16* C, int M, int N, int K, int epi, cudaStream_t st) {
         int dc = entries.at(wname).dtype_code;
-        if (dc == 4) { // i8 fused W8A16
+        if (dc == 4) { // i8: native W8A8 MMA or fused W8A16!
             const int8_t* W8 = reinterpret_cast<const int8_t*>(u8_ptr(wname));
             const float* wsc = f32_ptr(wname + ".scale");
+            bool is_ffn = (wname.find(".ffn.") != std::string::npos);
+            bool is_w1  = (wname.find(".ffn.w1") != std::string::npos);
+            int lyr = -1;
+            if (wname.size() > 1 && wname[0] == 'b' && wname[1] >= '0' && wname[1] <= '9') lyr = atoi(wname.c_str() + 1);
+            bool use_w8a8 = (args.w8a8_mode == 1 && wname.find("lq.conv") == std::string::npos) ||
+                            (args.w8a8_mode == 2 && is_ffn) ||
+                            (args.w8a8_mode == 3 && is_w1) ||
+                            (args.w8a8_mode == 4 && is_ffn && lyr >= 2 && lyr <= 27) ||
+                            (args.w8a8_mode == 5 && is_ffn && lyr >= 3 && lyr <= 26) ||
+                            (args.w8a8_mode == 6 && (is_w1 || (is_ffn && lyr >= 4 && lyr <= 25))) ||
+                            (args.w8a8_mode == 7 && (is_w1 || (is_ffn && lyr >= 5 && lyr <= 24))) ||
+                            (args.w8a8_mode == 8 && (is_w1 || (is_ffn && lyr >= 6 && lyr <= 23)));
+            if (use_w8a8) {
+                // Zero-VRAM scratch: FFN uses d_qkv (126.6 MiB > 98.4 MiB); attention uses d_ffn_mid (196.9 MiB > 21.1 MiB)!
+                int8_t* d_a8 = is_ffn ? reinterpret_cast<int8_t*>(d_qkv) : reinterpret_cast<int8_t*>(d_ffn_mid);
+                k_quant_bf16_to_i8_row<<<M, 128, 0, st>>>(A, d_a8, d_act_scale, K);
+                if (epi == EPI_BIAS) launch_gemm_i8<EPI_BIAS>(d_a8, W8, d_act_scale, wsc, bias, nullptr, C, M, N, K, st);
+                else if (epi == EPI_BIAS_GELU) launch_gemm_i8<EPI_BIAS_GELU>(d_a8, W8, d_act_scale, wsc, bias, nullptr, C, M, N, K, st);
+                else if (epi == EPI_BIAS_ADD) launch_gemm_i8<EPI_BIAS_ADD>(d_a8, W8, d_act_scale, wsc, bias, nullptr, C, M, N, K, st);
+                else if (epi == EPI_BIAS_GATE_ADD) launch_gemm_i8<EPI_BIAS_GATE_ADD>(d_a8, W8, d_act_scale, wsc, bias, gate, C, M, N, K, st);
+                else if (epi == EPI_BIAS_SILU) launch_gemm_i8<EPI_BIAS_SILU>(d_a8, W8, d_act_scale, wsc, bias, nullptr, C, M, N, K, st);
+                return;
+            }
             if (epi == EPI_BIAS) launch_gemm_w8a16<EPI_BIAS>(A, W8, wsc, bias, nullptr, C, M, N, K, st);
             else if (epi == EPI_BIAS_GELU) launch_gemm_w8a16<EPI_BIAS_GELU>(A, W8, wsc, bias, nullptr, C, M, N, K, st);
             else if (epi == EPI_BIAS_ADD) launch_gemm_w8a16<EPI_BIAS_ADD>(A, W8, wsc, bias, nullptr, C, M, N, K, st);
