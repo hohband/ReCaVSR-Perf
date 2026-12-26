@@ -5,10 +5,9 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
 #extension GL_EXT_shader_16bit_storage : enable
 
-// RDNA4 (Wave32) High-Throughput Cooperative Matrix FP16 GEMM
-// Tile: BM=128, BN=128, BK=32, 8 Wave32 subgroups (256 threads)
-//   Cuts B global bandwidth in HALF vs BM=64 while keeping 2x4 coopmat/wave!
-//   28 KB total LDS -> high occupancy on RDNA4!
+// RDNA4 (Wave32) High-Throughput Cooperative Matrix FP16 GEMM (register-prefetched!)
+//   Tile: BM=128, BN=128, BK=32, 8 Wave32 subgroups (256 threads)
+//   28 KB total LDS (below RDNA4 32 KB cliff) + overlaps global load of kt+1 with WMMA of kt!
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 
 layout(push_constant) uniform PC { int M; int N; int K; int epi; } pc;
@@ -25,9 +24,9 @@ const uint BK = 32u;
 const uint BK4 = 4u;
 const uint SMEM_STRIDE4 = 5u;
 
-shared uvec4 smemA4[BM * SMEM_STRIDE4];
-shared uvec4 smemB4[BN * SMEM_STRIDE4];
-shared float smemC[8 * 16 * 16];
+shared uvec4 smemA4[BM * SMEM_STRIDE4]; // 10 KB
+shared uvec4 smemB4[BN * SMEM_STRIDE4]; // 10 KB
+shared float smemC[8 * 16 * 16];        // 8 KB
 
 void main() {
     uint tid = gl_LocalInvocationID.x;
@@ -39,25 +38,43 @@ void main() {
     if (block_m >= uint(pc.M) || block_n >= uint(pc.N)) return;
 
     uint K4 = uint(pc.K) >> 3u;
+    uint r0 = tid >> 2u; uint c0 = tid & 3u;
+    uint r1 = (tid + 256u) >> 2u; uint c1 = (tid + 256u) & 3u;
+    uint gm0 = block_m + r0, gm1 = block_m + r1;
+    uint gn0 = block_n + r0, gn1 = block_n + r1;
+    bool ok_a0 = (gm0 < uint(pc.M)), ok_a1 = (gm1 < uint(pc.M));
+    bool ok_b0 = (gn0 < uint(pc.N)), ok_b1 = (gn1 < uint(pc.N));
+    uint dst0 = r0 * SMEM_STRIDE4 + c0;
+    uint dst1 = r1 * SMEM_STRIDE4 + c1;
+
     coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc[2][4];
     for (int i = 0; i < 2; ++i)
         for (int j = 0; j < 4; ++j)
             acc[i][j] = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
 
     uint n_kt = (uint(pc.K) + BK - 1u) / BK;
+
+    // Prologue: prefetch kt=0
+    uvec4 rA0 = (ok_a0 && c0 < K4) ? A4[gm0 * K4 + c0] : uvec4(0u);
+    uvec4 rA1 = (ok_a1 && c1 < K4) ? A4[gm1 * K4 + c1] : uvec4(0u);
+    uvec4 rB0 = (ok_b0 && c0 < K4) ? B4[gn0 * K4 + c0] : uvec4(0u);
+    uvec4 rB1 = (ok_b1 && c1 < K4) ? B4[gn1 * K4 + c1] : uvec4(0u);
+
     for (uint kt = 0u; kt < n_kt; ++kt) {
-        uint k0_4 = kt * BK4;
-        for (uint e = tid; e < BM * BK4; e += 256u) {
-            uint r = e >> 2u; uint c4 = e & 3u;
-            uint gm = block_m + r; uint gk4 = k0_4 + c4;
-            smemA4[r * SMEM_STRIDE4 + c4] = (gm < uint(pc.M) && gk4 < K4) ? A4[gm * K4 + gk4] : uvec4(0u);
-        }
-        for (uint e = tid; e < BN * BK4; e += 256u) {
-            uint r = e >> 2u; uint c4 = e & 3u;
-            uint gn = block_n + r; uint gk4 = k0_4 + c4;
-            smemB4[r * SMEM_STRIDE4 + c4] = (gn < uint(pc.N) && gk4 < K4) ? B4[gn * K4 + gk4] : uvec4(0u);
-        }
+        smemA4[dst0] = rA0;
+        smemA4[dst1] = rA1;
+        smemB4[dst0] = rB0;
+        smemB4[dst1] = rB1;
         barrier();
+
+        uint nkt = kt + 1u;
+        if (nkt < n_kt) {
+            uint nk4 = nkt * BK4;
+            rA0 = (ok_a0 && (nk4 + c0) < K4) ? A4[gm0 * K4 + nk4 + c0] : uvec4(0u);
+            rA1 = (ok_a1 && (nk4 + c1) < K4) ? A4[gm1 * K4 + nk4 + c1] : uvec4(0u);
+            rB0 = (ok_b0 && (nk4 + c0) < K4) ? B4[gn0 * K4 + nk4 + c0] : uvec4(0u);
+            rB1 = (ok_b1 && (nk4 + c1) < K4) ? B4[gn1 * K4 + nk4 + c1] : uvec4(0u);
+        }
 
         for (uint ks4 = 0u; ks4 < BK4; ks4 += 2u) {
             coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> mA[2];
@@ -77,14 +94,14 @@ void main() {
     uint lane = gl_SubgroupInvocationID;
     uint wbase = wid * 256u;
     for (uint mi = 0u; mi < 2u; ++mi) {
-        uint gm0 = block_m + wy * 32u + mi * 16u;
+        uint gm_o = block_m + wy * 32u + mi * 16u;
         for (uint ni = 0u; ni < 4u; ++ni) {
-            uint gn0 = block_n + wx * 64u + ni * 16u;
+            uint gn_o = block_n + wx * 64u + ni * 16u;
             coopMatStore(acc[mi][ni], smemC, wbase, 16u, gl_CooperativeMatrixLayoutRowMajor);
             subgroupBarrier();
             for (uint e = lane; e < 256u; e += 32u) {
                 uint r = e >> 4u, c = e & 15u;
-                uint gm = gm0 + r, gn = gn0 + c;
+                uint gm = gm_o + r, gn = gn_o + c;
                 if (gm < uint(pc.M) && gn < uint(pc.N)) {
                     float v = smemC[wbase + e];
                     if (pc.epi >= 1) v += bias[gn];

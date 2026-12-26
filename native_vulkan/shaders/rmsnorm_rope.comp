@@ -1,8 +1,10 @@
 #version 460
+#extension GL_KHR_shader_subgroup_basic : enable
+#extension GL_KHR_shader_subgroup_arithmetic : enable
 #extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
 #extension GL_EXT_shader_16bit_storage : enable
 
-// RMSNorm across D (<=3072) + optional spatial RoPE (for DiT Q/K)
+// RMSNorm across D (<=3072) + optional spatial RoPE (subgroup-reduced + vectorized!)
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 
 layout(push_constant) uniform PC {
@@ -16,52 +18,58 @@ layout(push_constant) uniform PC {
     float eps;
 } pc;
 
-layout(set = 0, binding = 0, std430) readonly buffer BufIn { float16_t src[]; };
+layout(set = 0, binding = 0, std430) readonly buffer BufIn { uint src2[]; };
 layout(set = 0, binding = 1, std430) readonly buffer BufW { float weight[]; };
 layout(set = 0, binding = 2, std430) readonly buffer BufCos { float sp_cos[]; };
 layout(set = 0, binding = 3, std430) readonly buffer BufSin { float sp_sin[]; };
-layout(set = 0, binding = 4, std430) writeonly buffer BufOut { float16_t dst[]; };
+layout(set = 0, binding = 4, std430) writeonly buffer BufOut { uint dst2[]; };
 
-shared float s_sq[256];
-shared float s_buf[3072];
+shared float s_sq[8];
+shared vec2 s_buf2[1536]; // 12 KB (matches 3072 floats!)
 
 void main() {
     uint row = gl_WorkGroupID.x;
     if (row >= uint(pc.rows)) return;
     uint tid = gl_LocalInvocationID.x;
-    uint sbase = row * uint(pc.src_stride) + uint(pc.src_off);
-    uint dbase = row * uint(pc.D);
+    uint wid = gl_SubgroupID;
+    uint lane = gl_SubgroupInvocationID;
+    uint D2 = uint(pc.D) >> 1u;
+    uint sbase2 = (row * uint(pc.src_stride) + uint(pc.src_off)) >> 1u;
+    uint dbase2 = (row * uint(pc.D)) >> 1u;
 
     float sq = 0.0;
-    for (uint i = tid; i < uint(pc.D); i += 256u) {
-        float v = float(src[sbase + i]);
-        sq += v * v;
-        if (pc.do_rope != 0) s_buf[i] = v;
+    for (uint p = tid; p < D2; p += 256u) {
+        vec2 v = unpackHalf2x16(src2[sbase2 + p]);
+        sq += v.x * v.x + v.y * v.y;
+        s_buf2[p] = v;
     }
-    s_sq[tid] = sq;
+    sq = subgroupAdd(sq);
+    if (lane == 0u) s_sq[wid] = sq;
     barrier();
-    for (uint s = 128u; s > 0u; s >>= 1u) {
-        if (tid < s) s_sq[tid] += s_sq[tid + s];
-        barrier();
-    }
-    float inv_rms = inversesqrt(s_sq[0] / float(pc.D) + pc.eps);
+    float tot_sq = (lane < 8u) ? s_sq[lane] : 0.0;
+    tot_sq = subgroupAdd(tot_sq);
+    float inv_rms = inversesqrt(tot_sq / float(pc.D) + pc.eps);
 
     if (pc.do_rope == 0) {
-        for (uint i = tid; i < uint(pc.D); i += 256u) {
-            dst[dbase + i] = float16_t(float(src[sbase + i]) * inv_rms * weight[i]);
+        for (uint p = tid; p < D2; p += 256u) {
+            uint i0 = p * 2u;
+            vec2 v = s_buf2[p];
+            float o0 = v.x * inv_rms * weight[i0];
+            float o1 = v.y * inv_rms * weight[i0 + 1u];
+            dst2[dbase2 + p] = packHalf2x16(vec2(o0, o1));
         }
     } else {
         uint sp = row % uint(pc.span);
         uint rbase = sp * uint(pc.head_dim);
-        for (uint p = tid; p < uint(pc.D) / 2u; p += 256u) {
-            uint i0 = p * 2u, i1 = i0 + 1u;
+        for (uint p = tid; p < D2; p += 256u) {
+            uint i0 = p * 2u;
             uint hd = i0 % uint(pc.head_dim);
-            float x0 = float(float16_t(s_buf[i0] * inv_rms * weight[i0]));
-            float x1 = float(float16_t(s_buf[i1] * inv_rms * weight[i1]));
+            vec2 v = s_buf2[p];
+            float x0 = float(float16_t(v.x * inv_rms * weight[i0]));
+            float x1 = float(float16_t(v.y * inv_rms * weight[i0 + 1u]));
             float c = sp_cos[rbase + hd];
             float s = sp_sin[rbase + hd];
-            dst[dbase + i0] = float16_t(x0 * c - x1 * s);
-            dst[dbase + i1] = float16_t(x0 * s + x1 * c);
+            dst2[dbase2 + p] = packHalf2x16(vec2(x0 * c - x1 * s, x0 * s + x1 * c));
         }
     }
 }

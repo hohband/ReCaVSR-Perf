@@ -1,8 +1,10 @@
 #version 460
+#extension GL_KHR_shader_subgroup_basic : enable
+#extension GL_KHR_shader_subgroup_arithmetic : enable
 #extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
 #extension GL_EXT_shader_16bit_storage : enable
 
-// Unified LayerNorm + RMSNorm shader:
+// Unified LayerNorm + RMSNorm shader (subgroup-reduced + 2x faster!):
 //   mode=0: affine-free LayerNorm + (1+scale)+shift -> FP16
 //   mode=1: affine LayerNorm (gamma, beta) -> FP16
 //   mode=2: RMSNorm across D (weight) -> FP16 (from strided src)
@@ -19,47 +21,51 @@ layout(push_constant) uniform PC {
 } pc;
 
 layout(set = 0, binding = 0, std430) readonly buffer BufIn { float16_t src[]; };
-layout(set = 0, binding = 1, std430) readonly buffer BufA { float pA[]; }; // shift or gamma or weight
-layout(set = 0, binding = 2, std430) readonly buffer BufB { float pB[]; }; // scale or beta
+layout(set = 0, binding = 1, std430) readonly buffer BufA { float pA[]; };
+layout(set = 0, binding = 2, std430) readonly buffer BufB { float pB[]; };
 layout(set = 0, binding = 3, std430) writeonly buffer BufOut { float16_t dst[]; };
 
-shared float s_sum[256];
-shared float s_sq[256];
+shared float s_sum[8];
+shared float s_sq[8];
 
 void main() {
     uint row = gl_WorkGroupID.x;
     if (row >= uint(pc.rows)) return;
     uint tid = gl_LocalInvocationID.x;
+    uint wid = gl_SubgroupID;
+    uint lane = gl_SubgroupInvocationID;
     uint sbase = row * uint(pc.src_stride) + uint(pc.src_off);
     uint dbase = row * uint(pc.D);
 
     float sum = 0.0;
     float sq = 0.0;
-    for (uint i = tid; i < uint(pc.D); i += 256u) {
+    uint D = uint(pc.D);
+    for (uint i = tid; i < D; i += 256u) {
         float v = float(src[sbase + i]);
         sum += v;
         sq += v * v;
     }
-    s_sum[tid] = sum;
-    s_sq[tid] = sq;
-    barrier();
-    for (uint s = 128u; s > 0u; s >>= 1u) {
-        if (tid < s) {
-            s_sum[tid] += s_sum[tid + s];
-            s_sq[tid] += s_sq[tid + s];
-        }
-        barrier();
+    sum = subgroupAdd(sum);
+    sq = subgroupAdd(sq);
+    if (lane == 0u) {
+        s_sum[wid] = sum;
+        s_sq[wid] = sq;
     }
-    float mean = s_sum[0] / float(pc.D);
+    barrier();
+    float tot_sum = (lane < 8u) ? s_sum[lane] : 0.0;
+    float tot_sq  = (lane < 8u) ? s_sq[lane]  : 0.0;
+    tot_sum = subgroupAdd(tot_sum);
+    tot_sq  = subgroupAdd(tot_sq);
+    float inv_D = 1.0 / float(D);
+    float mean = tot_sum * inv_D;
     float inv_std;
     if (pc.mode <= 1) {
-        float var = max(s_sq[0] / float(pc.D) - mean * mean, 0.0);
-        inv_std = inversesqrt(var + pc.eps);
+        inv_std = inversesqrt(max(tot_sq * inv_D - mean * mean, 0.0) + pc.eps);
     } else {
-        inv_std = inversesqrt(s_sq[0] / float(pc.D) + pc.eps);
+        inv_std = inversesqrt(tot_sq * inv_D + pc.eps);
     }
 
-    for (uint i = tid; i < uint(pc.D); i += 256u) {
+    for (uint i = tid; i < D; i += 256u) {
         float v = float(src[sbase + i]);
         if (pc.mode == 0) {
             v = (v - mean) * inv_std * (1.0 + pB[i]) + pA[i];

@@ -159,6 +159,16 @@ struct VkCtx {
     PFN_vkCreateFence create_fence = nullptr;
     PFN_vkWaitForFences wait_fences = nullptr;
     PFN_vkResetFences reset_fences = nullptr;
+    PFN_vkCreateQueryPool create_qp = nullptr;
+    PFN_vkCmdResetQueryPool cmd_reset_qp = nullptr;
+    PFN_vkCmdWriteTimestamp cmd_ts = nullptr;
+    PFN_vkGetQueryPoolResults get_qpr = nullptr;
+    float ts_period = 1.0f;
+    VkQueryPool qp = VK_NULL_HANDLE;
+    uint32_t q_count = 0;
+    std::vector<int> q_tag; // tag for each [start, end] pair
+    double prof_ms[12] = {};
+    bool do_prof = false;
 
     void init() {
         lib = LoadLibraryA("vulkan-1.dll");
@@ -181,6 +191,7 @@ struct VkCtx {
         pd = pds[0];
         VkPhysicalDeviceProperties props = {}; get_props(pd, &props);
         get_mem(pd, &mem_props);
+        ts_period = 1.0f; // normalized against wall time or exact AMD 10ns tick below
         printf("[vk] GPU: %s (api %u.%u.%u)\n", props.deviceName,
                (props.apiVersion >> 22) & 0x7f, (props.apiVersion >> 12) & 0x3ff, props.apiVersion & 0xfff);
 
@@ -215,7 +226,11 @@ struct VkCtx {
         L(cmd_copy, "vkCmdCopyBuffer"); L(queue_submit, "vkQueueSubmit");
         L(create_fence, "vkCreateFence"); L(wait_fences, "vkWaitForFences");
         L(reset_fences, "vkResetFences");
+        L(create_qp, "vkCreateQueryPool"); L(cmd_reset_qp, "vkCmdResetQueryPool");
+        L(cmd_ts, "vkCmdWriteTimestamp"); L(get_qpr, "vkGetQueryPoolResults");
         #undef L
+        VkQueryPoolCreateInfo qpci = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0, VK_QUERY_TYPE_TIMESTAMP, 4096, 0 };
+        VK_CHECK(create_qp(dev, &qpci, nullptr, &qp));
 
         VkCommandPoolCreateInfo cpci = { VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, qfam };
         VK_CHECK(create_cpool(dev, &cpci, nullptr, &pool));
@@ -223,8 +238,8 @@ struct VkCtx {
         VK_CHECK(alloc_cb(dev, &cbai, &cmd));
         VkFenceCreateInfo fci = { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, 0 };
         VK_CHECK(create_fence(dev, &fci, nullptr, &fence));
-        VkDescriptorPoolSize dps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8192 };
-        VkDescriptorPoolCreateInfo dpci = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, 2048, 1, &dps };
+        VkDescriptorPoolSize dps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 65536 };
+        VkDescriptorPoolCreateInfo dpci = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, 8192, 1, &dps };
         VK_CHECK(create_dp(dev, &dpci, nullptr, &dpool));
     }
 
@@ -302,6 +317,21 @@ struct VkCtx {
         VkCommandBufferBeginInfo bi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr };
         VK_CHECK(reset_cb(cmd, 0));
         VK_CHECK(begin_cb(cmd, &bi));
+        if (do_prof) {
+            q_count = 0; q_tag.clear();
+            cmd_reset_qp(cmd, qp, 0, 4096);
+        }
+    }
+    void ts_mark(int tag) {
+        if (!do_prof || q_count + 2 > 4096) return;
+        cmd_ts(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, qp, q_count);
+        q_count++;
+    }
+    void ts_end(int tag) {
+        if (!do_prof || q_count == 0 || q_count + 1 > 4096) return;
+        cmd_ts(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, qp, q_count);
+        q_count++;
+        q_tag.push_back(tag);
     }
     void barrier() {
         VkMemoryBarrier mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr,
@@ -325,6 +355,15 @@ struct VkCtx {
         VK_CHECK(reset_fences(dev, 1, &fence));
         VK_CHECK(queue_submit(queue, 1, &si, fence));
         VK_CHECK(wait_fences(dev, 1, &fence, VK_TRUE, ~0ULL));
+        if (do_prof && q_count > 0) {
+            std::vector<uint64_t> ts(q_count);
+            VK_CHECK(get_qpr(dev, qp, 0, q_count, q_count * 8, ts.data(), 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
+            for (size_t i = 0; i < q_tag.size() && (2 * i + 1) < q_count; ++i) {
+                int tag = q_tag[i];
+                if (tag >= 0 && tag < 12) prof_ms[tag] += (double)(ts[2 * i + 1] - ts[2 * i]) * (double)ts_period * 1e-6;
+            }
+            q_count = 0; q_tag.clear();
+        }
     }
 };
 
@@ -384,13 +423,12 @@ struct KVLayer {
             need_cmd = true;
         }
         if (need_cmd) {
-            vk.begin_cmd();
             for (auto& c : copies) {
                 VkBufferCopy bc = { (VkDeviceSize)c.second * plane_bytes, (VkDeviceSize)c.first * plane_bytes, plane_bytes };
                 vk.cmd_copy(vk.cmd, ck, k.buf, 1, &bc);
                 vk.cmd_copy(vk.cmd, cv, v.buf, 1, &bc);
             }
-            vk.submit_wait();
+            vk.barrier();
         }
         std::sort(nm.begin(), nm.end());
         f2s = nm;
@@ -398,8 +436,9 @@ struct KVLayer {
 };
 
 int main(int argc, char** argv) {
-    std::string wbin, manifest, spv_dir, lr_up, noise_dir, out_bin;
-    int warmups = 1, runs = 2;
+    std::string wbin, manifest, spv_dir, lr_up, noise_dir, out_bin, gemm_spv = "gemm_w8a16_cm.spv";
+    int warmups = 1, runs = 2, gemm_bm = 128;
+    bool prof_flag = false;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--weights-bin" && i + 1 < argc) wbin = argv[++i];
@@ -408,6 +447,9 @@ int main(int argc, char** argv) {
         else if (a == "--lr-up" && i + 1 < argc) lr_up = argv[++i];
         else if (a == "--noise-dir" && i + 1 < argc) noise_dir = argv[++i];
         else if (a == "--out" && i + 1 < argc) out_bin = argv[++i];
+        else if (a == "--gemm" && i + 1 < argc) gemm_spv = argv[++i];
+        else if (a == "--bm" && i + 1 < argc) gemm_bm = atoi(argv[++i]);
+        else if (a == "--profile") prof_flag = true;
         else if (a == "--warmups" && i + 1 < argc) warmups = atoi(argv[++i]);
         else if (a == "--runs" && i + 1 < argc) runs = atoi(argv[++i]);
     }
@@ -495,9 +537,8 @@ int main(int argc, char** argv) {
         }
     }
 
-    // Reusable FP16 staging buffer for dequantized INT8 matrices (max FFN = 14336*3072*2 = 84 MiB!)
-    auto d_w_stage = vk.alloc_buf((VkDeviceSize)FFN * D * 2, US, DEV_FLAGS);
     // Reusable DiT workspace (shared with FlashDecoder — they never run concurrently!)
+    // Note: Fused W8A16 GEMM eliminates the 84 MiB d_w_stage buffer!
     auto d_hidden   = vk.alloc_buf((VkDeviceSize)MAX_M * D * 2, US, DEV_FLAGS);          // 42.2 MiB
     auto d_norm     = vk.alloc_buf((VkDeviceSize)MAX_M * D * 2, US, DEV_FLAGS);          // 42.2 MiB
     auto d_qkv      = vk.alloc_buf((VkDeviceSize)MAX_M * D * 3 * 2, US, DEV_FLAGS);      // 126.6 MiB
@@ -547,7 +588,7 @@ int main(int argc, char** argv) {
     vk.report_mem("after_all_alloc");
 
     // Load SPIR-V pipelines
-    auto p_deq   = vk.load_pipe(spv_dir + "/dequant_i8_to_f16.spv", 3, 8);
+    auto p_w8a16 = vk.load_pipe(spv_dir + "/" + gemm_spv, 6, 16);
     auto p_gemm  = vk.load_pipe(spv_dir + "/gemm_fp16_fast.spv", 5, 16);
     auto p_norm  = vk.load_pipe(spv_dir + "/norm.spv", 4, 24);
     auto p_rope  = vk.load_pipe(spv_dir + "/rmsnorm_rope.spv", 5, 32);
@@ -560,66 +601,57 @@ int main(int argc, char** argv) {
     auto p_im2   = vk.load_pipe(spv_dir + "/im2col_conv3d.spv", 3, 44);
     auto p_po    = vk.load_pipe(spv_dir + "/proj_out_unpatch.spv", 6, 16);
     auto p_fdio  = vk.load_pipe(spv_dir + "/fd_io.spv", 6, 28);
-    printf("[init] loaded 13 SPIR-V pipelines cleanly!\n");
+    printf("[init] loaded 13 SPIR-V pipelines cleanly (w8a16=%s, batched cmd buffers)!\n", gemm_spv.c_str());
 
-    double t_deq = 0, t_gemm = 0, t_sa = 0, t_ca = 0, t_norm = 0, t_rope = 0, t_lq = 0;
-    auto now_s = []() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
-    // Helper: dequantize INT8 weight matrix -> d_w_stage -> run FP16 Cooperative Matrix GEMM!
-    auto run_w8a16 = [&](VkBuffer A, const std::string& wname, const VkDescriptorBufferInfo& bias_bi,
+    // Record-only helpers (caller brackets with begin_cmd() / submit_wait() + reset_ds_pool()!)
+    // Tags: 0=w8a16, 1=fp16_lin, 2=norm, 3=rope, 4=self_attn, 5=cross_attn, 6=flash_attn, 7=other
+    auto rec_w8a16 = [&](VkBuffer A, const std::string& wname, const VkDescriptorBufferInfo& bias_bi,
                          const VkDescriptorBufferInfo& gate_bi, VkBuffer C, int M, int N, int K, int epi,
                          VkDeviceSize c_off = 0, VkDeviceSize w_n_off = 0) {
-        double a = now_s();
-        vk.begin_cmd();
-        auto ds_d = vk.make_ds(p_deq, {
+        auto ds_g = vk.make_ds(p_w8a16, {
+            { A, 0, VK_WHOLE_SIZE },
             bi_sub(wname, w_n_off * (VkDeviceSize)K, (VkDeviceSize)N * K),
             bi_sub(wname + ".scale", w_n_off * 4, (VkDeviceSize)N * 4),
-            { d_w_stage.buf, 0, (VkDeviceSize)N * K * 2 }
+            bias_bi, gate_bi, { C, c_off, VK_WHOLE_SIZE }
         });
-        struct { uint32_t N, K; } dpc = { (uint32_t)N, (uint32_t)K };
-        vk.dispatch(p_deq, ds_d, &dpc, 8, (((uint32_t)N * (K >> 4)) + 255) / 256, 1, 1);
-        auto ds_g = vk.make_ds(p_gemm, { { A, 0, VK_WHOLE_SIZE }, { d_w_stage.buf, 0, (VkDeviceSize)N * K * 2 },
-                                         bias_bi, gate_bi, { C, c_off, VK_WHOLE_SIZE } });
         struct { int M, N, K, epi; } gpc = { M, N, K, epi };
-        vk.dispatch(p_gemm, ds_g, &gpc, 16, (N + 127) / 128, (M + 127) / 128, 1);
-        vk.submit_wait();
-        vk.reset_ds_pool();
-        t_gemm += now_s() - a;
+        vk.ts_mark(0);
+        vk.dispatch(p_w8a16, ds_g, &gpc, 16, (N + 127) / 128, (M + gemm_bm - 1) / gemm_bm, 1);
+        vk.ts_end(0);
     };
-    auto run_fp16_lin = [&](VkBuffer A, const std::string& wname, const VkDescriptorBufferInfo& bias_bi,
+    auto rec_fp16_lin = [&](VkBuffer A, const std::string& wname, const VkDescriptorBufferInfo& bias_bi,
                             VkBuffer C, int M, int N, int K, int epi, VkDeviceSize a_off = 0, VkDeviceSize c_off = 0) {
-        vk.begin_cmd();
         auto ds_g = vk.make_ds(p_gemm, { { A, a_off, VK_WHOLE_SIZE }, bi(wname), bias_bi,
                                          { d_dummy_f.buf, 0, d_dummy_f.size }, { C, c_off, VK_WHOLE_SIZE } });
         struct { int M, N, K, epi; } gpc = { M, N, K, epi };
+        vk.ts_mark(1);
         vk.dispatch(p_gemm, ds_g, &gpc, 16, (N + 127) / 128, (M + 127) / 128, 1);
-        vk.submit_wait();
-        vk.reset_ds_pool();
+        vk.ts_end(1);
     };
-    auto run_norm = [&](VkBuffer src, const VkDescriptorBufferInfo& pA, const VkDescriptorBufferInfo& pB,
+    auto rec_norm = [&](VkBuffer src, const VkDescriptorBufferInfo& pA, const VkDescriptorBufferInfo& pB,
                         VkBuffer dst, int rows, int dim, int src_stride, int src_off, int mode_n, float eps,
                         VkDeviceSize s_byte_off = 0, VkDeviceSize d_byte_off = 0) {
-        vk.begin_cmd();
         auto ds = vk.make_ds(p_norm, { { src, s_byte_off, VK_WHOLE_SIZE }, pA, pB, { dst, d_byte_off, VK_WHOLE_SIZE } });
         struct { int rows, D, src_stride, src_off, mode; float eps; } pc = { rows, dim, src_stride, src_off, mode_n, eps };
+        vk.ts_mark(2);
         vk.dispatch(p_norm, ds, &pc, 24, (uint32_t)rows, 1, 1);
-        vk.submit_wait();
-        vk.reset_ds_pool();
+        vk.ts_end(2);
     };
-    auto run_rope = [&](VkBuffer src, const VkDescriptorBufferInfo& w_bi, VkBuffer dst,
+    auto rec_rope = [&](VkBuffer src, const VkDescriptorBufferInfo& w_bi, VkBuffer dst,
                         int rows, int dim, int src_stride, int src_off, int do_rope) {
-        vk.begin_cmd();
         auto ds = vk.make_ds(p_rope, { { src, 0, VK_WHOLE_SIZE }, w_bi, bi("rope.spatial_cos"), bi("rope.spatial_sin"), { dst, 0, VK_WHOLE_SIZE } });
         struct { int rows, D, src_stride, src_off, head_dim, span, do_rope; float eps; } pc = { rows, dim, src_stride, src_off, 128, SPAN, do_rope, 1e-6f };
+        vk.ts_mark(3);
         vk.dispatch(p_rope, ds, &pc, 32, (uint32_t)rows, 1, 1);
-        vk.submit_wait();
-        vk.reset_ds_pool();
+        vk.ts_end(3);
     };
     auto dummy_bi = VkDescriptorBufferInfo{ d_dummy_f.buf, 0, d_dummy_f.size };
     auto dummy_kv = VkDescriptorBufferInfo{ d_dummy_kv.buf, 0, d_dummy_kv.size };
 
     std::vector<uint8_t> h_out((size_t)61 * H * W * 3);
     auto run_once = [&](double& out_loop_s, double& out_dit_s, double& out_dec_s) {
-        t_deq = t_gemm = t_sa = t_ca = t_norm = t_rope = t_lq = 0;
+        vk.do_prof = prof_flag;
+        memset(vk.prof_ms, 0, sizeof(vk.prof_ms));
         for (int i = 0; i < 30; ++i) kv[i].reset();
         int latent_offset = 0, lq_seen1 = 0, lq_h1_len = 0, lq_seen2 = 0, lq_h2_len = 0;
         int fd_idx = 0, rgb_written = 0, rgb_cur = 0;
@@ -632,106 +664,99 @@ int main(int argc, char** argv) {
 
             // 1. Upload LR chunk
             memcpy(d_lr_chunk.mapped, h_lr.data() + (size_t)rgb_cur * H * W * 3, (size_t)T_rgb * H * W * 3);
-            // 2. Patch embed noise -> d_hidden; sr_proj(patch_embed(recycle)) += d_hidden
-            vk.begin_cmd();
-            auto ds_p = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, 16 }, { d_noise[step].buf, 0, d_noise[step].size },
-                                           { d_recycle.buf, 0, d_recycle.size }, { d_patch_in.buf, 0, d_patch_in.size } });
-            struct { uint32_t total; int p0, p1, p2, p3, mode; } ppc = { (uint32_t)M * 192u, T_lat, LH, LW, 0, 1 };
-            vk.dispatch(p_io, ds_p, &ppc, 24, ((uint32_t)M * 192u + 255) / 256, 1, 1);
-            vk.submit_wait(); vk.reset_ds_pool();
-            run_fp16_lin(d_patch_in.buf, "dit.patch_embedding.weight", bi("dit.patch_embedding.bias"), d_hidden.buf, M, D, 192, 1);
-            if (step == 0) {
-                // Exact sr_proj(patch_embedding(0))! Zero d_patch_in via staging copy
-                size_t zbytes = (size_t)M * 192 * 2;
-                memset(staging.mapped, 0, zbytes);
-                vk.begin_cmd();
-                VkBufferCopy zbc = { 0, 0, zbytes };
-                vk.cmd_copy(vk.cmd, staging.buf, d_patch_in.buf, 1, &zbc);
-                vk.submit_wait();
-                run_fp16_lin(d_patch_in.buf, "dit.patch_embedding.weight", bi("dit.patch_embedding.bias"), d_norm.buf, M, D, 192, 1);
-                run_fp16_lin(d_norm.buf, "dit.sr_proj.weight", bi("dit.sr_proj.bias"), d_hidden.buf, M, D, D, 3);
-            } else {
-                vk.begin_cmd();
-                auto ds_p2 = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, 16 }, { d_noise[step].buf, 0, d_noise[step].size },
-                                                { d_recycle.buf, 0, d_recycle.size }, { d_patch_in.buf, 0, d_patch_in.size } });
-                struct { uint32_t total; int p0, p1, p2, p3, mode; } ppc2 = { (uint32_t)M * 192u, T_lat, LH, LW, 0, 2 };
-                vk.dispatch(p_io, ds_p2, &ppc2, 24, ((uint32_t)M * 192u + 255) / 256, 1, 1);
-                vk.submit_wait(); vk.reset_ds_pool();
-                run_fp16_lin(d_patch_in.buf, "dit.patch_embedding.weight", bi("dit.patch_embedding.bias"), d_norm.buf, M, D, 192, 1);
-                run_fp16_lin(d_norm.buf, "dit.sr_proj.weight", bi("dit.sr_proj.bias"), d_hidden.buf, M, D, D, 3);
-            }
+            if (step == 0) memset(staging.mapped, 0, (size_t)M * 192 * 2);
 
-            // 3. LQ4xProj streaming: unshuffle16 -> conv1 (row-chunked im2col + N-chunked W8A16) -> norm1+silu -> conv2 -> norm2+silu -> out_proj
+            // 2+3. Batch Patch Embed + LQ4xProj into ONE submit!
             vk.begin_cmd();
-            auto ds_u = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, (VkDeviceSize)T_rgb * H * W * 3 }, { d_dummy_f.buf, 0, 16 },
-                                           { d_dummy_kv.buf, 0, 16 }, { d_lq_u.buf, 0, (VkDeviceSize)T_rgb * FD_SPAN * 768 * 2 } });
-            struct { uint32_t total; int p0, p1, p2, p3, mode; } upc = { (uint32_t)T_rgb * FD_SPAN * 768u, H, W, 0, 0, 0 };
-            vk.dispatch(p_io, ds_u, &upc, 24, ((uint32_t)T_rgb * FD_SPAN * 768u + 255) / 256, 1, 1);
-            vk.submit_wait(); vk.reset_ds_pool();
-
-            int T_c1 = (step == 0) ? 11 : 4;
-            int tot_c1 = T_c1 * FD_SPAN;
-            for (int r0 = 0; r0 < tot_c1; r0 += IM2COL_ROWS) {
-                int rc = std::min(IM2COL_ROWS, tot_c1 - r0);
-                vk.begin_cmd();
-                auto ds_i = vk.make_ds(p_im2, { { d_lq_u.buf, 0, VK_WHOLE_SIZE }, { d_lq_h1.buf, 0, VK_WHOLE_SIZE }, { d_ffn_mid.buf, 0, VK_WHOLE_SIZE } });
-                struct { int ro, hl, sf, tc, H, W, cin, ts, ss, OH, OW; } ipc = { r0, lq_h1_len, lq_seen1, T_rgb, LH, LW, 768, 2, 1, LH, LW };
-                vk.dispatch(p_im2, ds_i, &ipc, 44, (uint32_t)rc, 1, 1);
-                vk.submit_wait(); vk.reset_ds_pool();
-                for (int n0 = 0; n0 < 2048; n0 += 512) {
-                    int nc = std::min(512, 2048 - n0);
-                    // Write contiguous [rc, nc] into d_qkv (safe scratch!), then 2D-copy into d_lq_c1[r0:, n0:]
-                    run_w8a16(d_ffn_mid.buf, "lq.conv1.weight", bi_sub("lq.conv1.bias", n0 * 4, nc * 4), dummy_bi,
-                              d_qkv.buf, rc, nc, 768 * 36, 1, 0, n0);
-                    vk.begin_cmd();
-                    std::vector<VkBufferCopy> bcs(rc);
-                    for (int rr = 0; rr < rc; ++rr)
-                        bcs[rr] = { (VkDeviceSize)rr * nc * 2, (VkDeviceSize)(r0 + rr) * 2048 * 2 + n0 * 2, (VkDeviceSize)nc * 2 };
-                    vk.cmd_copy(vk.cmd, d_qkv.buf, d_lq_c1.buf, (uint32_t)rc, bcs.data());
-                    vk.submit_wait();
+            {
+                auto ds_p = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, 16 }, { d_noise[step].buf, 0, d_noise[step].size },
+                                               { d_recycle.buf, 0, d_recycle.size }, { d_patch_in.buf, 0, d_patch_in.size } });
+                struct { uint32_t total; int p0, p1, p2, p3, mode; } ppc = { (uint32_t)M * 192u, T_lat, LH, LW, 0, 1 };
+                vk.dispatch(p_io, ds_p, &ppc, 24, ((uint32_t)M * 192u + 255) / 256, 1, 1);
+                rec_fp16_lin(d_patch_in.buf, "dit.patch_embedding.weight", bi("dit.patch_embedding.bias"), d_hidden.buf, M, D, 192, 1);
+                if (step == 0) {
+                    size_t zbytes = (size_t)M * 192 * 2;
+                    VkBufferCopy zbc = { 0, 0, zbytes };
+                    vk.cmd_copy(vk.cmd, staging.buf, d_patch_in.buf, 1, &zbc);
+                    vk.barrier();
+                } else {
+                    auto ds_p2 = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, 16 }, { d_noise[step].buf, 0, d_noise[step].size },
+                                                    { d_recycle.buf, 0, d_recycle.size }, { d_patch_in.buf, 0, d_patch_in.size } });
+                    struct { uint32_t total; int p0, p1, p2, p3, mode; } ppc2 = { (uint32_t)M * 192u, T_lat, LH, LW, 0, 2 };
+                    vk.dispatch(p_io, ds_p2, &ppc2, 24, ((uint32_t)M * 192u + 255) / 256, 1, 1);
                 }
+                rec_fp16_lin(d_patch_in.buf, "dit.patch_embedding.weight", bi("dit.patch_embedding.bias"), d_norm.buf, M, D, 192, 1);
+                rec_fp16_lin(d_norm.buf, "dit.sr_proj.weight", bi("dit.sr_proj.bias"), d_hidden.buf, M, D, D, 3);
             }
-            run_norm(d_lq_c1.buf, bi("lq.norm1.weight"), dummy_bi, d_lq_c1.buf, tot_c1, 2048, 2048, 0, 3, 1e-6f);
-            vk.begin_cmd();
-            VkBufferCopy h1c = { (VkDeviceSize)(T_rgb - 3) * FD_SPAN * 768 * 2, 0, (VkDeviceSize)3 * FD_SPAN * 768 * 2 };
-            vk.cmd_copy(vk.cmd, d_lq_u.buf, d_lq_h1.buf, 1, &h1c);
-            vk.submit_wait();
-            lq_seen1 += T_rgb; lq_h1_len = 3;
+            {
+                auto ds_u = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, (VkDeviceSize)T_rgb * H * W * 3 }, { d_dummy_f.buf, 0, 16 },
+                                               { d_dummy_kv.buf, 0, 16 }, { d_lq_u.buf, 0, (VkDeviceSize)T_rgb * FD_SPAN * 768 * 2 } });
+                struct { uint32_t total; int p0, p1, p2, p3, mode; } upc = { (uint32_t)T_rgb * FD_SPAN * 768u, H, W, 0, 0, 0 };
+                vk.dispatch(p_io, ds_u, &upc, 24, ((uint32_t)T_rgb * FD_SPAN * 768u + 255) / 256, 1, 1);
 
-            for (int r0 = 0; r0 < M; r0 += IM2COL_ROWS) {
-                int rc = std::min(IM2COL_ROWS, M - r0);
-                vk.begin_cmd();
-                auto ds_i = vk.make_ds(p_im2, { { d_lq_c1.buf, 0, VK_WHOLE_SIZE }, { d_lq_h2.buf, 0, VK_WHOLE_SIZE }, { d_ffn_mid.buf, 0, VK_WHOLE_SIZE } });
-                struct { int ro, hl, sf, tc, H, W, cin, ts, ss, OH, OW; } ipc = { r0, lq_h2_len, lq_seen2, T_c1, LH, LW, 2048, 2, 2, TH, TW };
-                vk.dispatch(p_im2, ds_i, &ipc, 44, (uint32_t)rc, 1, 1);
-                vk.submit_wait(); vk.reset_ds_pool();
-                for (int n0 = 0; n0 < 3072; n0 += 512) {
-                    int nc = std::min(512, 3072 - n0);
-                    run_w8a16(d_ffn_mid.buf, "lq.conv2.weight", bi_sub("lq.conv2.bias", n0 * 4, nc * 4), dummy_bi,
-                              d_qkv.buf, rc, nc, 2048 * 36, 1, 0, n0);
-                    vk.begin_cmd();
-                    std::vector<VkBufferCopy> bcs(rc);
-                    for (int rr = 0; rr < rc; ++rr)
-                        bcs[rr] = { (VkDeviceSize)rr * nc * 2, (VkDeviceSize)(r0 + rr) * 3072 * 2 + n0 * 2, (VkDeviceSize)nc * 2 };
-                    vk.cmd_copy(vk.cmd, d_qkv.buf, d_lq_c2.buf, (uint32_t)rc, bcs.data());
-                    vk.submit_wait();
+                int T_c1 = (step == 0) ? 11 : 4;
+                int tot_c1 = T_c1 * FD_SPAN;
+                for (int r0 = 0; r0 < tot_c1; r0 += IM2COL_ROWS) {
+                    int rc = std::min(IM2COL_ROWS, tot_c1 - r0);
+                    auto ds_i = vk.make_ds(p_im2, { { d_lq_u.buf, 0, VK_WHOLE_SIZE }, { d_lq_h1.buf, 0, VK_WHOLE_SIZE }, { d_ffn_mid.buf, 0, VK_WHOLE_SIZE } });
+                    struct { int ro, hl, sf, tc, H, W, cin, ts, ss, OH, OW; } ipc = { r0, lq_h1_len, lq_seen1, T_rgb, LH, LW, 768, 2, 1, LH, LW };
+                    vk.dispatch(p_im2, ds_i, &ipc, 44, (uint32_t)rc, 1, 1);
+                    for (int n0 = 0; n0 < 2048; n0 += 512) {
+                        int nc = std::min(512, 2048 - n0);
+                        rec_w8a16(d_ffn_mid.buf, "lq.conv1.weight", bi_sub("lq.conv1.bias", n0 * 4, nc * 4), dummy_bi,
+                                  d_qkv.buf, rc, nc, 768 * 36, 1, 0, n0);
+                        std::vector<VkBufferCopy> bcs(rc);
+                        for (int rr = 0; rr < rc; ++rr)
+                            bcs[rr] = { (VkDeviceSize)rr * nc * 2, (VkDeviceSize)(r0 + rr) * 2048 * 2 + n0 * 2, (VkDeviceSize)nc * 2 };
+                        vk.cmd_copy(vk.cmd, d_qkv.buf, d_lq_c1.buf, (uint32_t)rc, bcs.data());
+                        vk.barrier();
+                    }
+                    if ((r0 / IM2COL_ROWS) % 16 == 15) {
+                        vk.submit_wait(); vk.reset_ds_pool(); vk.begin_cmd();
+                    }
                 }
-            }
-            run_norm(d_lq_c2.buf, bi("lq.norm2.weight"), dummy_bi, d_lq_c2.buf, M, 3072, 3072, 0, 3, 1e-6f);
-            vk.begin_cmd();
-            VkBufferCopy h2c = { (VkDeviceSize)(T_c1 - 3) * FD_SPAN * 2048 * 2, 0, (VkDeviceSize)3 * FD_SPAN * 2048 * 2 };
-            vk.cmd_copy(vk.cmd, d_lq_c1.buf, d_lq_h2.buf, 1, &h2c);
-            vk.submit_wait();
-            lq_seen2 += T_c1; lq_h2_len = 3;
-            run_w8a16(d_lq_c2.buf, "lq.out_proj.weight", bi("lq.out_proj.bias"), dummy_bi, d_hidden.buf, M, D, D, 3);
+                rec_norm(d_lq_c1.buf, bi("lq.norm1.weight"), dummy_bi, d_lq_c1.buf, tot_c1, 2048, 2048, 0, 3, 1e-6f);
+                VkBufferCopy h1c = { (VkDeviceSize)(T_rgb - 3) * FD_SPAN * 768 * 2, 0, (VkDeviceSize)3 * FD_SPAN * 768 * 2 };
+                vk.cmd_copy(vk.cmd, d_lq_u.buf, d_lq_h1.buf, 1, &h1c);
+                vk.barrier();
+                lq_seen1 += T_rgb; lq_h1_len = 3;
+                vk.submit_wait(); vk.reset_ds_pool(); vk.begin_cmd();
 
-            // 4. Rolling RoPE qpos
+                for (int r0 = 0; r0 < M; r0 += IM2COL_ROWS) {
+                    int rc = std::min(IM2COL_ROWS, M - r0);
+                    auto ds_i = vk.make_ds(p_im2, { { d_lq_c1.buf, 0, VK_WHOLE_SIZE }, { d_lq_h2.buf, 0, VK_WHOLE_SIZE }, { d_ffn_mid.buf, 0, VK_WHOLE_SIZE } });
+                    struct { int ro, hl, sf, tc, H, W, cin, ts, ss, OH, OW; } ipc = { r0, lq_h2_len, lq_seen2, T_c1, LH, LW, 2048, 2, 2, TH, TW };
+                    vk.dispatch(p_im2, ds_i, &ipc, 44, (uint32_t)rc, 1, 1);
+                    for (int n0 = 0; n0 < 3072; n0 += 512) {
+                        int nc = std::min(512, 3072 - n0);
+                        rec_w8a16(d_ffn_mid.buf, "lq.conv2.weight", bi_sub("lq.conv2.bias", n0 * 4, nc * 4), dummy_bi,
+                                  d_qkv.buf, rc, nc, 2048 * 36, 1, 0, n0);
+                        std::vector<VkBufferCopy> bcs(rc);
+                        for (int rr = 0; rr < rc; ++rr)
+                            bcs[rr] = { (VkDeviceSize)rr * nc * 2, (VkDeviceSize)(r0 + rr) * 3072 * 2 + n0 * 2, (VkDeviceSize)nc * 2 };
+                        vk.cmd_copy(vk.cmd, d_qkv.buf, d_lq_c2.buf, (uint32_t)rc, bcs.data());
+                        vk.barrier();
+                    }
+                }
+                rec_norm(d_lq_c2.buf, bi("lq.norm2.weight"), dummy_bi, d_lq_c2.buf, M, 3072, 3072, 0, 3, 1e-6f);
+                VkBufferCopy h2c = { (VkDeviceSize)(T_c1 - 3) * FD_SPAN * 2048 * 2, 0, (VkDeviceSize)3 * FD_SPAN * 2048 * 2 };
+                vk.cmd_copy(vk.cmd, d_lq_c1.buf, d_lq_h2.buf, 1, &h2c);
+                vk.barrier();
+                lq_seen2 += T_c1; lq_h2_len = 3;
+                rec_w8a16(d_lq_c2.buf, "lq.out_proj.weight", bi("lq.out_proj.bias"), dummy_bi, d_hidden.buf, M, D, D, 3);
+            }
+            vk.submit_wait();
+            vk.reset_ds_pool();
+
+            // 4. Rolling RoPE qpos + upload ALL 30 layers' KV metadata BEFORE recording DiT command buffer!
             int origin = std::max(0, latent_offset + T_lat - 22);
             int32_t* qp = (int32_t*)d_qpos.mapped;
             for (int f = 0; f < T_lat; ++f) qp[f] = latent_offset - origin + f;
+            for (int l = 0; l < 30; ++l) kv[l].upload(origin);
 
-            // 5. 30 DiT blocks
+            // 5+6. Batch 1 DiT block per submit (TDR-safe on WDDM, cuts submits from ~2880 -> 180!)
             for (int l = 0; l < 30; ++l) {
+                vk.begin_cmd();
                 std::string pfx = "b" + std::to_string(l);
                 auto m_shift  = bi_sub(pfx + ".mod", 0 * D * 4, D * 4);
                 auto m_scale  = bi_sub(pfx + ".mod", 1 * D * 4, D * 4);
@@ -740,198 +765,202 @@ int main(int argc, char** argv) {
                 auto m_cscale = bi_sub(pfx + ".mod", 4 * D * 4, D * 4);
                 auto m_cgate  = bi_sub(pfx + ".mod", 5 * D * 4, D * 4);
 
-                run_norm(d_hidden.buf, m_shift, m_scale, d_norm.buf, M, D, D, 0, 0, 1e-6f);
-                run_w8a16(d_norm.buf, pfx + ".a1.qkv_w", bi(pfx + ".a1.qkv_b"), dummy_bi, d_qkv.buf, M, D * 3, D, 1);
-                run_rope(d_qkv.buf, bi(pfx + ".a1.norm_q"), d_q.buf, M, D, D * 3, 0, 1);
-                run_rope(d_qkv.buf, bi(pfx + ".a1.norm_k"), d_k.buf, M, D, D * 3, D, 1);
-                vk.begin_cmd();
-                auto ds_c = vk.make_ds(p_copy, { { d_qkv.buf, 0, VK_WHOLE_SIZE }, { d_v.buf, 0, VK_WHOLE_SIZE } });
-                struct { int M, D, ss, so; } cpc = { M, D, D * 3, 2 * D };
-                vk.dispatch(p_copy, ds_c, &cpc, 16, ((uint32_t)M * D + 255) / 256, 1, 1);
-                vk.submit_wait(); vk.reset_ds_pool();
-
-                kv[l].upload(origin);
-                vk.begin_cmd();
-                VkDescriptorBufferInfo pk_bi = kv[l].capacity ? VkDescriptorBufferInfo{ kv[l].k.buf, 0, kv[l].k.size } : dummy_kv;
-                VkDescriptorBufferInfo pv_bi = kv[l].capacity ? VkDescriptorBufferInfo{ kv[l].v.buf, 0, kv[l].v.size } : dummy_kv;
-                VkDescriptorBufferInfo sl_bi = kv[l].capacity ? VkDescriptorBufferInfo{ kv[l].slots.buf, 0, kv[l].slots.size } : dummy_bi;
-                VkDescriptorBufferInfo pp_bi = kv[l].capacity ? VkDescriptorBufferInfo{ kv[l].ppos.buf, 0, kv[l].ppos.size } : dummy_bi;
-                auto ds_sa = vk.make_ds(p_sa, {
-                    { d_q.buf, 0, VK_WHOLE_SIZE }, { d_k.buf, 0, VK_WHOLE_SIZE }, { d_v.buf, 0, VK_WHOLE_SIZE },
-                    pk_bi, pv_bi, sl_bi, pp_bi, { d_qpos.buf, 0, d_qpos.size },
-                    bi("rope.temporal_cos"), bi("rope.temporal_sin"), { d_attn_out.buf, 0, VK_WHOLE_SIZE }
-                });
-                struct { int H, W, QT, CAP, HEADS, WH, WW, TDIM; } sapc = { TH, TW, T_lat, kv[l].capacity, HEADS, 22, 40, 44 };
-                double _ts = now_s();
-                vk.dispatch(p_sa, ds_sa, &sapc, 32, 1, TH * T_lat, HEADS);
-                vk.submit_wait(); vk.reset_ds_pool();
-                t_sa += now_s() - _ts;
-
-                run_w8a16(d_attn_out.buf, pfx + ".a1.o_w", bi(pfx + ".a1.o_b"), m_gate, d_hidden.buf, M, D, D, 4);
+                rec_norm(d_hidden.buf, m_shift, m_scale, d_norm.buf, M, D, D, 0, 0, 1e-6f);
+                rec_w8a16(d_norm.buf, pfx + ".a1.qkv_w", bi(pfx + ".a1.qkv_b"), dummy_bi, d_qkv.buf, M, D * 3, D, 1);
+                rec_rope(d_qkv.buf, bi(pfx + ".a1.norm_q"), d_q.buf, M, D, D * 3, 0, 1);
+                rec_rope(d_qkv.buf, bi(pfx + ".a1.norm_k"), d_k.buf, M, D, D * 3, D, 1);
+                {
+                    auto ds_c = vk.make_ds(p_copy, { { d_qkv.buf, 0, VK_WHOLE_SIZE }, { d_v.buf, 0, VK_WHOLE_SIZE } });
+                    struct { int M, D, ss, so; } cpc = { M, D, D * 3, 2 * D };
+                    vk.dispatch(p_copy, ds_c, &cpc, 16, ((uint32_t)M * D + 255) / 256, 1, 1);
+                }
+                {
+                    VkDescriptorBufferInfo pk_bi = kv[l].capacity ? VkDescriptorBufferInfo{ kv[l].k.buf, 0, kv[l].k.size } : dummy_kv;
+                    VkDescriptorBufferInfo pv_bi = kv[l].capacity ? VkDescriptorBufferInfo{ kv[l].v.buf, 0, kv[l].v.size } : dummy_kv;
+                    VkDescriptorBufferInfo sl_bi = kv[l].capacity ? VkDescriptorBufferInfo{ kv[l].slots.buf, 0, kv[l].slots.size } : dummy_bi;
+                    VkDescriptorBufferInfo pp_bi = kv[l].capacity ? VkDescriptorBufferInfo{ kv[l].ppos.buf, 0, kv[l].ppos.size } : dummy_bi;
+                    auto ds_sa = vk.make_ds(p_sa, {
+                        { d_q.buf, 0, VK_WHOLE_SIZE }, { d_k.buf, 0, VK_WHOLE_SIZE }, { d_v.buf, 0, VK_WHOLE_SIZE },
+                        pk_bi, pv_bi, sl_bi, pp_bi, { d_qpos.buf, 0, d_qpos.size },
+                        bi("rope.temporal_cos"), bi("rope.temporal_sin"), { d_attn_out.buf, 0, VK_WHOLE_SIZE }
+                    });
+                    struct { int H, W, QT, CAP, HEADS, WH, WW, TDIM; } sapc = { TH, TW, T_lat, kv[l].capacity, HEADS, 22, 40, 44 };
+                    vk.ts_mark(4);
+                    vk.dispatch(p_sa, ds_sa, &sapc, 32, 1, TH * T_lat, HEADS);
+                    vk.ts_end(4);
+                }
+                rec_w8a16(d_attn_out.buf, pfx + ".a1.o_w", bi(pfx + ".a1.o_b"), m_gate, d_hidden.buf, M, D, D, 4);
                 kv[l].commit(vk, d_k.buf, d_v.buf, T_lat, latent_offset, SPAN);
 
-                run_norm(d_hidden.buf, bi(pfx + ".norm2.w"), bi(pfx + ".norm2.b"), d_norm.buf, M, D, D, 0, 1, 1e-6f);
-                run_w8a16(d_norm.buf, pfx + ".a2.q_w", bi(pfx + ".a2.q_b"), dummy_bi, d_qkv.buf, M, D, D, 1);
-                run_rope(d_qkv.buf, bi(pfx + ".a2.norm_q"), d_q.buf, M, D, D, 0, 0);
-                vk.begin_cmd();
-                auto ds_ca = vk.make_ds(p_ca, { { d_q.buf, 0, VK_WHOLE_SIZE }, bi(pfx + ".cross_k"), bi(pfx + ".cross_v"), { d_attn_out.buf, 0, VK_WHOLE_SIZE } });
-                struct { int M, KLEN, HEADS; } capc = { M, 512, HEADS };
-                double _tc = now_s();
-                vk.dispatch(p_ca, ds_ca, &capc, 12, (M + 63) / 64, HEADS, 1);
-                vk.submit_wait(); vk.reset_ds_pool();
-                t_ca += now_s() - _tc;
-                run_w8a16(d_attn_out.buf, pfx + ".a2.o_w", bi(pfx + ".a2.o_b"), dummy_bi, d_hidden.buf, M, D, D, 3);
+                rec_norm(d_hidden.buf, bi(pfx + ".norm2.w"), bi(pfx + ".norm2.b"), d_norm.buf, M, D, D, 0, 1, 1e-6f);
+                rec_w8a16(d_norm.buf, pfx + ".a2.q_w", bi(pfx + ".a2.q_b"), dummy_bi, d_qkv.buf, M, D, D, 1);
+                rec_rope(d_qkv.buf, bi(pfx + ".a2.norm_q"), d_q.buf, M, D, D, 0, 0);
+                {
+                    auto ds_ca = vk.make_ds(p_ca, { { d_q.buf, 0, VK_WHOLE_SIZE }, bi(pfx + ".cross_k"), bi(pfx + ".cross_v"), { d_attn_out.buf, 0, VK_WHOLE_SIZE } });
+                    struct { int M, KLEN, HEADS; } capc = { M, 512, HEADS };
+                    vk.ts_mark(5);
+                    vk.dispatch(p_ca, ds_ca, &capc, 12, (M + 63) / 64, HEADS, 1);
+                    vk.ts_end(5);
+                }
+                rec_w8a16(d_attn_out.buf, pfx + ".a2.o_w", bi(pfx + ".a2.o_b"), dummy_bi, d_hidden.buf, M, D, D, 3);
 
-                run_norm(d_hidden.buf, m_cshift, m_cscale, d_norm.buf, M, D, D, 0, 0, 1e-6f);
-                run_w8a16(d_norm.buf, pfx + ".ffn.w1", bi(pfx + ".ffn.b1"), dummy_bi, d_ffn_mid.buf, M, FFN, D, 2);
-                run_w8a16(d_ffn_mid.buf, pfx + ".ffn.w2", bi(pfx + ".ffn.b2"), m_cgate, d_hidden.buf, M, D, FFN, 4);
+                rec_norm(d_hidden.buf, m_cshift, m_cscale, d_norm.buf, M, D, D, 0, 0, 1e-6f);
+                rec_w8a16(d_norm.buf, pfx + ".ffn.w1", bi(pfx + ".ffn.b1"), dummy_bi, d_ffn_mid.buf, M, FFN, D, 2);
+                rec_w8a16(d_ffn_mid.buf, pfx + ".ffn.w2", bi(pfx + ".ffn.b2"), m_cgate, d_hidden.buf, M, D, FFN, 4);
+                vk.submit_wait();
+                vk.reset_ds_pool();
             }
 
-            // 6. norm_out + proj_out + unpatch + residual
-            run_norm(d_hidden.buf, bi("dit.out_shift"), bi("dit.out_scale"), d_norm.buf, M, D, D, 0, 0, 1e-6f);
             vk.begin_cmd();
-            auto ds_po = vk.make_ds(p_po, {
-                { d_norm.buf, 0, VK_WHOLE_SIZE }, bi("dit.proj_out.weight"), bi("dit.proj_out.bias"),
-                { d_noise[step].buf, 0, d_noise[step].size }, { d_res_lat.buf, 0, VK_WHOLE_SIZE }, { d_recycle.buf, 0, VK_WHOLE_SIZE }
-            });
-            struct { int M, T, LH, LW; } popc = { M, T_lat, LH, LW };
-            vk.dispatch(p_po, ds_po, &popc, 16, (uint32_t)M, 3, 1);
-            vk.submit_wait(); vk.reset_ds_pool();
+            rec_norm(d_hidden.buf, bi("dit.out_shift"), bi("dit.out_scale"), d_norm.buf, M, D, D, 0, 0, 1e-6f);
+            {
+                auto ds_po = vk.make_ds(p_po, {
+                    { d_norm.buf, 0, VK_WHOLE_SIZE }, bi("dit.proj_out.weight"), bi("dit.proj_out.bias"),
+                    { d_noise[step].buf, 0, d_noise[step].size }, { d_res_lat.buf, 0, VK_WHOLE_SIZE }, { d_recycle.buf, 0, VK_WHOLE_SIZE }
+                });
+                struct { int M, T, LH, LW; } popc = { M, T_lat, LH, LW };
+                vk.dispatch(p_po, ds_po, &popc, 16, (uint32_t)M, 3, 1);
+            }
+            vk.submit_wait();
+            vk.reset_ds_pool();
             out_dit_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - td0).count();
-            t_lq += 0; (void)t_deq;
 
-            // 7. FlashDecoder step(s)
+            // 7. FlashDecoder step(s) — ONE SINGLE submit per latent frame!
             auto tf0 = std::chrono::steady_clock::now();
             int lr_off = 0;
             for (int f = 0; f < T_lat; ++f) {
                 int take = (fd_idx == 0) ? 1 : 4;
                 memcpy(d_lr_chunk.mapped, h_lr.data() + (size_t)(rgb_cur + lr_off) * H * W * 3, (size_t)take * H * W * 3);
                 vk.begin_cmd();
-                auto ds_l = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, (VkDeviceSize)take * H * W * 3 }, dummy_bi, dummy_kv, { d_fd_lrp.buf, 0, VK_WHOLE_SIZE } });
-                struct { uint32_t total; int p0, p1, p2, p3, mode; } lpc = { (uint32_t)take * FD_SPAN * 768u, H, W, 0, 0, 0 };
-                vk.dispatch(p_io, ds_l, &lpc, 24, ((uint32_t)take * FD_SPAN * 768u + 255) / 256, 1, 1);
-                vk.submit_wait(); vk.reset_ds_pool();
-                run_fp16_lin(d_fd_lrp.buf, "fd.lr_stem.weight", bi("fd.lr_stem.bias"), d_fd_lrf.buf, take * FD_SPAN, 48, 768, 1);
+                {
+                    auto ds_l = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, (VkDeviceSize)take * H * W * 3 }, dummy_bi, dummy_kv, { d_fd_lrp.buf, 0, VK_WHOLE_SIZE } });
+                    struct { uint32_t total; int p0, p1, p2, p3, mode; } lpc = { (uint32_t)take * FD_SPAN * 768u, H, W, 0, 0, 0 };
+                    vk.dispatch(p_io, ds_l, &lpc, 24, ((uint32_t)take * FD_SPAN * 768u + 255) / 256, 1, 1);
+                }
+                rec_fp16_lin(d_fd_lrp.buf, "fd.lr_stem.weight", bi("fd.lr_stem.bias"), d_fd_lrf.buf, take * FD_SPAN, 48, 768, 1);
                 if (fd_idx == 0) {
-                    vk.begin_cmd();
                     VkDeviceSize f0b = (VkDeviceSize)FD_SPAN * 48 * 2;
                     for (int rep = 1; rep < 4; ++rep) {
                         VkBufferCopy bc = { 0, (VkDeviceSize)rep * f0b, f0b };
                         vk.cmd_copy(vk.cmd, d_fd_lrf.buf, d_fd_lrf.buf, 1, &bc);
                     }
-                    vk.submit_wait();
+                    vk.barrier();
                 }
-                vk.begin_cmd();
-                auto ds_ge = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, 16 }, dummy_bi, { d_fd_lrf.buf, 0, VK_WHOLE_SIZE }, { d_fd_lre.buf, 0, VK_WHOLE_SIZE } });
-                struct { uint32_t total; int p0, p1, p2, p3, mode; } gepc = { (uint32_t)FD_SPAN * 192u, FD_SPAN, 0, 0, 0, 3 };
-                vk.dispatch(p_io, ds_ge, &gepc, 24, ((uint32_t)FD_SPAN * 192u + 255) / 256, 1, 1);
-                auto ds_dn = vk.make_ds(p_fdio, { { d_res_lat.buf, 0, VK_WHOLE_SIZE }, bi("vae.latents_mean"), bi("vae.latents_std"),
-                                                 { d_fd_pix.buf, 0, VK_WHOLE_SIZE }, { d_fd_lat.buf, 0, VK_WHOLE_SIZE }, { d_fd_rgb.buf, 0, d_fd_rgb.size } });
-                struct { uint32_t total; int LH, LW, Tb, ti, first, mode; } dnpc = { (uint32_t)FD_SPAN * 48u, LH, LW, T_lat, f, 0, 0 };
-                vk.dispatch(p_fdio, ds_dn, &dnpc, 28, ((uint32_t)FD_SPAN * 48u + 255) / 256, 1, 1);
-                vk.submit_wait(); vk.reset_ds_pool();
+                {
+                    auto ds_ge = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, 16 }, dummy_bi, { d_fd_lrf.buf, 0, VK_WHOLE_SIZE }, { d_fd_lre.buf, 0, VK_WHOLE_SIZE } });
+                    struct { uint32_t total; int p0, p1, p2, p3, mode; } gepc = { (uint32_t)FD_SPAN * 192u, FD_SPAN, 0, 0, 0, 3 };
+                    vk.dispatch(p_io, ds_ge, &gepc, 24, ((uint32_t)FD_SPAN * 192u + 255) / 256, 1, 1);
+                    auto ds_dn = vk.make_ds(p_fdio, { { d_res_lat.buf, 0, VK_WHOLE_SIZE }, bi("vae.latents_mean"), bi("vae.latents_std"),
+                                                     { d_fd_pix.buf, 0, VK_WHOLE_SIZE }, { d_fd_lat.buf, 0, VK_WHOLE_SIZE }, { d_fd_rgb.buf, 0, d_fd_rgb.size } });
+                    struct { uint32_t total; int LH, LW, Tb, ti, first, mode; } dnpc = { (uint32_t)FD_SPAN * 48u, LH, LW, T_lat, f, 0, 0 };
+                    vk.dispatch(p_fdio, ds_dn, &dnpc, 28, ((uint32_t)FD_SPAN * 48u + 255) / 256, 1, 1);
+                }
 
-                run_fp16_lin(d_fd_lat.buf, "fd.latent_projection.weight", bi("fd.latent_projection.bias"), d_fd_h.buf, FD_SPAN, FD_DIM, 48, 1);
-                run_fp16_lin(d_fd_lre.buf, "fd.lr_early_projection.weight", dummy_bi, d_fd_h.buf, FD_SPAN, FD_DIM, 192, 3);
+                rec_fp16_lin(d_fd_lat.buf, "fd.latent_projection.weight", bi("fd.latent_projection.bias"), d_fd_h.buf, FD_SPAN, FD_DIM, 48, 1);
+                rec_fp16_lin(d_fd_lre.buf, "fd.lr_early_projection.weight", dummy_bi, d_fd_h.buf, FD_SPAN, FD_DIM, 192, 3);
 
                 // Backbone 12 layers
                 int bb_prev = (fd_idx == 0) ? 0 : 1, bb_nf = bb_prev + 1;
                 for (int bi_l = 0; bi_l < 12; ++bi_l) {
                     std::string bp = "fd.backbone.blocks." + std::to_string(bi_l);
-                    run_norm(d_fd_h.buf, bi(bp + ".attention_norm.weight"), dummy_bi, d_fd_n.buf, FD_SPAN, FD_DIM, FD_DIM, 0, 2, 1e-5f);
-                    run_fp16_lin(d_fd_n.buf, bp + ".attention.query.weight", bi(bp + ".attention.query.bias"), d_fd_q.buf, FD_SPAN, FD_DIM, FD_DIM, 1);
+                    rec_norm(d_fd_h.buf, bi(bp + ".attention_norm.weight"), dummy_bi, d_fd_n.buf, FD_SPAN, FD_DIM, FD_DIM, 0, 2, 1e-5f);
+                    rec_fp16_lin(d_fd_n.buf, bp + ".attention.query.weight", bi(bp + ".attention.query.bias"), d_fd_q.buf, FD_SPAN, FD_DIM, FD_DIM, 1);
                     VkDeviceSize k_off = (VkDeviceSize)bb_prev * FD_SPAN * FD_KV * 2;
-                    run_fp16_lin(d_fd_n.buf, bp + ".attention.key.weight", bi(bp + ".attention.key.bias"), d_bb_k[bi_l].buf, FD_SPAN, FD_KV, FD_DIM, 1, 0, k_off);
-                    run_fp16_lin(d_fd_n.buf, bp + ".attention.value.weight", bi(bp + ".attention.value.bias"), d_bb_v[bi_l].buf, FD_SPAN, FD_KV, FD_DIM, 1, 0, k_off);
-                    run_norm(d_bb_k[bi_l].buf, bi(bp + ".attention.key_norm.weight"), dummy_bi, d_bb_k[bi_l].buf, FD_SPAN * 2, 64, 64, 0, 2, 1e-5f, k_off, k_off);
-                    run_norm(d_bb_v[bi_l].buf, bi(bp + ".attention.value_norm.weight"), dummy_bi, d_bb_v[bi_l].buf, FD_SPAN * 2, 64, 64, 0, 2, 1e-5f, k_off, k_off);
-                    vk.begin_cmd();
-                    auto ds_fa = vk.make_ds(p_fa, { { d_fd_q.buf, 0, VK_WHOLE_SIZE }, { d_bb_k[bi_l].buf, 0, d_bb_k[bi_l].size }, { d_bb_v[bi_l].buf, 0, d_bb_v[bi_l].size }, { d_fd_ao.buf, 0, VK_WHOLE_SIZE } });
-                    struct { int H, W, QF, NF, WH, WW; } fapc = { LH, LW, 1, bb_nf, 24, 24 };
-                    vk.dispatch(p_fa, ds_fa, &fapc, 24, (LW + 15) / 16, LH, 2);
-                    vk.submit_wait(); vk.reset_ds_pool();
-                    run_fp16_lin(d_fd_ao.buf, bp + ".attention.output.weight", bi(bp + ".attention.output.bias"), d_fd_h.buf, FD_SPAN, FD_DIM, FD_DIM, 3);
+                    rec_fp16_lin(d_fd_n.buf, bp + ".attention.key.weight", bi(bp + ".attention.key.bias"), d_bb_k[bi_l].buf, FD_SPAN, FD_KV, FD_DIM, 1, 0, k_off);
+                    rec_fp16_lin(d_fd_n.buf, bp + ".attention.value.weight", bi(bp + ".attention.value.bias"), d_bb_v[bi_l].buf, FD_SPAN, FD_KV, FD_DIM, 1, 0, k_off);
+                    rec_norm(d_bb_k[bi_l].buf, bi(bp + ".attention.key_norm.weight"), dummy_bi, d_bb_k[bi_l].buf, FD_SPAN * 2, 64, 64, 0, 2, 1e-5f, k_off, k_off);
+                    rec_norm(d_bb_v[bi_l].buf, bi(bp + ".attention.value_norm.weight"), dummy_bi, d_bb_v[bi_l].buf, FD_SPAN * 2, 64, 64, 0, 2, 1e-5f, k_off, k_off);
+                    {
+                        auto ds_fa = vk.make_ds(p_fa, { { d_fd_q.buf, 0, VK_WHOLE_SIZE }, { d_bb_k[bi_l].buf, 0, d_bb_k[bi_l].size }, { d_bb_v[bi_l].buf, 0, d_bb_v[bi_l].size }, { d_fd_ao.buf, 0, VK_WHOLE_SIZE } });
+                        struct { int H, W, QF, NF, WH, WW; } fapc = { LH, LW, 1, bb_nf, 24, 24 };
+                        vk.ts_mark(6);
+                        vk.dispatch(p_fa, ds_fa, &fapc, 24, (LW + 15) / 16, LH, 2);
+                        vk.ts_end(6);
+                    }
+                    rec_fp16_lin(d_fd_ao.buf, bp + ".attention.output.weight", bi(bp + ".attention.output.bias"), d_fd_h.buf, FD_SPAN, FD_DIM, FD_DIM, 3);
                     if (bb_prev == 1) {
-                        vk.begin_cmd();
                         VkBufferCopy bc = { k_off, 0, (VkDeviceSize)FD_SPAN * FD_KV * 2 };
                         vk.cmd_copy(vk.cmd, d_bb_k[bi_l].buf, d_bb_k[bi_l].buf, 1, &bc);
                         vk.cmd_copy(vk.cmd, d_bb_v[bi_l].buf, d_bb_v[bi_l].buf, 1, &bc);
-                        vk.submit_wait();
+                        vk.barrier();
                     }
-                    run_norm(d_fd_h.buf, bi(bp + ".feed_forward_norm.weight"), dummy_bi, d_fd_n.buf, FD_SPAN, FD_DIM, FD_DIM, 0, 2, 1e-5f);
-                    run_fp16_lin(d_fd_n.buf, bp + ".feed_forward.gate.weight", bi(bp + ".feed_forward.gate.bias"), d_fd_g.buf, FD_SPAN, FD_HID, FD_DIM, 1);
-                    run_fp16_lin(d_fd_n.buf, bp + ".feed_forward.up.weight", bi(bp + ".feed_forward.up.bias"), d_fd_u.buf, FD_SPAN, FD_HID, FD_DIM, 1);
-                    vk.begin_cmd();
-                    auto ds_sw = vk.make_ds(p_ew, { { d_fd_g.buf, 0, VK_WHOLE_SIZE }, { d_fd_u.buf, 0, VK_WHOLE_SIZE }, dummy_bi, { d_fd_g.buf, 0, VK_WHOLE_SIZE } });
-                    struct { uint32_t n, D; int mode; } swpc = { (uint32_t)FD_SPAN * FD_HID, 1, 0 };
-                    vk.dispatch(p_ew, ds_sw, &swpc, 12, ((uint32_t)FD_SPAN * FD_HID + 255) / 256, 1, 1);
-                    vk.submit_wait(); vk.reset_ds_pool();
-                    run_fp16_lin(d_fd_g.buf, bp + ".feed_forward.down.weight", bi(bp + ".feed_forward.down.bias"), d_fd_h.buf, FD_SPAN, FD_DIM, FD_HID, 3);
+                    rec_norm(d_fd_h.buf, bi(bp + ".feed_forward_norm.weight"), dummy_bi, d_fd_n.buf, FD_SPAN, FD_DIM, FD_DIM, 0, 2, 1e-5f);
+                    rec_fp16_lin(d_fd_n.buf, bp + ".feed_forward.gate.weight", bi(bp + ".feed_forward.gate.bias"), d_fd_g.buf, FD_SPAN, FD_HID, FD_DIM, 1);
+                    rec_fp16_lin(d_fd_n.buf, bp + ".feed_forward.up.weight", bi(bp + ".feed_forward.up.bias"), d_fd_u.buf, FD_SPAN, FD_HID, FD_DIM, 1);
+                    {
+                        auto ds_sw = vk.make_ds(p_ew, { { d_fd_g.buf, 0, VK_WHOLE_SIZE }, { d_fd_u.buf, 0, VK_WHOLE_SIZE }, dummy_bi, { d_fd_g.buf, 0, VK_WHOLE_SIZE } });
+                        struct { uint32_t n, D; int mode; } swpc = { (uint32_t)FD_SPAN * FD_HID, 1, 0 };
+                        vk.dispatch(p_ew, ds_sw, &swpc, 12, ((uint32_t)FD_SPAN * FD_HID + 255) / 256, 1, 1);
+                    }
+                    rec_fp16_lin(d_fd_g.buf, bp + ".feed_forward.down.weight", bi(bp + ".feed_forward.down.bias"), d_fd_h.buf, FD_SPAN, FD_DIM, FD_HID, 3);
                 }
 
                 // Temporal projection + permute + lr_late_projection
-                run_fp16_lin(d_fd_h.buf, "fd.temporal_projection.weight", bi("fd.temporal_projection.bias"), d_fd_tp.buf, FD_SPAN, 4 * FD_DIM, FD_DIM, 1);
-                vk.begin_cmd();
-                auto ds_tp = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, 16 }, dummy_bi, { d_fd_tp.buf, 0, VK_WHOLE_SIZE }, { d_fd_h.buf, 0, VK_WHOLE_SIZE } });
-                struct { uint32_t total; int p0, p1, p2, p3, mode; } tppc = { (uint32_t)4 * FD_SPAN * FD_DIM, FD_SPAN, FD_DIM, 0, 0, 4 };
-                vk.dispatch(p_io, ds_tp, &tppc, 24, ((uint32_t)4 * FD_SPAN * FD_DIM + 255) / 256, 1, 1);
-                vk.submit_wait(); vk.reset_ds_pool();
-                run_fp16_lin(d_fd_lrf.buf, "fd.lr_late_projection.weight", dummy_bi, d_fd_lrl.buf, 4 * FD_SPAN, FD_DIM, 48, 0);
-                vk.begin_cmd();
-                auto ds_add = vk.make_ds(p_ew, { { d_fd_h.buf, 0, VK_WHOLE_SIZE }, { d_fd_lrl.buf, 0, VK_WHOLE_SIZE }, dummy_bi, { d_fd_h.buf, 0, VK_WHOLE_SIZE } });
-                struct { uint32_t n, D; int mode; } apc = { (uint32_t)4 * FD_SPAN * FD_DIM, 1, 1 };
-                vk.dispatch(p_ew, ds_add, &apc, 12, ((uint32_t)4 * FD_SPAN * FD_DIM + 255) / 256, 1, 1);
-                vk.submit_wait(); vk.reset_ds_pool();
+                rec_fp16_lin(d_fd_h.buf, "fd.temporal_projection.weight", bi("fd.temporal_projection.bias"), d_fd_tp.buf, FD_SPAN, 4 * FD_DIM, FD_DIM, 1);
+                {
+                    auto ds_tp = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, 16 }, dummy_bi, { d_fd_tp.buf, 0, VK_WHOLE_SIZE }, { d_fd_h.buf, 0, VK_WHOLE_SIZE } });
+                    struct { uint32_t total; int p0, p1, p2, p3, mode; } tppc = { (uint32_t)4 * FD_SPAN * FD_DIM, FD_SPAN, FD_DIM, 0, 0, 4 };
+                    vk.dispatch(p_io, ds_tp, &tppc, 24, ((uint32_t)4 * FD_SPAN * FD_DIM + 255) / 256, 1, 1);
+                }
+                rec_fp16_lin(d_fd_lrf.buf, "fd.lr_late_projection.weight", dummy_bi, d_fd_lrl.buf, 4 * FD_SPAN, FD_DIM, 48, 0);
+                {
+                    auto ds_add = vk.make_ds(p_ew, { { d_fd_h.buf, 0, VK_WHOLE_SIZE }, { d_fd_lrl.buf, 0, VK_WHOLE_SIZE }, dummy_bi, { d_fd_h.buf, 0, VK_WHOLE_SIZE } });
+                    struct { uint32_t n, D; int mode; } apc = { (uint32_t)4 * FD_SPAN * FD_DIM, 1, 1 };
+                    vk.dispatch(p_ew, ds_add, &apc, 12, ((uint32_t)4 * FD_SPAN * FD_DIM + 255) / 256, 1, 1);
+                }
 
                 // Temporal refinement 2 layers
                 int rf_prev = (fd_idx == 0) ? 0 : 4, rf_nf = rf_prev + 4, rf_tok = 4 * FD_SPAN;
                 for (int ri = 0; ri < 2; ++ri) {
                     std::string rp = "fd.temporal_refinement.blocks." + std::to_string(ri);
-                    run_norm(d_fd_h.buf, bi(rp + ".attention_norm.weight"), dummy_bi, d_fd_n.buf, rf_tok, FD_DIM, FD_DIM, 0, 2, 1e-5f);
-                    run_fp16_lin(d_fd_n.buf, rp + ".attention.query.weight", bi(rp + ".attention.query.bias"), d_fd_q.buf, rf_tok, FD_DIM, FD_DIM, 1);
+                    rec_norm(d_fd_h.buf, bi(rp + ".attention_norm.weight"), dummy_bi, d_fd_n.buf, rf_tok, FD_DIM, FD_DIM, 0, 2, 1e-5f);
+                    rec_fp16_lin(d_fd_n.buf, rp + ".attention.query.weight", bi(rp + ".attention.query.bias"), d_fd_q.buf, rf_tok, FD_DIM, FD_DIM, 1);
                     VkDeviceSize k_off = (VkDeviceSize)rf_prev * FD_SPAN * FD_KV * 2;
-                    run_fp16_lin(d_fd_n.buf, rp + ".attention.key.weight", bi(rp + ".attention.key.bias"), d_rf_k[ri].buf, rf_tok, FD_KV, FD_DIM, 1, 0, k_off);
-                    run_fp16_lin(d_fd_n.buf, rp + ".attention.value.weight", bi(rp + ".attention.value.bias"), d_rf_v[ri].buf, rf_tok, FD_KV, FD_DIM, 1, 0, k_off);
-                    run_norm(d_rf_k[ri].buf, bi(rp + ".attention.key_norm.weight"), dummy_bi, d_rf_k[ri].buf, rf_tok * 2, 64, 64, 0, 2, 1e-5f, k_off, k_off);
-                    run_norm(d_rf_v[ri].buf, bi(rp + ".attention.value_norm.weight"), dummy_bi, d_rf_v[ri].buf, rf_tok * 2, 64, 64, 0, 2, 1e-5f, k_off, k_off);
-                    vk.begin_cmd();
-                    auto ds_fa = vk.make_ds(p_fa, { { d_fd_q.buf, 0, VK_WHOLE_SIZE }, { d_rf_k[ri].buf, 0, d_rf_k[ri].size }, { d_rf_v[ri].buf, 0, d_rf_v[ri].size }, { d_fd_ao.buf, 0, VK_WHOLE_SIZE } });
-                    struct { int H, W, QF, NF, WH, WW; } fapc = { LH, LW, 4, rf_nf, 24, 24 };
-                    vk.dispatch(p_fa, ds_fa, &fapc, 24, (LW + 15) / 16, LH * 4, 2);
-                    vk.submit_wait(); vk.reset_ds_pool();
-                    run_fp16_lin(d_fd_ao.buf, rp + ".attention.output.weight", bi(rp + ".attention.output.bias"), d_fd_h.buf, rf_tok, FD_DIM, FD_DIM, 3);
+                    rec_fp16_lin(d_fd_n.buf, rp + ".attention.key.weight", bi(rp + ".attention.key.bias"), d_rf_k[ri].buf, rf_tok, FD_KV, FD_DIM, 1, 0, k_off);
+                    rec_fp16_lin(d_fd_n.buf, rp + ".attention.value.weight", bi(rp + ".attention.value.bias"), d_rf_v[ri].buf, rf_tok, FD_KV, FD_DIM, 1, 0, k_off);
+                    rec_norm(d_rf_k[ri].buf, bi(rp + ".attention.key_norm.weight"), dummy_bi, d_rf_k[ri].buf, rf_tok * 2, 64, 64, 0, 2, 1e-5f, k_off, k_off);
+                    rec_norm(d_rf_v[ri].buf, bi(rp + ".attention.value_norm.weight"), dummy_bi, d_rf_v[ri].buf, rf_tok * 2, 64, 64, 0, 2, 1e-5f, k_off, k_off);
+                    {
+                        auto ds_fa = vk.make_ds(p_fa, { { d_fd_q.buf, 0, VK_WHOLE_SIZE }, { d_rf_k[ri].buf, 0, d_rf_k[ri].size }, { d_rf_v[ri].buf, 0, d_rf_v[ri].size }, { d_fd_ao.buf, 0, VK_WHOLE_SIZE } });
+                        struct { int H, W, QF, NF, WH, WW; } fapc = { LH, LW, 4, rf_nf, 24, 24 };
+                        vk.ts_mark(6);
+                        vk.dispatch(p_fa, ds_fa, &fapc, 24, (LW + 15) / 16, LH * 4, 2);
+                        vk.ts_end(6);
+                    }
+                    rec_fp16_lin(d_fd_ao.buf, rp + ".attention.output.weight", bi(rp + ".attention.output.bias"), d_fd_h.buf, rf_tok, FD_DIM, FD_DIM, 3);
                     if (rf_prev == 4) {
-                        vk.begin_cmd();
                         VkBufferCopy bc = { k_off, 0, (VkDeviceSize)rf_tok * FD_KV * 2 };
                         vk.cmd_copy(vk.cmd, d_rf_k[ri].buf, d_rf_k[ri].buf, 1, &bc);
                         vk.cmd_copy(vk.cmd, d_rf_v[ri].buf, d_rf_v[ri].buf, 1, &bc);
-                        vk.submit_wait();
+                        vk.barrier();
                     }
-                    run_norm(d_fd_h.buf, bi(rp + ".feed_forward_norm.weight"), dummy_bi, d_fd_n.buf, rf_tok, FD_DIM, FD_DIM, 0, 2, 1e-5f);
-                    run_fp16_lin(d_fd_n.buf, rp + ".feed_forward.gate.weight", bi(rp + ".feed_forward.gate.bias"), d_fd_g.buf, rf_tok, FD_HID, FD_DIM, 1);
-                    run_fp16_lin(d_fd_n.buf, rp + ".feed_forward.up.weight", bi(rp + ".feed_forward.up.bias"), d_fd_u.buf, rf_tok, FD_HID, FD_DIM, 1);
-                    vk.begin_cmd();
-                    auto ds_sw = vk.make_ds(p_ew, { { d_fd_g.buf, 0, VK_WHOLE_SIZE }, { d_fd_u.buf, 0, VK_WHOLE_SIZE }, dummy_bi, { d_fd_g.buf, 0, VK_WHOLE_SIZE } });
-                    struct { uint32_t n, D; int mode; } swpc = { (uint32_t)rf_tok * FD_HID, 1, 0 };
-                    vk.dispatch(p_ew, ds_sw, &swpc, 12, ((uint32_t)rf_tok * FD_HID + 255) / 256, 1, 1);
-                    vk.submit_wait(); vk.reset_ds_pool();
-                    run_fp16_lin(d_fd_g.buf, rp + ".feed_forward.down.weight", bi(rp + ".feed_forward.down.bias"), d_fd_h.buf, rf_tok, FD_DIM, FD_HID, 3);
+                    rec_norm(d_fd_h.buf, bi(rp + ".feed_forward_norm.weight"), dummy_bi, d_fd_n.buf, rf_tok, FD_DIM, FD_DIM, 0, 2, 1e-5f);
+                    rec_fp16_lin(d_fd_n.buf, rp + ".feed_forward.gate.weight", bi(rp + ".feed_forward.gate.bias"), d_fd_g.buf, rf_tok, FD_HID, FD_DIM, 1);
+                    rec_fp16_lin(d_fd_n.buf, rp + ".feed_forward.up.weight", bi(rp + ".feed_forward.up.bias"), d_fd_u.buf, rf_tok, FD_HID, FD_DIM, 1);
+                    {
+                        auto ds_sw = vk.make_ds(p_ew, { { d_fd_g.buf, 0, VK_WHOLE_SIZE }, { d_fd_u.buf, 0, VK_WHOLE_SIZE }, dummy_bi, { d_fd_g.buf, 0, VK_WHOLE_SIZE } });
+                        struct { uint32_t n, D; int mode; } swpc = { (uint32_t)rf_tok * FD_HID, 1, 0 };
+                        vk.dispatch(p_ew, ds_sw, &swpc, 12, ((uint32_t)rf_tok * FD_HID + 255) / 256, 1, 1);
+                    }
+                    rec_fp16_lin(d_fd_g.buf, rp + ".feed_forward.down.weight", bi(rp + ".feed_forward.down.bias"), d_fd_h.buf, rf_tok, FD_DIM, FD_HID, 3);
                 }
 
                 // Spatial projection (Linear -> SiLU -> Linear) + pixel_shuffle(16) -> uint8 RGB
-                run_fp16_lin(d_fd_h.buf, "fd.spatial_projection.0.weight", bi("fd.spatial_projection.0.bias"), d_fd_g.buf, rf_tok, FD_HID, FD_DIM, 1);
-                vk.begin_cmd();
-                auto ds_si = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, 16 }, dummy_bi, { d_fd_g.buf, 0, VK_WHOLE_SIZE }, { d_fd_ao.buf, 0, 16 } });
-                struct { uint32_t total; int p0, p1, p2, p3, mode; } sipc = { (uint32_t)rf_tok * FD_HID, 0, 0, 0, 0, 5 };
-                vk.dispatch(p_io, ds_si, &sipc, 24, ((uint32_t)rf_tok * FD_HID + 255) / 256, 1, 1);
-                vk.submit_wait(); vk.reset_ds_pool();
-                run_fp16_lin(d_fd_g.buf, "fd.spatial_projection.2.weight", bi("fd.spatial_projection.2.bias"), d_fd_pix.buf, rf_tok, 768, FD_HID, 1);
-                vk.begin_cmd();
-                auto ds_ps = vk.make_ds(p_fdio, { { d_res_lat.buf, 0, 16 }, dummy_bi, dummy_bi,
-                                                 { d_fd_pix.buf, 0, VK_WHOLE_SIZE }, { d_fd_lat.buf, 0, 16 }, { d_fd_rgb.buf, 0, d_fd_rgb.size } });
-                struct { uint32_t total; int LH, LW, Tb, ti, first, mode; } pspc = { (uint32_t)take * H * W * 3u, LH, LW, 0, 0, fd_idx == 0 ? 1 : 0, 1 };
-                vk.dispatch(p_fdio, ds_ps, &pspc, 28, ((uint32_t)take * H * W * 3u + 255) / 256, 1, 1);
-                vk.submit_wait(); vk.reset_ds_pool();
+                rec_fp16_lin(d_fd_h.buf, "fd.spatial_projection.0.weight", bi("fd.spatial_projection.0.bias"), d_fd_g.buf, rf_tok, FD_HID, FD_DIM, 1);
+                {
+                    auto ds_si = vk.make_ds(p_io, { { d_lr_chunk.buf, 0, 16 }, dummy_bi, { d_fd_g.buf, 0, VK_WHOLE_SIZE }, { d_fd_ao.buf, 0, 16 } });
+                    struct { uint32_t total; int p0, p1, p2, p3, mode; } sipc = { (uint32_t)rf_tok * FD_HID, 0, 0, 0, 0, 5 };
+                    vk.dispatch(p_io, ds_si, &sipc, 24, ((uint32_t)rf_tok * FD_HID + 255) / 256, 1, 1);
+                }
+                rec_fp16_lin(d_fd_g.buf, "fd.spatial_projection.2.weight", bi("fd.spatial_projection.2.bias"), d_fd_pix.buf, rf_tok, 768, FD_HID, 1);
+                {
+                    auto ds_ps = vk.make_ds(p_fdio, { { d_res_lat.buf, 0, 16 }, dummy_bi, dummy_bi,
+                                                     { d_fd_pix.buf, 0, VK_WHOLE_SIZE }, { d_fd_lat.buf, 0, 16 }, { d_fd_rgb.buf, 0, d_fd_rgb.size } });
+                    struct { uint32_t total; int LH, LW, Tb, ti, first, mode; } pspc = { (uint32_t)take * H * W * 3u, LH, LW, 0, 0, fd_idx == 0 ? 1 : 0, 1 };
+                    vk.dispatch(p_fdio, ds_ps, &pspc, 28, ((uint32_t)take * H * W * 3u + 255) / 256, 1, 1);
+                }
+                vk.submit_wait();
+                vk.reset_ds_pool();
                 memcpy(h_out.data() + (size_t)rgb_written * H * W * 3, d_fd_rgb.mapped, (size_t)take * H * W * 3);
                 rgb_written += take; lr_off += take; fd_idx++;
             }
@@ -940,8 +969,16 @@ int main(int argc, char** argv) {
             printf("[step %d/6] dit=%.2f s dec=%.2f s\n", step + 1, out_dit_s, out_dec_s);
         }
         out_loop_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - tl0).count();
-        printf("[profile] dit_gemm+deq=%.2f s | self_attn=%.2f s | cross_attn=%.2f s | other_dit=%.2f s | dec=%.2f s\n",
-               t_gemm, t_sa, t_ca, out_dit_s - (t_gemm + t_sa + t_ca), out_dec_s);
+        printf("[profile] batched: dit=%.2f s | dec=%.2f s | total=%.2f s\n", out_dit_s, out_dec_s, out_loop_s);
+        if (prof_flag) {
+            double s = 0; for (int i = 0; i < 7; ++i) s += vk.prof_ms[i];
+            double k = (s > 0) ? (100.0 / s) : 0.0;
+            printf("[gpu_pct] w8a16=%.1f%% | fp16_lin=%.1f%% | norm=%.1f%% | rope=%.1f%% | self_attn=%.1f%% | cross_attn=%.1f%% | flash_attn=%.1f%%\n",
+                   vk.prof_ms[0]*k, vk.prof_ms[1]*k, vk.prof_ms[2]*k, vk.prof_ms[3]*k, vk.prof_ms[4]*k, vk.prof_ms[5]*k, vk.prof_ms[6]*k);
+            printf("[gpu_est_s] w8a16=%.2f | fp16_lin=%.2f | norm=%.2f | rope=%.2f | self_attn=%.2f | cross_attn=%.2f | flash_attn=%.2f\n",
+                   vk.prof_ms[0]*k*out_loop_s*0.01, vk.prof_ms[1]*k*out_loop_s*0.01, vk.prof_ms[2]*k*out_loop_s*0.01,
+                   vk.prof_ms[3]*k*out_loop_s*0.01, vk.prof_ms[4]*k*out_loop_s*0.01, vk.prof_ms[5]*k*out_loop_s*0.01, vk.prof_ms[6]*k*out_loop_s*0.01);
+        }
     };
 
     for (int w = 0; w < warmups; ++w) {

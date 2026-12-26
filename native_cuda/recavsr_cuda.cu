@@ -517,20 +517,22 @@ int main(int argc, char** argv) {
     printf("[init] KV cache total: %.1f MiB\n", kv_total_bytes / (1024.0 * 1024.0));
 
     // Allocate reusable DiT workspace arena
-    __nv_bfloat16 *d_hidden, *d_norm, *d_qkv, *d_q, *d_k, *d_v, *d_attn_out, *d_ffn_mid, *d_tmp_emb;
+    __nv_bfloat16 *d_hidden, *d_norm, *d_arena, *d_qkv, *d_q, *d_k, *d_v, *d_attn_out, *d_ffn_mid, *d_tmp_emb;
     __nv_bfloat16 *d_patch_in, *d_recycle, *d_lq_unshuf, *d_lq_c1, *d_lq_c2, *d_lq_h1, *d_lq_h2, *d_lq_col;
     uint8_t *d_lr_chunk, *d_act_e4m3;
     float *d_act_scale, *d_result_lat;
     int32_t *d_qpos;
     CUDA_CHECK(cudaMalloc(&d_hidden, (size_t)MAX_M * D * 2));
     CUDA_CHECK(cudaMalloc(&d_norm, (size_t)MAX_M * D * 2));
-    CUDA_CHECK(cudaMalloc(&d_qkv, (size_t)MAX_M * D * 3 * 2));
-    CUDA_CHECK(cudaMalloc(&d_q, (size_t)MAX_M * D * 2));
-    CUDA_CHECK(cudaMalloc(&d_k, (size_t)MAX_M * D * 2));
+    // Contiguous arena backing qkv(126.6) + q(42.2) + k(42.2) = 211 MiB; reused for d_lq_unshuf(147.7 MiB) before DiT!
+    CUDA_CHECK(cudaMalloc(&d_arena, (size_t)MAX_M * D * 5 * 2));
+    d_qkv = d_arena;
+    d_q   = d_arena + (size_t)MAX_M * D * 3;
+    d_k   = d_arena + (size_t)MAX_M * D * 4;
     CUDA_CHECK(cudaMalloc(&d_v, (size_t)MAX_M * D * 2));
     CUDA_CHECK(cudaMalloc(&d_attn_out, (size_t)MAX_M * D * 2));
     CUDA_CHECK(cudaMalloc(&d_ffn_mid, (size_t)MAX_M * FFN * 2));
-    CUDA_CHECK(cudaMalloc(&d_tmp_emb, (size_t)MAX_M * D * 2));
+    d_tmp_emb = d_norm; // dead during patch embed! saves 42.2 MiB
     CUDA_CHECK(cudaMalloc(&d_patch_in, (size_t)MAX_M * 192 * 2));
     CUDA_CHECK(cudaMalloc(&d_recycle, (size_t)48 * 2 * LH * LW * 2));
     CUDA_CHECK(cudaMalloc(&d_result_lat, (size_t)48 * MAX_T * LH * LW * 4));
@@ -538,9 +540,9 @@ int main(int argc, char** argv) {
 
     // LQ streaming buffers (max chunk = 21 frames for prefix)
     CUDA_CHECK(cudaMalloc(&d_lr_chunk, (size_t)21 * H * W * 3));
-    CUDA_CHECK(cudaMalloc(&d_lq_unshuf, (size_t)21 * LH * LW * 768 * 2));
+    d_lq_unshuf = d_arena; // 147.7 MiB fits in 211 MiB d_arena! saves 147.7 MiB
     CUDA_CHECK(cudaMalloc(&d_lq_c1, (size_t)11 * LH * LW * 2048 * 2));
-    CUDA_CHECK(cudaMalloc(&d_lq_c2, (size_t)6 * TH * TW * 3072 * 2));
+    d_lq_c2 = d_norm;      // 42.2 MiB aliases d_norm (dead during LQ)! saves 42.2 MiB
     CUDA_CHECK(cudaMalloc(&d_lq_h1, (size_t)3 * LH * LW * 768 * 2));
     CUDA_CHECK(cudaMalloc(&d_lq_h2, (size_t)3 * LH * LW * 2048 * 2));
     // Reuse d_ffn_mid (196.9 MiB) for chunked im2col! (512 * 2048 * 36 * 2 = 72 MiB!)
@@ -569,7 +571,8 @@ int main(int argc, char** argv) {
     __nv_bfloat16 *d_fd_tp  = d_k;
     __nv_bfloat16 *d_fd_lat = d_patch_in;
     __nv_bfloat16 *d_fd_lr_p= d_v;
-    __nv_bfloat16 *d_fd_lr_f= d_tmp_emb;
+    __nv_bfloat16 *d_fd_lr_f = nullptr;
+    CUDA_CHECK(cudaMalloc(&d_fd_lr_f, (size_t)4 * FD_SPAN * 48 * 2)); // 1.8 MiB dedicated (survives backbone)
     __nv_bfloat16 *d_fd_lr_e= d_attn_out;
     __nv_bfloat16 *d_fd_lr_l= d_v;
     __nv_bfloat16 *d_fd_pix = d_qkv;

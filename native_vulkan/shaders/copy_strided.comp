@@ -2,7 +2,7 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
 #extension GL_EXT_shader_16bit_storage : enable
 
-// Copy strided FP16 matrix slice: dst[r, c] = src[r * src_stride + src_off + c]
+// Vectorized strided FP16 slice copy (8x fp16 = uvec4 per thread!)
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 
 layout(push_constant) uniform PC {
@@ -12,14 +12,15 @@ layout(push_constant) uniform PC {
     int src_off;
 } pc;
 
-layout(set = 0, binding = 0, std430) readonly buffer BufSrc { float16_t src[]; };
-layout(set = 0, binding = 1, std430) writeonly buffer BufDst { float16_t dst[]; };
+layout(set = 0, binding = 0, std430) readonly buffer BufSrc { uvec4 src4[]; };
+layout(set = 0, binding = 1, std430) writeonly buffer BufDst { uvec4 dst4[]; };
 
 void main() {
     uint idx = gl_GlobalInvocationID.x;
-    uint total = uint(pc.M) * uint(pc.D);
+    uint D4 = uint(pc.D) >> 3u;
+    uint total = uint(pc.M) * D4;
     if (idx >= total) return;
-    uint r = idx / uint(pc.D);
-    uint c = idx - r * uint(pc.D);
-    dst[idx] = src[r * uint(pc.src_stride) + uint(pc.src_off) + c];
+    uint r = idx / D4;
+    uint c4 = idx - r * D4;
+    dst4[idx] = src4[r * (uint(pc.src_stride) >> 3u) + (uint(pc.src_off) >> 3u) + c4];
 }
