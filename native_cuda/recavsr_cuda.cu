@@ -550,9 +550,16 @@ int main(int argc, char** argv) {
     d_lq_col = d_ffn_mid;
 
     __nv_bfloat16* d_w_stage = nullptr;
-    if (is_fp8) {
-        size_t max_e4m3 = std::max((size_t)MAX_M * FFN, (size_t)IM2COL_MAX_ROWS * 2048 * 36);
-        CUDA_CHECK(cudaMalloc(&d_act_e4m3, max_e4m3));
+    const bool has_fp8 = (mode == "fp8" || mode == "int8_ffn_fp8" || mode == "bf16_ffn_fp8");
+    const bool is_mixed = (mode == "int8_ffn_fp8" || mode == "bf16_ffn_fp8");
+    if (has_fp8) {
+        if (is_mixed) {
+            // Alias e4m3 activation scratch onto d_qkv (126.6 MiB > 98.4 MiB max FFN, dead during FFN!) -> ZERO extra VRAM!
+            d_act_e4m3 = reinterpret_cast<uint8_t*>(d_qkv);
+        } else {
+            size_t max_e4m3 = std::max((size_t)MAX_M * FFN, (size_t)IM2COL_MAX_ROWS * 2048 * 36);
+            CUDA_CHECK(cudaMalloc(&d_act_e4m3, max_e4m3));
+        }
         CUDA_CHECK(cudaMalloc(&d_act_scale, (size_t)MAX_M * 4));
     }
     // Fused W8A16 GEMM eliminates the 84 MiB d_w_stage buffer completely!
@@ -591,7 +598,8 @@ int main(int argc, char** argv) {
     auto run_linear = [&](const __nv_bfloat16* A, const std::string& wname,
                           const float* bias, const float* gate,
                           __nv_bfloat16* C, int M, int N, int K, int epi, cudaStream_t st) {
-        if (is_int8) {
+        int dc = entries.at(wname).dtype_code;
+        if (dc == 4) { // i8 fused W8A16
             const int8_t* W8 = reinterpret_cast<const int8_t*>(u8_ptr(wname));
             const float* wsc = f32_ptr(wname + ".scale");
             if (epi == EPI_BIAS) launch_gemm_w8a16<EPI_BIAS>(A, W8, wsc, bias, nullptr, C, M, N, K, st);
@@ -601,7 +609,7 @@ int main(int argc, char** argv) {
             else if (epi == EPI_BIAS_SILU) launch_gemm_w8a16<EPI_BIAS_SILU>(A, W8, wsc, bias, nullptr, C, M, N, K, st);
             return;
         }
-        if (!is_fp8) {
+        if (dc == 1) { // bf16
             const __nv_bfloat16* B = bf16_ptr(wname);
             if (epi == EPI_BIAS) launch_gemm_bf16<EPI_BIAS>(A, B, bias, nullptr, C, M, N, K, st);
             else if (epi == EPI_BIAS_GELU) launch_gemm_bf16<EPI_BIAS_GELU>(A, B, bias, nullptr, C, M, N, K, st);

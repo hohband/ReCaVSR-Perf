@@ -146,7 +146,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo-root", type=Path, required=True, help="ReCaVSR repo containing checkpoints/")
     ap.add_argument("--out-dir", type=Path, required=True)
-    ap.add_argument("--mode", choices=["bf16", "fp16", "fp8", "int8"], default="bf16")
+    ap.add_argument("--mode", choices=["bf16", "fp16", "fp8", "int8", "int8_ffn_fp8", "bf16_ffn_fp8"], default="bf16")
     ap.add_argument("--act-dtype", choices=["auto", "bf16", "f16"], default="auto")
     ap.add_argument("--token-h", type=int, default=30, help="B1=30 (H=960)")
     ap.add_argument("--token-w", type=int, default=40, help="B1=40 (W=1280)")
@@ -208,7 +208,9 @@ def main():
     writer.add_tensor("dit.proj_out.weight", model.proj_out.weight.float(), "f32")
     writer.add_tensor("dit.proj_out.bias", model.proj_out.bias.float(), "f32")
 
-    act_dtype = ("bf16" if args.mode in ("bf16", "fp8", "int8") else "f16") if args.act_dtype == "auto" else args.act_dtype
+    base_mode = "int8" if args.mode == "int8_ffn_fp8" else ("bf16" if args.mode == "bf16_ffn_fp8" else args.mode)
+    ffn_mode = "fp8" if args.mode in ("int8_ffn_fp8", "bf16_ffn_fp8") else args.mode
+    act_dtype = ("bf16" if base_mode in ("bf16", "fp8", "int8") else "f16") if args.act_dtype == "auto" else args.act_dtype
     # patch_embedding [3072, 48, 1, 2, 2] -> flatten as [3072, 192]
     pe_w = model.patch_embedding.weight.reshape(3072, -1)
     writer.add_tensor("dit.patch_embedding.weight", pe_w, act_dtype)
@@ -221,15 +223,15 @@ def main():
     # lq_proj
     # conv1.weight: [2048, 768, 4, 3, 3] -> permute to [2048, 4, 3, 3, 768] so im2col is coalesced!
     c1w = model.lq_proj.conv1.weight.permute(0, 2, 3, 4, 1).contiguous().reshape(2048, -1)
-    writer.add_quant_linear("lq.conv1.weight", c1w, args.mode)
+    writer.add_quant_linear("lq.conv1.weight", c1w, base_mode)
     writer.add_tensor("lq.conv1.bias", model.lq_proj.conv1.bias, "f32")
     writer.add_tensor("lq.norm1.weight", model.lq_proj.norm1.weight.reshape(-1), "f32")
     # conv2.weight: [3072, 2048, 4, 3, 3] -> permute to [3072, 4, 3, 3, 2048]
     c2w = model.lq_proj.conv2.weight.permute(0, 2, 3, 4, 1).contiguous().reshape(3072, -1)
-    writer.add_quant_linear("lq.conv2.weight", c2w, args.mode)
+    writer.add_quant_linear("lq.conv2.weight", c2w, base_mode)
     writer.add_tensor("lq.conv2.bias", model.lq_proj.conv2.bias, "f32")
     writer.add_tensor("lq.norm2.weight", model.lq_proj.norm2.weight.reshape(-1), "f32")
-    writer.add_quant_linear("lq.out_proj.weight", model.lq_proj.out_proj.weight, args.mode)
+    writer.add_quant_linear("lq.out_proj.weight", model.lq_proj.out_proj.weight, base_mode)
     writer.add_tensor("lq.out_proj.bias", model.lq_proj.out_proj.bias, "f32")
 
     # 30 DiT blocks
@@ -247,11 +249,11 @@ def main():
         a1 = block.attn1
         qkv_w = torch.cat([a1.to_q.weight, a1.to_k.weight, a1.to_v.weight], dim=0)
         qkv_b = torch.cat([a1.to_q.bias, a1.to_k.bias, a1.to_v.bias], dim=0)
-        writer.add_quant_linear(f"{pfx}.a1.qkv_w", qkv_w, args.mode)
+        writer.add_quant_linear(f"{pfx}.a1.qkv_w", qkv_w, base_mode)
         writer.add_tensor(f"{pfx}.a1.qkv_b", qkv_b, "f32")
         writer.add_tensor(f"{pfx}.a1.norm_q", a1.norm_q.weight, "f32")
         writer.add_tensor(f"{pfx}.a1.norm_k", a1.norm_k.weight, "f32")
-        writer.add_quant_linear(f"{pfx}.a1.o_w", a1.to_out[0].weight, args.mode)
+        writer.add_quant_linear(f"{pfx}.a1.o_w", a1.to_out[0].weight, base_mode)
         writer.add_tensor(f"{pfx}.a1.o_b", a1.to_out[0].bias, "f32")
 
         # norm2
@@ -260,16 +262,16 @@ def main():
 
         # attn2 (only q and out needed!)
         a2 = block.attn2
-        writer.add_quant_linear(f"{pfx}.a2.q_w", a2.to_q.weight, args.mode)
+        writer.add_quant_linear(f"{pfx}.a2.q_w", a2.to_q.weight, base_mode)
         writer.add_tensor(f"{pfx}.a2.q_b", a2.to_q.bias, "f32")
         writer.add_tensor(f"{pfx}.a2.norm_q", a2.norm_q.weight, "f32")
-        writer.add_quant_linear(f"{pfx}.a2.o_w", a2.to_out[0].weight, args.mode)
+        writer.add_quant_linear(f"{pfx}.a2.o_w", a2.to_out[0].weight, base_mode)
         writer.add_tensor(f"{pfx}.a2.o_b", a2.to_out[0].bias, "f32")
 
         # ffn
-        writer.add_quant_linear(f"{pfx}.ffn.w1", block.ffn.net[0].proj.weight, args.mode)
+        writer.add_quant_linear(f"{pfx}.ffn.w1", block.ffn.net[0].proj.weight, ffn_mode)
         writer.add_tensor(f"{pfx}.ffn.b1", block.ffn.net[0].proj.bias, "f32")
-        writer.add_quant_linear(f"{pfx}.ffn.w2", block.ffn.net[2].weight, args.mode)
+        writer.add_quant_linear(f"{pfx}.ffn.w2", block.ffn.net[2].weight, ffn_mode)
         writer.add_tensor(f"{pfx}.ffn.b2", block.ffn.net[2].bias, "f32")
         if (i + 1) % 10 == 0:
             print(f"[pack] packed DiT block {i+1}/30 ({writer.offset / 1e9:.2f} GB)")
