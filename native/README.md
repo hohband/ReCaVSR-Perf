@@ -1,10 +1,10 @@
 # ReCaVSR B1 原生推理
 
-本目录仅支持 B1、FlashDecoder、seed 42、固定 prompt、timestep 1000、无颜色校正。尺寸固定为 RGB 320×240、61 帧、25 fps，输出 RGB 1280×960。运行前核对包哈希。索引和着色器属于可信构建产物，不应加载来历不明的包。
+[测试结果、证据与验收边界](../docs/原生性能与验收-astra.md)。本目录仅支持 B1、FlashDecoder、seed 42、固定 prompt、timestep 1000、无颜色校正。尺寸固定为 RGB 320×240、61 帧、25 fps，输出 RGB 1280×960。运行前核对包哈希。索引和着色器属于可信构建产物，不应加载来历不明的包。
 
 ## 构建
 
-从项目根目录执行。Windows x64 使用 VS 2022 Community、CUDA Toolkit 12.8 和 Python 3.11 项目环境。仅 CUDA 编译需要 CUTLASS 头文件。Vulkan 使用系统加载器，离线编译 SPIR-V。在不同机器生成的六份 SPIR-V 需放到 Vulkan EXE 同目录。
+从项目根目录执行。Windows x64 使用 VS 2022 Community、CUDA Toolkit 12.8 和 Python 3.11 项目环境。仅 CUDA 编译需要 CUTLASS 头文件。Vulkan 使用系统加载器，离线编译 SPIR-V。将离线生成的六份 SPIR-V 放到 Vulkan EXE 同目录。build.cmd 的输出名用项目根目录下尚不存在的一级目录。实际编译机器为 LLWIN，Vulkan 程序也在此交叉部署到 WIN9600XT。
 
 ```powershell
 $py = '.\.venv\Scripts\python.exe'
@@ -36,20 +36,51 @@ Get-Content benchmarks\reference\B1\frames\frames.sha256
 
 `lr.rgb` 是基线视频解码出的逐帧 RGB8。两端在 GPU 内做完整 4× 双线性放大、归一化和像素重排。打包另存的 `input.rgb` 用于检查 OpenCV 放大结果，执行器不读取它。部署需要 `model.bin`、`index.txt`、`lr.rgb` 和核验用的 `manifest.json`。每个输出目录必须不存在。
 
+核对打包结果的 SHA-256。下列步骤在进入计时前执行，支持首次独立部署后复核。打包环境或换行约定变化会影响哈希，需先查明原因再做比较。
+
+```powershell
+$gold = (Get-Content -Raw benchmarks\evidence\astra\reference.json | ConvertFrom-Json).pack
+foreach ($entry in @{'model.bin'=$gold.model_sha256; 'index.txt'=$gold.index_sha256; 'lr.rgb'=$gold.lr_sha256}.GetEnumerator()) {
+    if ((Get-FileHash (Join-Path pack1 $entry.Key)).Hash -ne $entry.Value) {throw $entry.Key}
+}
+```
+
 ## 调度和运行
 
 ```powershell
 powershell -NoProfile -File native\run.ps1 -Exe out_cuda\b1.exe -Pack pack1 -Output run_a -Resident 32
 & $py native\verify.py run_a\raw
-# Vulkan 先在有 SPIR-V 的可执行文件目录运行 b1.exe probe
+# CUDA 均衡和低显存
+$env:ASTRA_PREFETCH='1'
+powershell -NoProfile -File native\run.ps1 -Exe out_cuda\b1.exe -Pack pack1 -Output balanced -Resident 0
+& $py native\verify.py balanced\raw
+& $py native\video.py out_cuda\b1.exe pack1 cold_video 0
+$env:ASTRA_HOST_KV='1'
+powershell -NoProfile -File native\run.ps1 -Exe out_cuda\b1.exe -Pack pack1 -Output compact -Resident 0
+& $py native\verify.py compact\raw
+Remove-Item Env:ASTRA_HOST_KV
+# Vulkan 目标机上先检查着色器。以下是真实 B1 的运行命令，验收状态见报告。
+Push-Location out_vk
+.\b1.exe probe
+Pop-Location
 powershell -NoProfile -File native\run.ps1 -Exe out_vk\b1.exe -Pack pack1 -Output run_b -Resident 0 -Vulkan
 & $py native\verify.py run_b\raw
 ```
 
 `run.ps1` 默认两次预热、三次正式运行，清理进程 PATH，禁用 PTX JIT，保留逐轮原始输出、进程模块和采样结果。若使用 Windows PowerShell，脚本命令行需要允许本地脚本执行。原生 CLI 为 `b1.exe PACK NEW_RAW_DIR RESIDENT WARMUPS RUNS`，从 EXE 所在目录调用。评分与编码可在独立机器进行。评分调用原始 common.py 的 compare_videos，按帧均值判定，最差帧编号从零开始。三份输出一致且通过质量门禁后用基线 write_video 编码。
 
-组 0 常驻，包含 FlashDecoder、固定表、小投影和噪声。第 1、2 组是两级因果卷积，第 3–32 组各含一个 DiT 块。`-Resident N` 将 0 至 N 组常驻，其余从主机分组传输。CUDA 可在新进程启动前设置 `$env:ASTRA_PREFETCH='1'` 启用双缓冲，或 `$env:ASTRA_PROFILE='1'` 记录逐算子事件。删除对应环境变量即可恢复。预取开启时 stream 是可见等待，overlapped_copy 是复制流总时长，二者不可相加。逐算子模式带插桩成本，只用于定位。
+组 0 常驻，包含 FlashDecoder、固定表、小投影和噪声。第 1、2 组是两级因果卷积，第 3–32 组各含一个 DiT 块。`-Resident N` 将 0 至 N 组常驻，其余从主机分组传输。CUDA 和 Vulkan 都可在新进程启动前设置 `$env:ASTRA_PREFETCH='1'` 启用双缓冲。仅 CUDA 支持 `$env:ASTRA_PROFILE='1'` 记录逐算子事件。删除对应环境变量即可恢复。预取开启时 stream 是可见等待，CUDA 的 overlapped_copy 是复制流总时长，二者不可相加。逐算子模式带插桩成本，只用于定位。
 
 B1 依次处理 21+5×8 个 RGB 帧，共 6+5×2 个 latent。两级因果卷积首次复制左端点，后续分别使用前两帧输入和前两帧中间特征。按 1280 行分批展开卷积，复用 FFN 空间。每个时间步先计算全部当前帧 KV，再更新 recent 和 anchor。时间原点为零时可存储已旋转的 DiT 键。Decoder 缓存未旋转键，下一步重新以相对时刻旋转，首个 latent 仅取四帧中的最后一帧。模型循环从输入上传至最后一次 RGB 回读，包含权重流式、设备同步和预处理，不含读盘、压缩视频解码、写盘和编码。
 
 CUDA 使用编译期 CUTLASS GEMM、手写 PTX MMA 在线注意力、FP32 归约。Vulkan 用 32 线程子组、16×16×16 cooperative matrix、设备地址和按组主机可见缓冲。预算根据 VK_EXT_memory_budget 查询。两端均以 FP32 累积点积和 softmax。
+
+## 运行选项与边界
+
+启用开关靠设置环境变量，关闭须用 `Remove-Item Env:变量名`。若从上述示例重新开始，先移除所有 ASTRA 开关。CUDA 和 Vulkan 都按奇偶组轮换。全部 32 组都流式时，第二个大卷积只到偶数槽，因此另一槽只须容纳一个 Transformer 层。只常驻第 1 组时流式组数为奇数，两槽均按最大组分配。
+
+- CUDA 的 `ASTRA_HOST_KV=1` 将跨步 DiT 键值放在额外的页锁定内存里，精度不变。历史读取与更新在主流中顺序执行。kv_copy_in_dit 已计入 DiT，kv_bytes 不含权重。最后一轮没有后续读者，省略下一轮缓存写入。Decoder 的状态一直留在显存。
+- CUDA 的 `ASTRA_GEMM` 默认为 0，使用 128×128×32 分块、64×64 warp、3 级流水。1 使用 64×32 warp，2 使用 128×64×32、64×32 warp、4 级流水，3 仅在 N≤2048 时使用方案 2。
+- Vulkan 需要 32 线程子组、FP16 输入与 FP32 累加的 16×16×16 cooperative matrix、设备地址、8/16 位存储、可见且一致的主机内存和显存预算扩展。预取另需独立传输队列。默认选择 AMD 独显。可设置 `ASTRA_NV_VULKAN=1` 诊断 NVIDIA 驱动兼容性。每批至多 64 个操作，流式、回读处另有同步。开启 `ASTRA_TRACE` 会逐算子提交，`ASTRA_UNCACHED` 取消对回读缓存的要求。
+- `b1.exe probe` 是 Vulkan 自检。它检查 16×16 全一矩阵、边缘分块带偏置 GEMM 和三种注意力的非均匀输入。CPU 对照按行步长 13 抽样，允许二进制半精度舍入的绝对误差小于 0.0005。随后用大尺寸零 Q/K 和常值 V 检查输出。这些检查不能替代 61 帧质量验证。
+- `video.py` 是独立的 MP4 I/O 适配器，仅需 PyAV 和 NumPy。与包在同一卷上新建目标目录，以硬链接复用只读模型与索引。计时从打开源视频到封装结束，包括原生进程启动、加载、一次推理和 RGB 落盘。输入哈希检查、建目录、最后的帧数和哈希检查不计时。原生程序可完全脱离 Python 运行。各项质量只对编码前输出评分。

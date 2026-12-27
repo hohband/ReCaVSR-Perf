@@ -1,0 +1,142 @@
+{
+  "process": {
+    "note": "Post-run recovery: PowerShell WaitForExit returned null ExitCode. Verified raw RGB separately.",
+    "binary": "839C58ADE7FA6B1570C0E52A74E9B0D2D20D27DB87D982232FC2E8A9F5D61ECE",
+    "peak_gpu_mib": 11374,
+    "samples": 304,
+    "raw_sha256": "4F717B100C3BB4AEAAA77469F29A733EC0DD6CC08F523CAE1CCC3501F4E14F67"
+  },
+  "static_imports": [
+    "KERNEL32.dll"
+  ],
+  "raw": [
+    {
+      "run": 0.0,
+      "loop_s": 7.34518,
+      "stream_bytes": 0.0,
+      "used": 12935823360.0,
+      "free": 4167041024.0,
+      "decoder": 0.91666,
+      "dit_blocks_out": 5.52642,
+      "download": 0.0262054,
+      "lq_patch": 0.866753,
+      "prep": 0.00910534
+    }
+  ],
+  "median_s": 7.34518,
+  "range_s": [
+    7.34518,
+    7.34518
+  ],
+  "quality": {
+    "hashes": {
+      "0.rgb": "4f717b100c3bb4aeaaa77469f29a733ec0dd6cc08f523cae1ccc3501f4e14f67"
+    },
+    "reference": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+    "results": {
+      "4f717b100c3bb4aeaaa77469f29a733ec0dd6cc08f523cae1ccc3501f4e14f67": {
+        "summary": {
+          "psnr_y": {
+            "mean": 45.56214195813496,
+            "std": 1.9354760507678566,
+            "min": 38.489626215981865,
+            "max": 47.955140639060374,
+            "worst_frame": 14
+          },
+          "ssim_y": {
+            "mean": 0.9968884410088487,
+            "std": 0.0018851503939111493,
+            "min": 0.9883281290508067,
+            "max": 0.9978314378502381,
+            "worst_frame": 26
+          },
+          "psnr_rgb": {
+            "mean": 45.125998981929605,
+            "std": 1.8562253418207326,
+            "min": 38.27316998273105,
+            "max": 47.38480474720674,
+            "worst_frame": 14
+          },
+          "mean_abs": {
+            "mean": 0.8491955810991576,
+            "std": 0.17274862446887607,
+            "min": 0.6386564127604166,
+            "max": 1.5280693901909723,
+            "worst_frame": 58
+          },
+          "max_abs": {
+            "mean": 49.42622950819672,
+            "std": 28.645635387733993,
+            "min": 17.0,
+            "max": 140.0,
+            "worst_frame": 26
+          }
+        },
+        "quality_pass": true,
+        "frame_count": 61
+      }
+    },
+    "deterministic": false
+  },
+  "artifacts": {
+    "audit.json": "c6a7755f5887cec8f957df28471e1d157d2a8cecfc95b991ec49c052c5946d9c",
+    "before.txt": "72ec59e4c882c0f26fcf08f27c35502767c048fd7e8fa4912bbc011d876e7b3d",
+    "run.txt": "1d4af83eb204fcc126d63f947ea66f753ac4bef9fe47797f7da78200465aefce",
+    "gpu.csv": "981dbf6e627da4beefc1018697920caba982e90510bc5f2e3a14167473ee8d25"
+  },
+  "device_s": 0.0997927,
+  "arena_bytes": 2044723200.0,
+  "allocated": 11675002624.0,
+  "pinned": 0.0,
+  "load_s": 24.4896,
+  "resident": 32.0,
+  "peak_working_set": 9758437376.0,
+  "peak_commit": 21650444288.0,
+  "modules": [
+    "E:\\ReCaVSR_astra_01\\cu6\\b1.exe",
+    "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+    "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+    "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+    "C:\\WINDOWS\\SYSTEM32\\apphelp.dll",
+    "C:\\WINDOWS\\SYSTEM32\\nvcuda.dll",
+    "C:\\WINDOWS\\System32\\ADVAPI32.dll",
+    "C:\\WINDOWS\\System32\\msvcrt.dll",
+    "C:\\WINDOWS\\System32\\sechost.dll",
+    "C:\\WINDOWS\\System32\\RPCRT4.dll",
+    "C:\\WINDOWS\\System32\\gdi32.dll",
+    "C:\\WINDOWS\\System32\\win32u.dll",
+    "C:\\WINDOWS\\System32\\gdi32full.dll",
+    "C:\\WINDOWS\\System32\\msvcp_win.dll",
+    "C:\\WINDOWS\\System32\\ucrtbase.dll",
+    "C:\\WINDOWS\\System32\\USER32.dll",
+    "C:\\WINDOWS\\SYSTEM32\\dxcore.dll",
+    "C:\\WINDOWS\\system32\\DriverStore\\FileRepository\\nv_dispi.inf_amd64_e980fd2c7c4fce8e\\nvcuda64.dll",
+    "C:\\WINDOWS\\System32\\SHLWAPI.dll",
+    "C:\\WINDOWS\\System32\\Windows.Storage.dll",
+    "C:\\WINDOWS\\System32\\combase.dll",
+    "C:\\WINDOWS\\SYSTEM32\\VERSION.dll",
+    "C:\\WINDOWS\\SYSTEM32\\msasn1.dll",
+    "C:\\WINDOWS\\SYSTEM32\\cryptnet.dll",
+    "C:\\WINDOWS\\System32\\CRYPT32.dll",
+    "C:\\WINDOWS\\SYSTEM32\\cryptbase.dll",
+    "C:\\WINDOWS\\SYSTEM32\\wldp.dll",
+    "C:\\WINDOWS\\SYSTEM32\\drvstore.dll",
+    "C:\\WINDOWS\\SYSTEM32\\devobj.dll",
+    "C:\\WINDOWS\\SYSTEM32\\CFGMGR32.dll",
+    "C:\\WINDOWS\\SYSTEM32\\nvapi64.dll",
+    "C:\\WINDOWS\\System32\\SETUPAPI.dll",
+    "C:\\WINDOWS\\System32\\SHELL32.dll",
+    "C:\\WINDOWS\\System32\\wintypes.dll",
+    "C:\\WINDOWS\\System32\\ole32.dll",
+    "C:\\WINDOWS\\System32\\OLEAUT32.dll",
+    "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\nv_dispi.inf_amd64_e980fd2c7c4fce8e\\nvdxgdmal64.dll",
+    "C:\\WINDOWS\\SYSTEM32\\kernel.appcore.dll"
+  ],
+  "gpu_sample": {
+    "samples": 304,
+    "device_peak_mib": 11374,
+    "sm_mhz_max": 2880,
+    "peak_w": 158.36,
+    "before_mib": 63
+  }
+}

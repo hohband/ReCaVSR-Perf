@@ -1,5 +1,7 @@
+#include <cmath>
 #define NOMINMAX
 #include <windows.h>
+#undef CreateSemaphore
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
 #include "graph.hpp"
@@ -9,7 +11,7 @@ static void vk(VkResult code){
 }
 #define INSTANCE(F) PFN_vk##F F=nullptr
 #define FUNCTIONS(X) \
- X(EnumeratePhysicalDevices) X(GetPhysicalDeviceProperties) X(GetPhysicalDeviceQueueFamilyProperties) \
+ X(CreateSemaphore) X(DestroySemaphore) X(EnumeratePhysicalDevices) X(GetPhysicalDeviceProperties) X(GetPhysicalDeviceQueueFamilyProperties) \
  X(GetPhysicalDeviceMemoryProperties2) X(GetPhysicalDeviceCooperativeMatrixPropertiesKHR) \
  X(CreateDevice) X(GetDeviceQueue) X(CreatePipelineLayout) X(CreateComputePipelines) \
  X(CreateShaderModule) X(CreateCommandPool) X(AllocateCommandBuffers) X(CreateQueryPool) \
@@ -21,13 +23,23 @@ static void vk(VkResult code){
  X(DestroyBuffer) X(FreeMemory) X(DestroyShaderModule) X(DestroyPipelineLayout) \
  X(DestroyPipeline) X(DestroyCommandPool) X(DestroyQueryPool)
 struct Vulkan {
+    static constexpr bool hostKV=false;
+    Ptr cache(size_t){throw runtime_error("host KV is CUDA-only");}
 #define DECL(F) INSTANCE(F);
     FUNCTIONS(DECL)
 #undef DECL
     VkInstance instance{};
     VkPhysicalDevice gpu{};
     VkDevice dev{};
-    VkQueue queue{};
+    VkQueue queue{},dma{};
+    VkCommandPool dmaPool{};
+    VkCommandBuffer prefetch{};
+    VkSemaphore loaded{};
+    uint32_t share[2]{};
+    bool overlap=getenv("ASTRA_PREFETCH")!=nullptr;
+    Weights* model=nullptr;
+    Ptr spare=0;
+    size_t expected=0;
     VkCommandPool pool{};
     VkCommandBuffer cmd{};
     VkPipelineLayout layout{};
@@ -67,14 +79,15 @@ struct Vulkan {
         for(auto physical:devices){
             VkPhysicalDeviceProperties prop;
             GetPhysicalDeviceProperties(physical,&prop);
-            if(prop.vendorID==0x1002&&prop.deviceType==VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU){
+            if(prop.vendorID==(getenv("ASTRA_NV_VULKAN")?0x10de:0x1002)&&
+               prop.deviceType==VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU){
                 gpu=physical;period=prop.limits.timestampPeriod;
                 cout<<prop.deviceName<<" driver "<<prop.driverVersion<<" api "<<prop.apiVersion
                     <<" timestamp_ns "<<period<<endl;
                 break;
             }
         }
-        check(gpu,"AMD discrete device");
+        check(gpu,"requested discrete device");
         vk(GetPhysicalDeviceCooperativeMatrixPropertiesKHR(gpu,&count,nullptr));
         vector<VkCooperativeMatrixPropertiesKHR> shapes(count,{VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_KHR});
         vk(GetPhysicalDeviceCooperativeMatrixPropertiesKHR(gpu,&count,shapes.data()));
@@ -93,6 +106,12 @@ struct Vulkan {
         float priority=1;
         VkDeviceQueueCreateInfo qc{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
         qc.queueCount=1;qc.queueFamilyIndex=family;qc.pQueuePriorities=&priority;
+        VkDeviceQueueCreateInfo queues[]={qc,qc};
+        share[0]=family;
+        while(share[1]<count && (families[share[1]].queueFlags &
+             (VK_QUEUE_TRANSFER_BIT|VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT))!=VK_QUEUE_TRANSFER_BIT)share[1]++;
+        if(overlap)check(share[1]<count,"transfer queue unavailable");
+        queues[1].queueFamilyIndex=share[1];
         VkPhysicalDeviceCooperativeMatrixFeaturesKHR cm{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR};
         cm.cooperativeMatrix=true;
         VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,&cm};
@@ -104,7 +123,7 @@ struct Vulkan {
         VkPhysicalDeviceFeatures features{};features.shaderInt64=true;
         const char* ext[]={"VK_KHR_cooperative_matrix","VK_EXT_memory_budget"};
         VkDeviceCreateInfo dc{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,&f11};
-        dc.queueCreateInfoCount=1;dc.pQueueCreateInfos=&qc;dc.pEnabledFeatures=&features;
+        dc.queueCreateInfoCount=overlap?2:1;dc.pQueueCreateInfos=queues;dc.pEnabledFeatures=&features;
         dc.enabledExtensionCount=2;dc.ppEnabledExtensionNames=ext;
         vk(CreateDevice(gpu,&dc,nullptr,&dev));GetDeviceQueue(dev,family,0,&queue);
         mem.pNext=&budget;GetPhysicalDeviceMemoryProperties2(gpu,&mem);
@@ -118,6 +137,15 @@ struct Vulkan {
         VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
         ca.commandPool=pool;ca.commandBufferCount=1;
         vk(AllocateCommandBuffers(dev,&ca,&cmd));
+        if(overlap){
+            GetDeviceQueue(dev,share[1],0,&dma);
+            pc.queueFamilyIndex=share[1];
+            vk(CreateCommandPool(dev,&pc,nullptr,&dmaPool));
+            ca.commandPool=dmaPool;
+            vk(AllocateCommandBuffers(dev,&ca,&prefetch));
+            VkSemaphoreCreateInfo sc{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+            vk(CreateSemaphore(dev,&sc,nullptr,&loaded));
+        }
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         qi.queryType=VK_QUERY_TYPE_TIMESTAMP;qi.queryCount=512;
         vk(CreateQueryPool(dev,&qi,nullptr,&queries));
@@ -144,12 +172,16 @@ struct Vulkan {
             DestroyShaderModule(dev,module,nullptr);
         }
         cout<<"pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"<<endl;
-        staging=make(432*MiB+MiB,true);
+        staging=make(433*MiB,true,getenv("ASTRA_UNCACHED")==nullptr);
     }
-    Buffer make(size_t bytes,bool system){
+    Buffer make(size_t bytes,bool system,bool cached=false){
         VkBufferCreateInfo bc{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         bc.size=bytes;bc.usage=VK_BUFFER_USAGE_TRANSFER_SRC_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         if(!system)bc.usage|=VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT|VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        if(overlap){
+            bc.sharingMode=VK_SHARING_MODE_CONCURRENT;
+            bc.queueFamilyIndexCount=2;bc.pQueueFamilyIndices=share;
+        }
         Buffer b{};b.n=bytes;
         vk(CreateBuffer(dev,&bc,nullptr,&b.buf));
         VkMemoryRequirements req;
@@ -160,6 +192,7 @@ struct Vulkan {
             auto type=mp.memoryTypes[i];
             if(!(req.memoryTypeBits&(1u<<i)))continue;
             int flags=VK_MEMORY_PROPERTY_HOST_COHERENT_BIT|VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+            if(cached)flags|=VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
             if(system?(type.heapIndex!=heap&&(type.propertyFlags&flags)==flags):type.heapIndex==heap)break;
         }
         check(i<mp.memoryTypeCount,"memory type");
@@ -198,11 +231,15 @@ struct Vulkan {
         peak=max(peak,size_t(budget.heapUsage[heap]));
         check(peak<budget.heapBudget[heap],"heap usage exceeds budget");
     }
-    void flush(){
+    void flush(bool consume=false){
         if(!recording)return;
         vk(EndCommandBuffer(cmd));
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         si.commandBufferCount=1;si.pCommandBuffers=&cmd;
+        VkPipelineStageFlags wait=VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+        if(consume){
+            si.waitSemaphoreCount=1;si.pWaitSemaphores=&loaded;si.pWaitDstStageMask=&wait;
+        }
         vk(QueueSubmit(queue,1,&si,VK_NULL_HANDLE));vk(QueueWaitIdle(queue));
         recording=false;sample();
     }
@@ -228,22 +265,64 @@ struct Vulkan {
             memcpy(h.host,w.data.data()+g.offset,g.bytes);
             weights[g.offset]=h;
         }
+        if(overlap&&w.stream){
+            model=&w;
+            size_t slot=find(w.stream,1).n;
+            if(!w.g[1].gpu){
+                slot=0;
+                for(int i=1;i<=32;i+=2)slot=max(slot,w.g[i].bytes);
+            }
+            spare=alloc(slot);
+        }
         w.data.clear();w.data.shrink_to_fit();
         cout<<"allocated "<<allocated<<" host_visible "<<staged<<endl;
     }
     void inputCopy(Ptr dst,unsigned char* src,int n){
         memcpy(staging.host,src,n);write(dst,staging,n);
     }
+    void stage(const Group& g){
+        vk(ResetCommandBuffer(prefetch,0));
+        VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        vk(BeginCommandBuffer(prefetch,&bi));
+        VkBufferCopy cp{0,0,g.bytes};
+        auto target=find(spare,g.bytes);
+        CmdCopyBuffer(prefetch,weights.at(g.offset).buf,target.buf,1,&cp);
+        vk(EndCommandBuffer(prefetch));
+        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        si.commandBufferCount=1;si.pCommandBuffers=&prefetch;
+        si.signalSemaphoreCount=1;si.pSignalSemaphores=&loaded;
+        vk(QueueSubmit(dma,1,&si,VK_NULL_HANDLE));
+        expected=g.offset;
+    }
     void upload(Ptr dst,size_t off,size_t n){
-        mark("compute");write(dst,weights.at(off),n);mark("stream");
+        mark("compute");
+        if(!overlap){write(dst,weights.at(off),n);mark("stream");return;}
+        // Retire all users of the previous group before reusing its slot.
+        flush();
+        int i=1;
+        while(i<=32&&model->g[i].offset!=off)i++;
+        check(i<=32,"stream group");
+        if(!expected)stage(model->g[i]);
+        check(expected==off,"prefetch order");
+        mark("stream");flush(true);
+        swap(model->stream,spare);
+        expected=0;
+        if(i<32)stage(model->g[i+1]);
+        record();
     }
     void download(unsigned char* p,Ptr src,int n){
+        record();
         auto s=find(src,n);
         VkBufferCopy cp{src-s.addr,0,VkDeviceSize(n)};
         barrier();CmdCopyBuffer(cmd,s.buf,staging.buf,1,&cp);
         flush();memcpy(p,staging.host,n);
     }
+    bool trace=getenv("ASTRA_TRACE")!=nullptr;
+    int opCount=0;
     void dispatch(Kind kind,Op op){
+        if(trace||opCount%64==0){flush();record();}
+        if(trace)cout<<"op "<<opCount<<" kind "<<kind<<" mode "<<op.mode<<" n "<<op.n<<" w "<<op.w<<" stride "<<op.s<<endl;
+        opCount++;
         barrier();
         if(kind==Copy){
             auto x=find(op.x,op.n*2),y=find(op.y,op.n*2);
@@ -268,7 +347,7 @@ struct Vulkan {
         CmdWriteTimestamp(cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,queries,uint32_t(stages.size()));
     }
     void begin(){
-        record();stages.clear();
+        record();stages.clear();opCount=0;
         CmdResetQueryPool(cmd,queries,0,512);
         CmdWriteTimestamp(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,queries,0);
     }
@@ -287,6 +366,11 @@ struct Vulkan {
     }
     void release(){}
     ~Vulkan(){
+        if(dma){
+            QueueWaitIdle(dma);
+            DestroySemaphore(dev,loaded,nullptr);
+            DestroyCommandPool(dev,dmaPool,nullptr);
+        }
         for(auto b:all){DestroyBuffer(dev,b.buf,nullptr);FreeMemory(dev,b.memory,nullptr);}
         for(auto p:pipeline)DestroyPipeline(dev,p,nullptr);
         DestroyPipelineLayout(dev,layout,nullptr);
@@ -295,6 +379,68 @@ struct Vulkan {
         DestroyDevice(dev,nullptr);DestroyInstance(instance,nullptr);
     }
 };
+// Exercise partial tiles and non-uniform attention against scalar CPU math.
+// Only generate small integers or +/-1 so the inputs are exact binary16.
+static float fromHalf(uint16_t a){
+    int e=(a>>10)&31;
+    if(e==31)throw runtime_error("non-finite output");
+    return ldexp(float((a&1023)+(e?1024:0)),max(1,e)-25)*(a&32768?-1:1);
+}
+static int signAt(unsigned i){
+    i=(i^(i>>16))*0x7feb352du;
+    i=(i^(i>>15))*0x846ca68bu;
+    return (i>>31)?1:-1;
+}
+static void numerical(Vulkan &v,Ptr x,Ptr k,Ptr val,Ptr y){
+    auto fillSigns=[&](Ptr addr,int count,int seed){
+        vector<uint16_t> a(count);
+        for(int i=0;i<count;i++)a[i]=signAt(i+seed)==1?0x3c00:0xbc00;
+        v.init(addr,a.data(),2ull*count);
+    };
+    int M=144,N=192,K=48;
+    fillSigns(x,M*K,1);fillSigns(k,N*K,79);fillSigns(val,N,13);
+    vector<uint16_t> out(M*N);
+    v.begin();
+    v.dispatch(Gemm,{y,x,k,val,0,M,N,K});
+    v.download((unsigned char*)out.data(),y,M*N*2);
+    for(int i=0;i<M;i++)for(int j=0;j<N;j++){
+        int sum=signAt(j+13);
+        for(int l=0;l<K;l++)sum+=signAt(i*K+l+1)*signAt(j*K+l+79);
+        check(fromHalf(out[i*N+j])==sum,"partial GEMM mismatch");
+    }
+    cout<<"partial_gemm_ok"<<endl;
+    for(int mode=0;mode<3;mode++){
+        int rows=mode==2?4800:1200,keys=mode==1?512:2*rows;
+        int H=mode==2?8:24,KV=mode==2?2:24,D=mode==2?64:128;
+        fillSigns(x,rows*H*D,7);fillSigns(k,keys*KV*D,31);fillSigns(val,keys*KV*D,91);
+        out.resize(rows*H*D);
+        v.begin();
+        v.dispatch(Attention,{y,x,k,val,0,rows,mode==1?1:2,0,0,mode});
+        v.download((unsigned char*)out.data(),y,rows*H*D*2);
+        float worst=0;
+        for(int r=0;r<rows;r+=13){
+            int h=r%H,kh=mode==2?h/4:h,d=(r*5)%D;
+            double sum=0,den=0;
+            for(int j=0;j<keys;j++){
+                if(!mode){
+                    int lo=clamp(r/40-11,0,8);
+                    if(j%1200/40<lo||j%1200/40>=lo+22)continue;
+                }
+                if(mode==2){
+                    int dx=j%80-r%80,dy=j/80%60-r/80;
+                    if(dx< -12||dx>=12||dy< -12||dy>=12)continue;
+                }
+                int dot=0;
+                for(int l=0;l<D;l++)dot+=signAt((r*H+h)*D+l+7)*signAt((j*KV+kh)*D+l+31);
+                double a=exp(dot/sqrt(double(D)));
+                sum+=a*signAt((j*KV+kh)*D+d+91);den+=a;
+            }
+            worst=max(worst,abs(fromHalf(out[(r*H+h)*D+d])-float(sum/den)));
+        }
+        cout<<"mode "<<mode<<" max_abs "<<worst<<endl;
+        check(worst<0.0005f,"attention mismatch");
+    }
+}
 int main(int argc,char**argv){
     if(argc==2&&string(argv[1])=="probe"){
         try{
@@ -311,6 +457,7 @@ int main(int argc,char**argv){
             const int n=7200,w=3072;
             Ptr x=v.alloc(n*w*2),k=v.alloc(n*w*2),val=v.alloc(n*w*2),y=v.alloc(n*14336*2);
             Ptr weight=v.alloc(w*14336*2);
+            numerical(v,x,k,val,y);
             vector<uint16_t> data(w*14336,0);
             v.init(x,data.data(),n*w*2);v.init(k,data.data(),n*w*2);
             v.init(weight,data.data(),w*14336*2);

@@ -1,0 +1,160 @@
+{
+  "process": {
+    "hostname": "LLWIN",
+    "timestamp": "2026-12-27T14:15:20.4056751+08:00",
+    "pid": 73184,
+    "session": 0,
+    "binary": "C1C8B1D65A0C7484C94414CFFD4597C6D2784100B10533FF6C71DDB5E3AA54BD",
+    "warmups": 0,
+    "runs": 1,
+    "resident": 32,
+    "process_wall_s": 19.3462262,
+    "raw_sha256": [
+      "4F717B100C3BB4AEAAA77469F29A733EC0DD6CC08F523CAE1CCC3501F4E14F67"
+    ],
+    "peak_gpu_mib": 11374,
+    "samples": 180
+  },
+  "static_imports": [
+    "KERNEL32.dll"
+  ],
+  "raw": [
+    {
+      "run": 0.0,
+      "loop_s": 7.37844,
+      "stream_bytes": 0.0,
+      "used": 12935823360.0,
+      "free": 4167041024.0,
+      "cache": 0.0448089,
+      "conv_gemm": 0.689387,
+      "cross": 0.169242,
+      "decoder": 3.488e-06,
+      "dit_blocks_out": 3.488e-06,
+      "download": 0.0282253,
+      "gemm": 3.87284,
+      "gqa": 0.494407,
+      "im2col": 0.15605,
+      "lq_patch": 7.84e-06,
+      "norm": 0.113902,
+      "point": 0.337225,
+      "prep": 5.984e-06,
+      "self": 1.47227
+    }
+  ],
+  "median_s": 7.37844,
+  "range_s": [
+    7.37844,
+    7.37844
+  ],
+  "quality": {
+    "hashes": {
+      "0.rgb": "4f717b100c3bb4aeaaa77469f29a733ec0dd6cc08f523cae1ccc3501f4e14f67"
+    },
+    "reference": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+    "results": {
+      "4f717b100c3bb4aeaaa77469f29a733ec0dd6cc08f523cae1ccc3501f4e14f67": {
+        "summary": {
+          "psnr_y": {
+            "mean": 45.56214195813496,
+            "std": 1.9354760507678566,
+            "min": 38.489626215981865,
+            "max": 47.955140639060374,
+            "worst_frame": 14
+          },
+          "ssim_y": {
+            "mean": 0.9968884410088487,
+            "std": 0.0018851503939111493,
+            "min": 0.9883281290508067,
+            "max": 0.9978314378502381,
+            "worst_frame": 26
+          },
+          "psnr_rgb": {
+            "mean": 45.125998981929605,
+            "std": 1.8562253418207326,
+            "min": 38.27316998273105,
+            "max": 47.38480474720674,
+            "worst_frame": 14
+          },
+          "mean_abs": {
+            "mean": 0.8491955810991576,
+            "std": 0.17274862446887607,
+            "min": 0.6386564127604166,
+            "max": 1.5280693901909723,
+            "worst_frame": 58
+          },
+          "max_abs": {
+            "mean": 49.42622950819672,
+            "std": 28.645635387733993,
+            "min": 17.0,
+            "max": 140.0,
+            "worst_frame": 26
+          }
+        },
+        "quality_pass": true,
+        "frame_count": 61
+      }
+    },
+    "deterministic": false
+  },
+  "artifacts": {
+    "audit.json": "ca9c52d66e9c9f54ce69b655ac16ae906b5727c608934f65f07e14f5d1dedb20",
+    "before.txt": "e2de8e6aa2d10f2006def7148227c2762f920430fc422ef362f84e44a1bf85db",
+    "run.txt": "890db5e4702d07ae1ace50558e9140a74402e8cde7f2f526cfe06b9b1672fc6c",
+    "gpu.csv": "bfb8e966559aa77785f93a31dd50c0f9b88ee75266db21f5823c9b58fdd0478b"
+  },
+  "device_s": 0.102145,
+  "arena_bytes": 2044723200.0,
+  "allocated": 11675002624.0,
+  "pinned": 0.0,
+  "load_s": 10.7406,
+  "resident": 32.0,
+  "peak_working_set": 9758441472.0,
+  "peak_commit": 21649506304.0,
+  "modules": [
+    "E:\\ReCaVSR_astra_01\\cu7\\b1.exe",
+    "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+    "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+    "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+    "C:\\WINDOWS\\SYSTEM32\\apphelp.dll",
+    "C:\\WINDOWS\\SYSTEM32\\nvcuda.dll",
+    "C:\\WINDOWS\\System32\\ADVAPI32.dll",
+    "C:\\WINDOWS\\System32\\msvcrt.dll",
+    "C:\\WINDOWS\\System32\\sechost.dll",
+    "C:\\WINDOWS\\System32\\RPCRT4.dll",
+    "C:\\WINDOWS\\System32\\gdi32.dll",
+    "C:\\WINDOWS\\System32\\win32u.dll",
+    "C:\\WINDOWS\\System32\\gdi32full.dll",
+    "C:\\WINDOWS\\System32\\msvcp_win.dll",
+    "C:\\WINDOWS\\System32\\ucrtbase.dll",
+    "C:\\WINDOWS\\System32\\USER32.dll",
+    "C:\\WINDOWS\\SYSTEM32\\dxcore.dll",
+    "C:\\WINDOWS\\system32\\DriverStore\\FileRepository\\nv_dispi.inf_amd64_e980fd2c7c4fce8e\\nvcuda64.dll",
+    "C:\\WINDOWS\\System32\\SHLWAPI.dll",
+    "C:\\WINDOWS\\System32\\Windows.Storage.dll",
+    "C:\\WINDOWS\\System32\\combase.dll",
+    "C:\\WINDOWS\\SYSTEM32\\VERSION.dll",
+    "C:\\WINDOWS\\SYSTEM32\\msasn1.dll",
+    "C:\\WINDOWS\\SYSTEM32\\cryptnet.dll",
+    "C:\\WINDOWS\\System32\\CRYPT32.dll",
+    "C:\\WINDOWS\\SYSTEM32\\cryptbase.dll",
+    "C:\\WINDOWS\\SYSTEM32\\wldp.dll",
+    "C:\\WINDOWS\\SYSTEM32\\drvstore.dll",
+    "C:\\WINDOWS\\SYSTEM32\\devobj.dll",
+    "C:\\WINDOWS\\SYSTEM32\\cfgmgr32.dll",
+    "C:\\WINDOWS\\SYSTEM32\\nvapi64.dll",
+    "C:\\WINDOWS\\System32\\SETUPAPI.dll",
+    "C:\\WINDOWS\\System32\\SHELL32.dll",
+    "C:\\WINDOWS\\System32\\wintypes.dll",
+    "C:\\WINDOWS\\System32\\ole32.dll",
+    "C:\\WINDOWS\\System32\\OLEAUT32.dll",
+    "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\nv_dispi.inf_amd64_e980fd2c7c4fce8e\\nvdxgdmal64.dll",
+    "C:\\WINDOWS\\SYSTEM32\\kernel.appcore.dll"
+  ],
+  "gpu_sample": {
+    "samples": 180,
+    "device_peak_mib": 11374,
+    "sm_mhz_max": 2880,
+    "peak_w": 158.24,
+    "before_mib": 63
+  }
+}

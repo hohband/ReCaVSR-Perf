@@ -72,7 +72,8 @@ template<class Device> struct B1 {
     Weights wt;
     Ptr base=0,input,output,lq,state,recycle,latent,hidden,tmp,q,k,v,att,ff;
     Ptr dk[30]{},dv[30]{},fk[14],fv[14];
-    size_t used=0;
+    size_t used=0,cacheBytes=0;
+    Ptr cacheBase=0;
     static constexpr int recent[30]={0,0,1,0,2,0,2,4,0,2,4,4,2,4,0,4,2,4,2,4,2,0,2,2,0,2,0,1,0,0};
     static bool anchor(int i) {return i==9||i==11||i==13||i==14||i==15||i==17||i==18||i==22;}
     Ptr take(size_t elements) {
@@ -94,9 +95,14 @@ template<class Device> struct B1 {
         att=take(7200*dim);
         used=max(used,scratch+size_t(11*plane*2048)*2);
         recycle=take(7200*192); latent=take(7200*192);
+        cacheBytes=0;
         for(int i=0;i<30;i++){
             size_t n=(recent[i]+2*anchor(i))*spanB1*dim;
-            dk[i]=take(n);dv[i]=take(n);
+            if(dev.hostKV){
+                dk[i]=cacheBase+cacheBytes; dv[i]=dk[i]+2*n; cacheBytes+=4*n;
+            }else{
+                dk[i]=take(n);dv[i]=take(n);
+            }
         }
         for(int i=0;i<14;i++){
             size_t n=(i<12?1:4)*plane*128;
@@ -107,7 +113,10 @@ template<class Device> struct B1 {
     }
     B1(Device &device,string dir,int resident):dev(device){
         wt.read(dir);
-        layout();base=dev.alloc(used);layout();
+        layout();
+        base=dev.alloc(used);
+        if(cacheBytes)cacheBase=dev.cache(cacheBytes);
+        layout();
         cout<<"arena_bytes "<<used<<endl;
         size_t mx=0;
         for(int i=0;i<33;i++){
@@ -195,7 +204,7 @@ template<class Device> struct B1 {
         point(5,cur,cur,n/2,128,24,0,rope);
         attention(att,q,k,v,m,int(past.size())+frames,0);
         int j=0;
-        for(int f:history(i,start+frames)){
+        if(start+frames<16)for(int f:history(i,start+frames)){
             int idx=f<start?int(find(past.begin(),past.end(),f)-past.begin()):int(past.size())+f-start;
             if(idx!=j||f>=start){
                 copy(dk[i]+2ull*j*unit,k+2ull*idx*unit,unit);

@@ -64,7 +64,11 @@ layout(buffer_reference,std430,buffer_reference_align=16) readonly buffer Vector
 shared uvec4 lds[256*5];
 void main(){
     int group=int(gl_SubgroupID);
-    int bm=int(gl_WorkGroupID.y)*128,bn=int(gl_WorkGroupID.x)*128;
+    int tileId=int(gl_WorkGroupID.y*gl_NumWorkGroups.x+gl_WorkGroupID.x);
+    int groupSize=8*int(gl_NumWorkGroups.x);
+    int first=tileId/groupSize*8;
+    int step=min(int(gl_NumWorkGroups.y)-first,8);
+    int bm=(first+tileId%groupSize%step)*128,bn=tileId%groupSize/step*128;
     int m0=bm+64*(group/2),n0=bn+64*(group%2);
     MAT_C acc[16];
     for(int i=0;i<16;i++)acc[i]=MAT_C(0.0);
@@ -113,8 +117,10 @@ void main(){
     int top=clamp(q0%1200/40-11,0,8);
     int last=clamp((q0%1200+15)/40-11,0,8);
     // Decoder queries form a horizontal 16-pixel segment on the 80-wide grid.
-    int left=clamp(q0%80-12,0,32),fy=clamp(q0/80%60-12,0,36);
-    int length=OP==5?24*48:OP==4?512:((22+last-top)*40+15)/16*16;
+    int left=max(0,q0%80-12),fy=max(0,q0/80%60-12);
+    int width=(min(80,q0%80+27)-left+15)/16*16;
+    left=min(left,80-width);
+    int length=OP==5?(min(60,q0/80%60+12)-fy)*width:OP==4?512:((22+last-top)*40+15)/16*16;
     MAT_A query[D/16];
     MAT_C acc[D/16];
     for(int i=0;i<D/16;i++){
@@ -124,7 +130,7 @@ void main(){
     if(lane<16){den[row]=0;maximum[row]=-1e30;}
     barrier();
     for(int p=0;p<w;p++)for(int start=0;start<length;start+=16){
-        int base=OP==5?p*4800+(fy+start/48)*80+left+start%48:
+        int base=OP==5?p*4800+(fy+start/width)*80+left+start%width:
                  OP==4?start:p*1200+min(top*40,1200-length)+start;
         MAT_C score=MAT_C(0.0);
         for(int i=0;i<D/16;i++){

@@ -1,0 +1,1056 @@
+{
+  "scope": "Synthetic execution only. No model weights or B1 input on RX 9060 XT. No inference or quality claims. All-zero full shape stress fixtures are generated on AMD. Microbenchmarks use local generated matrices.",
+  "device": "WIN9600XT / Windows 10 19045 / Xeon E5-2630 v4 / 68550000640 B RAM / RX 9060 XT / 32.0.32029.2010 / Vulkan 1.4.359 / loader 1.4.357.0",
+  "static_imports": [
+    "KERNEL32.dll"
+  ],
+  "spirv": {
+    "0.spv": "f90004696a626b1938be1781493387a4fa9bff29a2a7af1ac5dd738bbe20cd1a",
+    "1.spv": "d240abf9531b1c1346532061b1a5de940f61d43a65cc70b16462a47883e62103",
+    "2.spv": "790febb9c54391265bb74232ea28fe2cec81297d535f7ca3588943e9f7aea943",
+    "3.spv": "e628bfce0c9bcd770aa7aaa7aa31cb2102721ebd9135dfb9cd7ebec1460abf5c",
+    "4.spv": "774ec19cef06e9001f5707fda76077f8bb8272297199cdaf5af8566914f51e85",
+    "5.spv": "e7cd07ce900d5b337e5c8bf60a668c4c745a93b789f39e283cc782cea5c45a31"
+  },
+  "binary": "1f87a97d62760876891c1b743070063b127ffccab3c035f43e86d329ed34678c",
+  "probes": {
+    "vk13": {
+      "log_sha256": "862a32fe3d680443d566f88c5088c843382f3dc93cdfb06b1a4fc94f1cc4d560",
+      "partial_gemm_ok": false,
+      "max_abs_sampled_self_cross_gqa": [],
+      "raw_s": [
+        [
+          0.0465957,
+          0.0270563,
+          0.0236234
+        ],
+        [
+          0.0464159,
+          0.0264676,
+          0.0237462
+        ],
+        [
+          0.0465833,
+          0.026399,
+          0.0235342
+        ],
+        [
+          0.046234,
+          0.0269822,
+          0.0236051
+        ]
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0464159,
+        "self": 0.0264676,
+        "refine": 0.0236051
+      }
+    },
+    "vk17": {
+      "log_sha256": "aeb6532a6c6c0fbc599d4115adae424e9810d15dbb68e4f821693c6a56ffcb60",
+      "partial_gemm_ok": true,
+      "max_abs_sampled_self_cross_gqa": [
+        6.42091e-05,
+        0.000149548,
+        8.51303e-05
+      ],
+      "raw_s": [
+        [
+          0.0202842,
+          0.0535961,
+          0.0214691
+        ],
+        [
+          0.0211248,
+          0.0344167,
+          0.019725
+        ],
+        [
+          0.0213314,
+          0.055543,
+          0.0194823
+        ],
+        [
+          0.0217787,
+          0.0491321,
+          0.0193846
+        ]
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0213314,
+        "self": 0.0491321,
+        "refine": 0.0194823
+      }
+    },
+    "group4": {
+      "log_sha256": "9f99571d3fe713ad624f4e830c204ebd4abb5dafe80f8a07017ea425c7a73b53",
+      "partial_gemm_ok": true,
+      "max_abs_sampled_self_cross_gqa": [
+        6.42091e-05,
+        0.000149548,
+        8.51303e-05
+      ],
+      "raw_s": [
+        [
+          0.0208422,
+          0.0273285,
+          0.023561
+        ],
+        [
+          0.0216059,
+          0.0273236,
+          0.0235223
+        ],
+        [
+          0.0219358,
+          0.0263375,
+          0.0236082
+        ],
+        [
+          0.0214451,
+          0.0270172,
+          0.0235957
+        ]
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0216059,
+        "self": 0.0270172,
+        "refine": 0.0235957
+      }
+    },
+    "group16": {
+      "log_sha256": "b262876b98dc8851cb4c67cf534499c1dc6df4490a2d29f54bf80d1f90666638",
+      "partial_gemm_ok": true,
+      "max_abs_sampled_self_cross_gqa": [
+        6.42091e-05,
+        0.000149548,
+        8.51303e-05
+      ],
+      "raw_s": [
+        [
+          0.0203145,
+          0.0284358,
+          0.0240748
+        ],
+        [
+          0.0232796,
+          0.0282067,
+          0.0236077
+        ],
+        [
+          0.0225751,
+          0.0293506,
+          0.024095
+        ],
+        [
+          0.023122,
+          0.029784,
+          0.0236921
+        ]
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.023122,
+        "self": 0.0293506,
+        "refine": 0.0236921
+      }
+    },
+    "group32": {
+      "log_sha256": "196908c903bc02e5c2598f483607c22613f9c8a569970415866d2bf5855d2273",
+      "partial_gemm_ok": true,
+      "max_abs_sampled_self_cross_gqa": [
+        6.42091e-05,
+        0.000149548,
+        8.51303e-05
+      ],
+      "raw_s": [
+        [
+          0.0219645,
+          0.0266185,
+          0.0238755
+        ],
+        [
+          0.0241492,
+          0.0295124,
+          0.0234745
+        ],
+        [
+          0.0233329,
+          0.0281086,
+          0.0237017
+        ],
+        [
+          0.0375982,
+          0.0255843,
+          0.0233636
+        ]
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0241492,
+        "self": 0.0281086,
+        "refine": 0.0234745
+      }
+    },
+    "vk8": {
+      "log_sha256": "03c7382ee2fef09e826ab3c16fb77e96249a2cbeb48a8e85e6ab2cbd8eb72505",
+      "partial_gemm_ok": true,
+      "max_abs_sampled_self_cross_gqa": [
+        6.42091e-05,
+        0.000149548,
+        8.51303e-05
+      ],
+      "raw_s": [
+        [
+          0.0305624,
+          0.0277265,
+          0.023852
+        ],
+        [
+          0.0400443,
+          0.026227,
+          0.0240811
+        ],
+        [
+          0.0292656,
+          0.0265145,
+          0.0236704
+        ],
+        [
+          0.0300684,
+          0.0268961,
+          0.0240818
+        ]
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0300684,
+        "self": 0.0265145,
+        "refine": 0.0240811
+      }
+    },
+    "vk14": {
+      "log_sha256": "ac573d181d0be51ca89a563613201de592e4fa7aed0d020906188cd10c28b5ad",
+      "partial_gemm_ok": true,
+      "max_abs_sampled_self_cross_gqa": [
+        6.42091e-05,
+        0.000149548,
+        8.51303e-05
+      ],
+      "raw_s": [
+        [
+          0.0289358,
+          0.0277817,
+          0.0255024
+        ],
+        [
+          0.0292057,
+          0.0278384,
+          0.01941
+        ],
+        [
+          0.0287601,
+          0.0284502,
+          0.0192888
+        ],
+        [
+          0.0285198,
+          0.0283604,
+          0.0196394
+        ]
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0287601,
+        "self": 0.0283604,
+        "refine": 0.01941
+      }
+    },
+    "vk15": {
+      "log_sha256": "fe0e0b9ac4b8b10ff2c95abde532ea696d5d93bbc7459b7497f0a4240fac9419",
+      "partial_gemm_ok": true,
+      "max_abs_sampled_self_cross_gqa": [
+        6.42091e-05,
+        0.000149548,
+        8.51303e-05
+      ],
+      "raw_s": [
+        [
+          0.0292176,
+          0.0477466,
+          0.0198842
+        ],
+        [
+          0.0398296,
+          0.0469617,
+          0.0197998
+        ],
+        [
+          0.0288563,
+          0.0494448,
+          0.0254296
+        ],
+        [
+          0.0290648,
+          0.0386233,
+          0.0199581
+        ]
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0290648,
+        "self": 0.0469617,
+        "refine": 0.0199581
+      }
+    },
+    "vk18": {
+      "log_sha256": "15d3b38a3f6606d3e0c9c125f38b0acacfa8412d566dcb48e80d2450081dd1b2",
+      "partial_gemm_ok": true,
+      "max_abs_sampled_self_cross_gqa": [
+        6.42091e-05,
+        0.000149548,
+        8.51303e-05
+      ],
+      "raw_s": [
+        [
+          0.0201242,
+          0.0262437,
+          0.0222209
+        ],
+        [
+          0.0212713,
+          0.0267799,
+          0.0222593
+        ],
+        [
+          0.0365752,
+          0.0278091,
+          0.0224421
+        ],
+        [
+          0.0219068,
+          0.0287798,
+          0.0221267
+        ]
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0219068,
+        "self": 0.0278091,
+        "refine": 0.0222593
+      }
+    }
+  },
+  "stress": {
+    "stress_low": {
+      "log_sha256": "1e8d55d85a74718d36f59743f9f5b86fc53159989e7534830ed06b55d5b750f9",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "device_s": 0.698511,
+      "arena_bytes": 1749734400.0,
+      "allocated": 2391632640.0,
+      "host_visible": 9895405568.0,
+      "load_s": 21.3899,
+      "resident": 0.0,
+      "VkResult": -4.0
+    },
+    "trace9": {
+      "log_sha256": "5ecf13bf627cbd9b2c987044490070c1c4069ec7c479b22ff650b559e0e2922b",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "device_s": 1.58181,
+      "arena_bytes": 1749734400.0,
+      "allocated": 2391632640.0,
+      "host_visible": 9895405568.0,
+      "load_s": 14.3289,
+      "resident": 0.0,
+      "peak_working_set": 19606523904.0,
+      "peak_commit": 22041108480.0,
+      "dispatch_count": 10021,
+      "raw": [
+        {
+          "run": 0.0,
+          "loop_s": 20.5194,
+          "stream_bytes": 56648232960.0,
+          "peak": 2398486528.0,
+          "budget": 7403888128.0,
+          "used": 2398486528.0,
+          "decoder": 2.4668,
+          "dit_blocks_out": 11.2725,
+          "download": 0.705893,
+          "lq_patch": 1.73573,
+          "prep": 0.0202525,
+          "stream": 4.31414
+        }
+      ],
+      "median_s": 20.5194,
+      "range_s": [
+        20.5194,
+        20.5194
+      ],
+      "end_headroom_bytes": 5005401600.0
+    },
+    "batch9": {
+      "log_sha256": "718c8366dd683271cf0916b77d54dfa3f1824f291f02b5ec508f9d7668eb0167",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "device_s": 0.152936,
+      "arena_bytes": 1749734400.0,
+      "allocated": 5759097600.0,
+      "host_visible": 6370787328.0,
+      "load_s": 14.8417,
+      "resident": 12.0,
+      "peak_working_set": 16043200512.0,
+      "peak_commit": 21839183872.0,
+      "raw": [
+        {
+          "run": 0.0,
+          "loop_s": 16.6581,
+          "stream_bytes": 35500523520.0,
+          "peak": 5767561216.0,
+          "budget": 7403888128.0,
+          "used": 5767561216.0,
+          "decoder": 1.56116,
+          "dit_blocks_out": 10.0229,
+          "download": 0.712044,
+          "lq_patch": 1.6404,
+          "prep": 0.0173655,
+          "stream": 2.70256
+        }
+      ],
+      "median_s": 16.6581,
+      "range_s": [
+        16.6581,
+        16.6581
+      ],
+      "end_headroom_bytes": 1636326912.0
+    },
+    "readback11": {
+      "log_sha256": "b2d3efce14be094e33e0db164994ec633c7c32c677e53c02dacd9357c1d82809",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "device_s": 1.0429,
+      "arena_bytes": 1749734400.0,
+      "allocated": 5759097600.0,
+      "host_visible": 6370787328.0,
+      "load_s": 14.6221,
+      "resident": 12.0,
+      "peak_working_set": 16091549696.0,
+      "peak_commit": 21888716800.0,
+      "raw": [
+        {
+          "run": 0.0,
+          "loop_s": 15.959,
+          "stream_bytes": 35500523520.0,
+          "peak": 5767561216.0,
+          "budget": 7403888128.0,
+          "used": 5767561216.0,
+          "decoder": 1.5583,
+          "dit_blocks_out": 10.0213,
+          "download": 0.0502817,
+          "lq_patch": 1.611,
+          "prep": 0.014534,
+          "stream": 2.70192
+        }
+      ],
+      "median_s": 15.959,
+      "range_s": [
+        15.959,
+        15.959
+      ],
+      "end_headroom_bytes": 1636326912.0
+    },
+    "dma11": {
+      "log_sha256": "c2e56bdae0339b6a8bf830b742a5d43ac3b21d71d9614bdc3bdd172f786b625f",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "device_s": 0.127974,
+      "arena_bytes": 1749734400.0,
+      "allocated": 6054935296.0,
+      "host_visible": 6370787328.0,
+      "load_s": 14.6648,
+      "resident": 12.0,
+      "peak_working_set": 16043835392.0,
+      "peak_commit": 22136254464.0,
+      "raw": [
+        {
+          "run": -1.0,
+          "loop_s": 13.4826,
+          "stream_bytes": 35500523520.0,
+          "peak": 6063521792.0,
+          "budget": 7403888128.0,
+          "used": 6063521792.0,
+          "decoder": 1.558,
+          "dit_blocks_out": 10.0814,
+          "download": 0.0501021,
+          "lq_patch": 1.60836,
+          "prep": 0.0145699,
+          "stream": 0.167866
+        },
+        {
+          "run": 0.0,
+          "loop_s": 13.5198,
+          "stream_bytes": 35500523520.0,
+          "peak": 6063521792.0,
+          "budget": 7403888128.0,
+          "used": 6063521792.0,
+          "decoder": 1.56705,
+          "dit_blocks_out": 10.1235,
+          "download": 0.0503362,
+          "lq_patch": 1.60478,
+          "prep": 0.00945809,
+          "stream": 0.163933
+        },
+        {
+          "run": 1.0,
+          "loop_s": 13.4514,
+          "stream_bytes": 35500523520.0,
+          "peak": 6063521792.0,
+          "budget": 7403888128.0,
+          "used": 6063521792.0,
+          "decoder": 1.56994,
+          "dit_blocks_out": 10.0583,
+          "download": 0.0505441,
+          "lq_patch": 1.59534,
+          "prep": 0.0111539,
+          "stream": 0.16439
+        },
+        {
+          "run": 2.0,
+          "loop_s": 13.469,
+          "stream_bytes": 35500523520.0,
+          "peak": 6063521792.0,
+          "budget": 7403888128.0,
+          "used": 6063521792.0,
+          "decoder": 1.571,
+          "dit_blocks_out": 10.0726,
+          "download": 0.0504421,
+          "lq_patch": 1.59772,
+          "prep": 0.0111892,
+          "stream": 0.164428
+        }
+      ],
+      "median_s": 13.469,
+      "range_s": [
+        13.4514,
+        13.5198
+      ],
+      "end_headroom_bytes": 1340366336.0
+    },
+    "stress11_external": {
+      "log_sha256": "368a7df61dedf097acf3562f8cbc1dc2daa6ca7103ba7c2cce4726b87a148abc",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "device_s": 0.74002,
+      "arena_bytes": 1749734400.0,
+      "allocated": 2844623616.0,
+      "host_visible": 9895405568.0,
+      "load_s": 15.5495,
+      "resident": 0.0,
+      "peak_working_set": 19562475520.0,
+      "peak_commit": 22449328128.0,
+      "raw": [
+        {
+          "run": -2.0,
+          "loop_s": 13.5487,
+          "stream_bytes": 56648232960.0,
+          "peak": 2851733504.0,
+          "budget": 7403888128.0,
+          "used": 2851733504.0,
+          "decoder": 1.56677,
+          "dit_blocks_out": 10.1978,
+          "download": 0.0521063,
+          "lq_patch": 1.60802,
+          "prep": 0.0145822,
+          "stream": 0.104815
+        },
+        {
+          "run": -1.0,
+          "loop_s": 13.5359,
+          "stream_bytes": 56648232960.0,
+          "peak": 2851733504.0,
+          "budget": 7403888128.0,
+          "used": 2851733504.0,
+          "decoder": 1.56735,
+          "dit_blocks_out": 10.2052,
+          "download": 0.0521499,
+          "lq_patch": 1.59954,
+          "prep": 0.00977998,
+          "stream": 0.101135
+        },
+        {
+          "run": 0.0,
+          "loop_s": 13.4841,
+          "stream_bytes": 56648232960.0,
+          "peak": 2851733504.0,
+          "budget": 7403888128.0,
+          "used": 2851733504.0,
+          "decoder": 1.56978,
+          "dit_blocks_out": 10.1549,
+          "download": 0.0534706,
+          "lq_patch": 1.59417,
+          "prep": 0.00980314,
+          "stream": 0.101104
+        },
+        {
+          "run": 1.0,
+          "loop_s": 13.4925,
+          "stream_bytes": 56648232960.0,
+          "peak": 2851733504.0,
+          "budget": 7403888128.0,
+          "used": 2851733504.0,
+          "decoder": 1.57097,
+          "dit_blocks_out": 10.1581,
+          "download": 0.0541053,
+          "lq_patch": 1.59179,
+          "prep": 0.0115555,
+          "stream": 0.101577
+        },
+        {
+          "run": 2.0,
+          "loop_s": 13.5033,
+          "stream_bytes": 56648232960.0,
+          "peak": 2851733504.0,
+          "budget": 7403888128.0,
+          "used": 2851733504.0,
+          "decoder": 1.57202,
+          "dit_blocks_out": 10.1622,
+          "download": 0.0535195,
+          "lq_patch": 1.59854,
+          "prep": 0.0115469,
+          "stream": 0.101376
+        }
+      ],
+      "median_s": 13.4925,
+      "range_s": [
+        13.4841,
+        13.5033
+      ],
+      "end_headroom_bytes": 4552154624.0,
+      "process": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T14:25:33.3214551+08:00",
+        "pid": 884,
+        "session": 0,
+        "binary": "0EB9E8F9383348452CE331CFD2BD1929229E703B948B2CFF5DF740F1D28B43E1",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "process_wall_s": 88.01539679999999,
+        "raw_sha256": [
+          "F43BF425E9A8B287BE39578B8BD03978A6705FEE238B78FEC68868D0C8EC4107",
+          "F43BF425E9A8B287BE39578B8BD03978A6705FEE238B78FEC68868D0C8EC4107",
+          "F43BF425E9A8B287BE39578B8BD03978A6705FEE238B78FEC68868D0C8EC4107"
+        ],
+        "adapters": [
+          {
+            "samples": 162,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 2902851584
+          },
+          {
+            "samples": 162,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "adapter_csv_sha256": "47cab0f6e90b371d1fe6563420d1ff2ecdc0413e11a10c2426cef0ee7b4792ac",
+      "modules": [
+        "C:\\recavsr_astra_01\\vk8\\vk11.exe",
+        "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+        "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+        "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+        "C:\\WINDOWS\\SYSTEM32\\vulkan-1.dll",
+        "C:\\WINDOWS\\System32\\CFGMGR32.dll",
+        "C:\\WINDOWS\\System32\\ucrtbase.dll",
+        "C:\\WINDOWS\\System32\\ADVAPI32.dll",
+        "C:\\WINDOWS\\System32\\msvcrt.dll",
+        "C:\\WINDOWS\\System32\\sechost.dll",
+        "C:\\WINDOWS\\System32\\RPCRT4.dll",
+        "C:\\WINDOWS\\System32\\bcrypt.dll",
+        "C:\\WINDOWS\\System32\\gdi32.dll",
+        "C:\\WINDOWS\\System32\\win32u.dll",
+        "C:\\WINDOWS\\System32\\gdi32full.dll",
+        "C:\\WINDOWS\\System32\\msvcp_win.dll",
+        "C:\\WINDOWS\\System32\\USER32.dll",
+        "C:\\WINDOWS\\system32\\dxgi.dll",
+        "C:\\WINDOWS\\SYSTEM32\\windows.staterepositorycore.dll",
+        "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\amdvlk.inf_amd64_1d6da6c2496b97d2\\amdvlk64.dll",
+        "C:\\WINDOWS\\System32\\SETUPAPI.dll",
+        "C:\\WINDOWS\\SYSTEM32\\WINMM.dll",
+        "C:\\WINDOWS\\System32\\SHELL32.dll",
+        "C:\\WINDOWS\\SYSTEM32\\windows.storage.dll",
+        "C:\\WINDOWS\\System32\\combase.dll",
+        "C:\\WINDOWS\\SYSTEM32\\Wldp.dll",
+        "C:\\WINDOWS\\System32\\OLEAUT32.dll",
+        "C:\\WINDOWS\\System32\\SHCORE.dll",
+        "C:\\WINDOWS\\System32\\shlwapi.dll",
+        "C:\\WINDOWS\\System32\\ole32.dll",
+        "C:\\WINDOWS\\SYSTEM32\\dwmapi.dll",
+        "C:\\WINDOWS\\SYSTEM32\\ntmarta.dll",
+        "C:\\WINDOWS\\SYSTEM32\\DEVOBJ.dll",
+        "C:\\WINDOWS\\System32\\WINTRUST.dll",
+        "C:\\WINDOWS\\System32\\CRYPT32.dll",
+        "C:\\WINDOWS\\SYSTEM32\\MSASN1.dll",
+        "C:\\WINDOWS\\System32\\bcryptprimitives.dll",
+        "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdenc64.dll",
+        "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdihk64.dll"
+      ]
+    },
+    "stress18": {
+      "log_sha256": "f321ffc8f8aec834d347bd5a7b1a578b5244593192ef474b8ddb26ff7a944f4f",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "device_s": 0.15196,
+      "arena_bytes": 1749734400.0,
+      "allocated": 2687470336.0,
+      "host_visible": 9895405568.0,
+      "load_s": 15.1244,
+      "resident": 0.0,
+      "peak_working_set": 19568320512.0,
+      "peak_commit": 22291701760.0,
+      "raw": [
+        {
+          "run": -2.0,
+          "loop_s": 11.0555,
+          "stream_bytes": 56648232960.0,
+          "peak": 2694447104.0,
+          "budget": 7403888128.0,
+          "used": 2694447104.0,
+          "decoder": 1.53552,
+          "dit_blocks_out": 7.84023,
+          "download": 0.0530188,
+          "lq_patch": 1.50242,
+          "prep": 0.0143463,
+          "stream": 0.104979
+        },
+        {
+          "run": -1.0,
+          "loop_s": 10.9805,
+          "stream_bytes": 56648232960.0,
+          "peak": 2694447104.0,
+          "budget": 7403888128.0,
+          "used": 2694447104.0,
+          "decoder": 1.54014,
+          "dit_blocks_out": 7.79766,
+          "download": 0.0520347,
+          "lq_patch": 1.4789,
+          "prep": 0.0096905,
+          "stream": 0.101261
+        },
+        {
+          "run": 0.0,
+          "loop_s": 11.0161,
+          "stream_bytes": 56648232960.0,
+          "peak": 2694447104.0,
+          "budget": 7403888128.0,
+          "used": 2694447104.0,
+          "decoder": 1.54238,
+          "dit_blocks_out": 7.82059,
+          "download": 0.0523991,
+          "lq_patch": 1.4888,
+          "prep": 0.00972716,
+          "stream": 0.101308
+        },
+        {
+          "run": 1.0,
+          "loop_s": 11.0159,
+          "stream_bytes": 56648232960.0,
+          "peak": 2694447104.0,
+          "budget": 7403888128.0,
+          "used": 2694447104.0,
+          "decoder": 1.54481,
+          "dit_blocks_out": 7.81569,
+          "download": 0.052697,
+          "lq_patch": 1.48553,
+          "prep": 0.0114566,
+          "stream": 0.101169
+        },
+        {
+          "run": 2.0,
+          "loop_s": 11.0318,
+          "stream_bytes": 56648232960.0,
+          "peak": 2694447104.0,
+          "budget": 7403888128.0,
+          "used": 2694447104.0,
+          "decoder": 1.54621,
+          "dit_blocks_out": 7.82264,
+          "download": 0.0526175,
+          "lq_patch": 1.49345,
+          "prep": 0.0114345,
+          "stream": 0.10116
+        }
+      ],
+      "median_s": 11.0161,
+      "range_s": [
+        11.0159,
+        11.0318
+      ],
+      "end_headroom_bytes": 4709441024.0,
+      "process": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T14:33:22.9602974+08:00",
+        "pid": 3548,
+        "session": 0,
+        "binary": "1F87A97D62760876891C1B743070063B127FFCCAB3C035F43E86D329ED34678C",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "process_wall_s": 73.8228599,
+        "raw_sha256": [
+          "F43BF425E9A8B287BE39578B8BD03978A6705FEE238B78FEC68868D0C8EC4107",
+          "F43BF425E9A8B287BE39578B8BD03978A6705FEE238B78FEC68868D0C8EC4107",
+          "F43BF425E9A8B287BE39578B8BD03978A6705FEE238B78FEC68868D0C8EC4107"
+        ],
+        "adapters": [
+          {
+            "samples": 134,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 2745032704
+          },
+          {
+            "samples": 134,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "adapter_csv_sha256": "cdcc997b64b03a2ef9fb56572a8344623aa519eb28230b82aae4f3e472321109",
+      "modules": [
+        "C:\\recavsr_astra_01\\spv18\\b1.exe",
+        "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+        "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+        "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+        "C:\\WINDOWS\\SYSTEM32\\vulkan-1.dll",
+        "C:\\WINDOWS\\System32\\CFGMGR32.dll",
+        "C:\\WINDOWS\\System32\\ucrtbase.dll",
+        "C:\\WINDOWS\\System32\\ADVAPI32.dll",
+        "C:\\WINDOWS\\System32\\msvcrt.dll",
+        "C:\\WINDOWS\\System32\\sechost.dll",
+        "C:\\WINDOWS\\System32\\RPCRT4.dll",
+        "C:\\WINDOWS\\System32\\bcrypt.dll",
+        "C:\\WINDOWS\\System32\\gdi32.dll",
+        "C:\\WINDOWS\\System32\\win32u.dll",
+        "C:\\WINDOWS\\System32\\gdi32full.dll",
+        "C:\\WINDOWS\\System32\\msvcp_win.dll",
+        "C:\\WINDOWS\\System32\\USER32.dll",
+        "C:\\WINDOWS\\system32\\dxgi.dll",
+        "C:\\WINDOWS\\SYSTEM32\\windows.staterepositorycore.dll",
+        "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\amdvlk.inf_amd64_1d6da6c2496b97d2\\amdvlk64.dll",
+        "C:\\WINDOWS\\System32\\SETUPAPI.dll",
+        "C:\\WINDOWS\\SYSTEM32\\WINMM.dll",
+        "C:\\WINDOWS\\System32\\SHELL32.dll",
+        "C:\\WINDOWS\\SYSTEM32\\windows.storage.dll",
+        "C:\\WINDOWS\\System32\\combase.dll",
+        "C:\\WINDOWS\\SYSTEM32\\Wldp.dll",
+        "C:\\WINDOWS\\System32\\OLEAUT32.dll",
+        "C:\\WINDOWS\\System32\\SHCORE.dll",
+        "C:\\WINDOWS\\System32\\shlwapi.dll",
+        "C:\\WINDOWS\\System32\\ole32.dll",
+        "C:\\WINDOWS\\SYSTEM32\\dwmapi.dll",
+        "C:\\WINDOWS\\SYSTEM32\\ntmarta.dll",
+        "C:\\WINDOWS\\SYSTEM32\\DEVOBJ.dll",
+        "C:\\WINDOWS\\System32\\WINTRUST.dll",
+        "C:\\WINDOWS\\System32\\CRYPT32.dll",
+        "C:\\WINDOWS\\SYSTEM32\\MSASN1.dll",
+        "C:\\WINDOWS\\System32\\bcryptprimitives.dll",
+        "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdenc64.dll",
+        "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdihk64.dll"
+      ]
+    },
+    "resident18": {
+      "log_sha256": "7290efcabb50ae639f29c80f4c61d12a7e4516d8275d60575f16eaebdcfd11e2",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "device_s": 0.730198,
+      "arena_bytes": 1749734400.0,
+      "allocated": 6054935296.0,
+      "host_visible": 6370787328.0,
+      "load_s": 14.3082,
+      "resident": 12.0,
+      "peak_working_set": 16037593088.0,
+      "peak_commit": 22136115200.0,
+      "raw": [
+        {
+          "run": -2.0,
+          "loop_s": 11.1532,
+          "stream_bytes": 35500523520.0,
+          "peak": 6063521792.0,
+          "budget": 7403888128.0,
+          "used": 6063521792.0,
+          "decoder": 1.54451,
+          "dit_blocks_out": 7.87319,
+          "download": 0.0529259,
+          "lq_patch": 1.49523,
+          "prep": 0.0145999,
+          "stream": 0.167632
+        },
+        {
+          "run": -1.0,
+          "loop_s": 11.0697,
+          "stream_bytes": 35500523520.0,
+          "peak": 6063521792.0,
+          "budget": 7403888128.0,
+          "used": 6063521792.0,
+          "decoder": 1.54625,
+          "dit_blocks_out": 7.82001,
+          "download": 0.0530866,
+          "lq_patch": 1.4755,
+          "prep": 0.00972311,
+          "stream": 0.164217
+        },
+        {
+          "run": 0.0,
+          "loop_s": 11.0949,
+          "stream_bytes": 35500523520.0,
+          "peak": 6063521792.0,
+          "budget": 7403888128.0,
+          "used": 6063521792.0,
+          "decoder": 1.54698,
+          "dit_blocks_out": 7.83285,
+          "download": 0.0531226,
+          "lq_patch": 1.48705,
+          "prep": 0.00976416,
+          "stream": 0.164184
+        },
+        {
+          "run": 1.0,
+          "loop_s": 11.0869,
+          "stream_bytes": 35500523520.0,
+          "peak": 6063521792.0,
+          "budget": 7403888128.0,
+          "used": 6063521792.0,
+          "decoder": 1.5458,
+          "dit_blocks_out": 7.823,
+          "download": 0.0524024,
+          "lq_patch": 1.48581,
+          "prep": 0.011514,
+          "stream": 0.164205
+        },
+        {
+          "run": 2.0,
+          "loop_s": 11.1007,
+          "stream_bytes": 35500523520.0,
+          "peak": 6063521792.0,
+          "budget": 7403888128.0,
+          "used": 6063521792.0,
+          "decoder": 1.54687,
+          "dit_blocks_out": 7.83659,
+          "download": 0.0529916,
+          "lq_patch": 1.48366,
+          "prep": 0.0115548,
+          "stream": 0.164925
+        }
+      ],
+      "median_s": 11.0949,
+      "range_s": [
+        11.0869,
+        11.1007
+      ],
+      "end_headroom_bytes": 1340366336.0,
+      "process": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T14:34:56.0102782+08:00",
+        "pid": 6892,
+        "session": 0,
+        "binary": "1F87A97D62760876891C1B743070063B127FFCCAB3C035F43E86D329ED34678C",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 12,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "process_wall_s": 73.81481649999999,
+        "raw_sha256": [
+          "F43BF425E9A8B287BE39578B8BD03978A6705FEE238B78FEC68868D0C8EC4107",
+          "F43BF425E9A8B287BE39578B8BD03978A6705FEE238B78FEC68868D0C8EC4107",
+          "F43BF425E9A8B287BE39578B8BD03978A6705FEE238B78FEC68868D0C8EC4107"
+        ],
+        "adapters": [
+          {
+            "samples": 135,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 6393135104,
+            "dedicated_peak_bytes": 6114107392
+          },
+          {
+            "samples": 135,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "adapter_csv_sha256": "344c0a9019a1579e3671681f5ffff2c00584de366e290fcad0fde896ec6ef21e",
+      "modules": [
+        "C:\\recavsr_astra_01\\spv18\\b1.exe",
+        "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+        "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+        "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+        "C:\\WINDOWS\\SYSTEM32\\vulkan-1.dll",
+        "C:\\WINDOWS\\System32\\CFGMGR32.dll",
+        "C:\\WINDOWS\\System32\\ucrtbase.dll",
+        "C:\\WINDOWS\\System32\\ADVAPI32.dll",
+        "C:\\WINDOWS\\System32\\msvcrt.dll",
+        "C:\\WINDOWS\\System32\\sechost.dll",
+        "C:\\WINDOWS\\System32\\RPCRT4.dll",
+        "C:\\WINDOWS\\System32\\bcrypt.dll",
+        "C:\\WINDOWS\\System32\\gdi32.dll",
+        "C:\\WINDOWS\\System32\\win32u.dll",
+        "C:\\WINDOWS\\System32\\gdi32full.dll",
+        "C:\\WINDOWS\\System32\\msvcp_win.dll",
+        "C:\\WINDOWS\\System32\\USER32.dll",
+        "C:\\WINDOWS\\system32\\dxgi.dll",
+        "C:\\WINDOWS\\SYSTEM32\\windows.staterepositorycore.dll",
+        "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\amdvlk.inf_amd64_1d6da6c2496b97d2\\amdvlk64.dll",
+        "C:\\WINDOWS\\System32\\SETUPAPI.dll",
+        "C:\\WINDOWS\\SYSTEM32\\WINMM.dll",
+        "C:\\WINDOWS\\System32\\SHELL32.dll",
+        "C:\\WINDOWS\\SYSTEM32\\windows.storage.dll",
+        "C:\\WINDOWS\\System32\\combase.dll",
+        "C:\\WINDOWS\\SYSTEM32\\Wldp.dll",
+        "C:\\WINDOWS\\System32\\OLEAUT32.dll",
+        "C:\\WINDOWS\\System32\\SHCORE.dll",
+        "C:\\WINDOWS\\System32\\shlwapi.dll",
+        "C:\\WINDOWS\\System32\\ole32.dll",
+        "C:\\WINDOWS\\SYSTEM32\\dwmapi.dll",
+        "C:\\WINDOWS\\SYSTEM32\\ntmarta.dll",
+        "C:\\WINDOWS\\SYSTEM32\\DEVOBJ.dll",
+        "C:\\WINDOWS\\System32\\WINTRUST.dll",
+        "C:\\WINDOWS\\System32\\CRYPT32.dll",
+        "C:\\WINDOWS\\SYSTEM32\\MSASN1.dll",
+        "C:\\WINDOWS\\System32\\bcryptprimitives.dll",
+        "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdenc64.dll",
+        "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdihk64.dll"
+      ]
+    }
+  }
+}

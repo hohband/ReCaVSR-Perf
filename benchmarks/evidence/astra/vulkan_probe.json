@@ -1,7 +1,7 @@
 {
   "device": "WIN9600XT / AMD Radeon RX 9060 XT / 32.0.32029.2010 / Vulkan 1.4.359",
   "scope": "Generated operands only. No B1 video or model inference.",
-  "compiler": "MSVC 19.36.32532 / Vulkan-Headers v1.4.321 / glslang 16.6.0",
+  "compiler": "MSVC 19.36.32535 / Vulkan-Headers v1.4.321 / glslang 16.6.0",
   "binary_vk4_to_vk7": "c56807959820395f78f019d4cb2c4aa7858bdaa4409296edd255fc521b98e4a6",
   "vk6_spirv": {
     "0.spv": "f90004696a626b1938be1781493387a4fa9bff29a2a7af1ac5dd738bbe20cd1a",

@@ -52,6 +52,19 @@ template<int N> __global__ void normalize(Op op){
 }
 
 struct Cuda {
+    bool hostKV=getenv("ASTRA_HOST_KV")!=nullptr;
+    void *history=nullptr;
+    size_t kvSize=0,kvBytes=0;
+    vector<cudaEvent_t> kvEvents;
+    size_t kvCount=0;
+    Ptr cache(size_t n){
+        cu(cudaMallocHost(&history,n));kvSize=n;
+        for(int i=0;i<2400;i++){
+            cudaEvent_t e;cu(cudaEventCreate(&e));kvEvents.push_back(e);
+        }
+        return Ptr(history);
+    }
+    bool onHost(Ptr p)const{return p>=Ptr(history)&&p-Ptr(history)<kvSize;}
     size_t allocated=0;
     vector<void*> buffers;
     vector<cudaEvent_t> events;
@@ -100,6 +113,12 @@ struct Cuda {
             cu(cudaHostRegister(host,w.data.size()-hostStart,cudaHostRegisterDefault));
             pinned=true;
             if(getenv("ASTRA_PREFETCH")){
+                // With all 32 groups streamed, odd groups always use the
+                // spare slot. The large second convolution uses the main slot.
+                if(!w.g[1].gpu){
+                    maxSize=0;
+                    for(int i=1;i<=32;i+=2)maxSize=max(maxSize,w.g[i].bytes);
+                }
                 spare=alloc(maxSize);
                 cu(cudaStreamCreateWithFlags(&transfer,cudaStreamNonBlocking));
                 cu(cudaEventCreateWithFlags(&available,cudaEventDisableTiming));
@@ -113,7 +132,7 @@ struct Cuda {
         for(int i=0;i<(profile?30000:512);i++){
             cudaEvent_t e;cu(cudaEventCreate(&e));events.push_back(e);
         }
-        cout<<"allocated "<<allocated<<" pinned "<<(pinned?w.data.size()-hostStart:0)<<endl;
+        cout<<"allocated "<<allocated<<" pinned "<<(pinned?w.data.size()-hostStart:0)+kvSize<<" pinned_kv "<<kvSize<<endl;
     }
     void inputCopy(Ptr dst,unsigned char* p,int n){init(dst,p,n);}
     void upload(Ptr dst,size_t off,size_t n){
@@ -152,7 +171,17 @@ struct Cuda {
             else flash<0><<<grid,128>>>(op);
             break;
         }
-        case Copy:cu(cudaMemcpyAsync((void*)op.y,(void*)op.x,2*op.n,cudaMemcpyDeviceToDevice));break;
+        case Copy:{
+            bool read=onHost(op.x),write=onHost(op.y);
+            if(read||write){
+                kvBytes+=2*op.n;
+                cu(cudaEventRecord(kvEvents.at(kvCount++)));
+            }
+            cu(cudaMemcpyAsync((void*)op.y,(void*)op.x,2*op.n,
+                read?cudaMemcpyHostToDevice:write?cudaMemcpyDeviceToHost:cudaMemcpyDeviceToDevice));
+            if(read||write)cu(cudaEventRecord(kvEvents.at(kvCount++)));
+            break;
+        }
         }
         cu(cudaGetLastError());
         if(profile){
@@ -164,7 +193,7 @@ struct Cuda {
         }
     }
     void mark(string name){stages.push_back(name);cu(cudaEventRecord(events.at(stages.size())));}
-    void begin(){current=0;stages.clear();cu(cudaEventRecord(events[0]));}
+    void begin(){kvCount=kvBytes=0;current=0;stages.clear();cu(cudaEventRecord(events[0]));}
     void end(){cu(cudaDeviceSynchronize());}
     void report(){
         map<string,double> times;
@@ -182,12 +211,19 @@ struct Cuda {
             float ms;cu(cudaEventElapsedTime(&ms,copyTimes[i],copyTimes[i+1]));
             times["overlapped_copy"]+=ms/1000.;
         }
+        for(size_t i=0;i<kvCount;i+=2){
+            float ms;cu(cudaEventElapsedTime(&ms,kvEvents[i],kvEvents[i+1]));
+            times["kv_copy_in_dit"]+=ms/1000.;
+        }
+        if(hostKV)cout<<" kv_bytes "<<kvBytes;
         size_t free,total;cu(cudaMemGetInfo(&free,&total));
         cout<<" used "<<total-free<<" free "<<free;
         for(auto &kv:times)cout<<" "<<kv.first<<" "<<kv.second;
     }
     void release(){if(pinned)cudaHostUnregister(host);}
     ~Cuda(){
+        if(history)cudaFreeHost(history);
+        for(auto e:kvEvents)cudaEventDestroy(e);
         if(transfer){cudaStreamDestroy(transfer);cudaEventDestroy(available);cudaEventDestroy(loaded);}
         for(auto e:copyTimes)cudaEventDestroy(e);
         for(auto e:events)cudaEventDestroy(e);
