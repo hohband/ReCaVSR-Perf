@@ -47,9 +47,14 @@ foreach ($entry in @{'model.bin'=$gold.model_sha256; 'index.txt'=$gold.index_sha
 
 ## 调度和运行
 
+下例从无 ASTRA 开关的 PowerShell 开始。精确复测均衡版请使用本分支 `0601a66` 的 cu10。最新 cu11 将主机 KV 模式改为延后权重预取，未用主机 KV 时沿用原调度。
+
 ```powershell
+# 最快实测配置
+$env:ASTRA_GEMM='1'
 powershell -NoProfile -File native\run.ps1 -Exe out_cuda\b1.exe -Pack pack1 -Output run_a -Resident 32
 & $py native\verify.py run_a\raw
+Remove-Item Env:ASTRA_GEMM
 # CUDA 均衡和低显存
 $env:ASTRA_PREFETCH='1'
 powershell -NoProfile -File native\run.ps1 -Exe out_cuda\b1.exe -Pack pack1 -Output balanced -Resident 0
@@ -79,7 +84,7 @@ CUDA 使用编译期 CUTLASS GEMM、手写 PTX MMA 在线注意力、FP32 归约
 
 启用开关靠设置环境变量，关闭须用 `Remove-Item Env:变量名`。若从上述示例重新开始，先移除所有 ASTRA 开关。CUDA 和 Vulkan 都按奇偶组轮换。全部 32 组都流式时，第二个大卷积只到偶数槽，因此另一槽只须容纳一个 Transformer 层。只常驻第 1 组时流式组数为奇数，两槽均按最大组分配。
 
-- CUDA 的 `ASTRA_HOST_KV=1` 将跨步 DiT 键值放在额外的页锁定内存里，精度不变。历史读取与更新在主流中顺序执行。kv_copy_in_dit 已计入 DiT，kv_bytes 不含权重。最后一轮没有后续读者，省略下一轮缓存写入。Decoder 的状态一直留在显存。
+- CUDA 的 `ASTRA_HOST_KV=1` 将跨步 DiT 键值放在额外的页锁定内存里，精度不变。历史读取与更新在主流中顺序执行。先读当前层 KV，再发起下一层大权重预取。设置 `ASTRA_EARLY_WEIGHTS=1` 可复现较早的传输顺序。kv_copy_in_dit 已计入 DiT，kv_bytes 不含权重。最后一轮没有后续读者，省略下一轮缓存写入。Decoder 的状态一直留在显存。
 - CUDA 的 `ASTRA_GEMM` 默认为 0，使用 128×128×32 分块、64×64 warp、3 级流水。1 使用 64×32 warp，2 使用 128×64×32、64×32 warp、4 级流水，3 仅在 N≤2048 时使用方案 2。
 - Vulkan 需要 32 线程子组、FP16 输入与 FP32 累加的 16×16×16 cooperative matrix、设备地址、8/16 位存储、可见且一致的主机内存和显存预算扩展。预取另需独立传输队列。默认选择 AMD 独显。可设置 `ASTRA_NV_VULKAN=1` 诊断 NVIDIA 驱动兼容性。每批至多 64 个操作，流式、回读处另有同步。开启 `ASTRA_TRACE` 会逐算子提交，`ASTRA_UNCACHED` 取消对回读缓存的要求。
 - `b1.exe probe` 是 Vulkan 自检。它检查 16×16 全一矩阵、边缘分块带偏置 GEMM 和三种注意力的非均匀输入。CPU 对照按行步长 13 抽样，允许二进制半精度舍入的绝对误差小于 0.0005。随后用大尺寸零 Q/K 和常值 V 检查输出。这些检查不能替代 61 帧质量验证。

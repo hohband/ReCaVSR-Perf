@@ -77,7 +77,7 @@ struct Cuda {
     cudaStream_t transfer{};
     cudaEvent_t available{},loaded{};
     vector<cudaEvent_t> copyTimes;
-    int current=0;
+    int current=0,pending=0;
     size_t requested=0;
     void queue(int i,Ptr target){
         auto &g=weights->g[i];
@@ -146,7 +146,12 @@ struct Cuda {
             cu(cudaStreamWaitEvent(nullptr,loaded));
             swap(spare,weights->stream);
             requested=0;
-            if(i<32)queue(i+1,spare);
+            // With host KV, launching a 296 MB copy here can block the
+            // current layer's small cache reads on the same H2D engine.
+            if(i<32){
+                if(hostKV&&i>=3&&!getenv("ASTRA_EARLY_WEIGHTS"))pending=i+1;
+                else queue(i+1,spare);
+            }
         }else cu(cudaMemcpyAsync((void*)dst,host+(off-hostStart),n,cudaMemcpyHostToDevice));
         mark("stream");
     }
@@ -156,6 +161,8 @@ struct Cuda {
     void dispatch(Kind kind,Op op){
         switch(kind){
         case Gemm:{
+            // The first projection follows the layer's two history reads.
+            if(pending){queue(pending,spare);pending=0;}
             check(gemmProduct(op.n,op.w,op.s,(void*)op.x,(void*)op.b,(void*)op.c,(void*)op.y),"gemm");
             break;
         }
