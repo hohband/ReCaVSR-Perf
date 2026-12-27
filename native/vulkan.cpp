@@ -40,7 +40,13 @@ struct Vulkan {
     uint32_t share[2]{};
     bool overlap=getenv("ASTRA_PREFETCH")!=nullptr;
     Weights* model=nullptr;
-    Ptr spare=0;
+    Ptr spare=0,sharedSlots=0,convSlot=0;
+    size_t stride=0;
+    Ptr slot(int i)const{
+        if(!sharedSlots)return spare;
+        if(i==2)return convSlot;
+        return sharedSlots+(i%2?0:stride);
+    }
     size_t expected=0;
     VkCommandPool pool{};
     VkCommandBuffer cmd{};
@@ -291,7 +297,7 @@ struct Vulkan {
                 slot=0;
                 for(int i=1;i<=32;i+=2)slot=max(slot,w.g[i].bytes);
             }
-            spare=alloc(slot);
+            spare=sharedSlots?sharedSlots:alloc(slot);
             // Keep a prefix of each streamed block on-device. Unlike
             // whole-layer residency this shortens every pending DMA.
             if(auto s=getenv("ASTRA_HOT")){
@@ -316,12 +322,14 @@ struct Vulkan {
     void inputCopy(Ptr dst,unsigned char* src,int n){
         memcpy(staging.host,src,n);write(dst,staging,n);
     }
-    void stage(const Group& g){
+    void stage(int i){
+        auto &g=model->g[i];
         vk(ResetCommandBuffer(prefetch,0));
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         vk(BeginCommandBuffer(prefetch,&bi));
         VkBufferCopy cp{g.frontBytes,g.frontBytes,g.bytes-g.frontBytes};
-        auto target=find(spare,g.bytes);
+        auto target=find(slot(i),g.bytes);
+        cp.dstOffset+=slot(i)-target.addr;
         CmdCopyBuffer(prefetch,weights.at(g.offset).buf,target.buf,1,&cp);
         vk(EndCommandBuffer(prefetch));
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -338,15 +346,20 @@ struct Vulkan {
         int i=1;
         while(i<=32&&model->g[i].offset!=off)i++;
         check(i<=32,"stream group");
-        if(!expected)stage(model->g[i]);
+        if(!expected)stage(i);
         check(expected==off,"prefetch order");
         mark("stream");flush(true);
-        swap(model->stream,spare);
+        if(sharedSlots)model->stream=slot(i);
+        else swap(model->stream,spare);
         expected=0;
-        if(i<32)stage(model->g[i+1]);
+        if(i<32){
+            // In compact mode conv2 spans both slots. Wait until its
+            // consumers finish before submitting the first DiT transfer.
+            if(!sharedSlots||i!=2)stage(i+1);
+        }
         // With all 32 groups streamed the odd slot is free again. Hide
         // next step's conv1 transfer behind block 29 and the decoder.
-        else if(step<5&&!model->g[1].gpu)stage(model->g[1]);
+        else if(step<5&&!model->g[1].gpu)stage(1);
         record();
     }
     void download(unsigned char* p,Ptr src,int n){
@@ -359,6 +372,14 @@ struct Vulkan {
     bool trace=getenv("ASTRA_TRACE")!=nullptr;
     int opCount=0,step=0;
     void dispatch(Kind kind,Op op){
+        if(kind==Point&&op.mode==6)return; // GELU is folded into the FFN up projection.
+        if(kind==Attention&&op.mode!=2){
+            int rows=op.mode==1?512:1200*op.w;
+            check(rows<=8400&&op.d,"packed value capacity");
+            Ptr packedV=op.d;
+            dispatch(Point,{packedV,op.c,0,0,0,rows/16*24*8*32,0,0,0,13});
+            op.c=packedV;
+        }
         if(trace||opCount%64==0){flush();record();}
         if(trace)cout<<"op "<<opCount<<" kind "<<kind<<" mode "<<op.mode<<" n "<<op.n<<" w "<<op.w<<" stride "<<op.s<<endl;
         opCount++;
@@ -378,7 +399,8 @@ struct Vulkan {
         }
         int gx=op.n,gy=1,id=int(kind);
         if(kind==Point){
-            int elements=op.mode==2?op.n/8:op.n;
+            int elements=op.mode==2?op.n/8:
+                (op.mode==4||op.mode==9)?op.n/4:op.mode==5?op.n/2:op.n;
             gx=(elements+255)/256;gy=(gx+65534)/65535;gx=min(65535,gx);
         }
         if(kind==Gemm){
@@ -392,7 +414,7 @@ struct Vulkan {
         if(profile){
             if(kind==Gemm)mark(op.s>=27648?"conv_gemm":"gemm");
             else if(kind==Attention)mark(op.mode==0?"self":op.mode==1?"cross":"gqa");
-            else if(kind==Point)mark(op.mode==2?"im2col":"point");
+            else if(kind==Point)mark(op.mode==2?"im2col":op.mode==13?"pack_v":"point");
             else mark("norm");
         }
     }
@@ -438,6 +460,43 @@ struct Vulkan {
         DestroyDevice(dev,nullptr);DestroyInstance(instance,nullptr);
     }
 };
+// During DiT attention tmp is dead. The only seven-plane windows
+// occur on two-plane steps, where the unused end of hidden is adjacent.
+template<> void B1<Vulkan>::attention(Ptr y,Ptr query,Ptr key,Ptr val,int rows,int frames,int mode){
+    Ptr scratch=0;
+    if(mode!=2){
+        size_t tokens=mode==1?512:frames*spanB1;
+        check(tokens<=8400&&tokens+rows<=14400&&tmp==hidden+2ull*7200*dim,"attention scratch");
+        scratch=tmp+2ull*7200*dim-2ull*tokens*dim;
+    }
+    dev.dispatch(Attention,{y,query,key,val,scratch,rows,frames,0,0,mode});
+}
+// The two convolution groups never execute alongside the DiT pair.
+template<> Ptr B1<Vulkan>::allocateStream(size_t bytes){
+    if(!compact||!dev.overlap||wt.g[1].gpu)return dev.alloc(bytes);
+    size_t width=0;
+    for(int i=3;i<=32;i++)width=max(width,wt.g[i].bytes);
+    size_t size=max(2*width,wt.g[1].bytes+wt.g[2].bytes);
+    dev.stride=width;
+    dev.sharedSlots=dev.alloc(size);
+    dev.convSlot=dev.sharedSlots+size-wt.g[2].bytes;
+    return dev.sharedSlots;
+}
+// Activation inputs for these projections are produced in panel order
+// directly by the two DiT layer norms and by self/cross attention.
+static bool panelProjection(const string& key){
+    if(key.size()<7||key.compare(key.size()-7,7,".weight"))return false;
+    if(key=="proj_out.weight")return true;
+    if(key.rfind("blocks.",0)!=0)return false;
+    return key.find(".attn1.to_")!=string::npos||
+           key.find(".attn2.to_")!=string::npos||
+           key.find(".ffn.net.0.proj.")!=string::npos;
+}
+template<> void B1<Vulkan>::linear(Ptr y,Ptr x,int rows,int cols,int inner,const string& name,bool bias){
+    string key=name+".weight";
+    bool panel=inner==3072&&panelProjection(key);
+    dev.dispatch(Gemm,{y,x,wt(key),bias?wt(name+".bias"):0,0,rows,cols,inner,0,int(panel)});
+}
 // A 128-column panel keeps cooperating workgroups close together in
 // memory even for the 73,728-wide second convolution. Copy bytes only.
 template<> struct TensorReader<Vulkan> {
@@ -454,11 +513,16 @@ template<> struct TensorReader<Vulkan> {
         if(key=="lq_proj.conv1.weight")width=27648;
         else if(key=="lq_proj.conv2.weight")width=73728;
         else if(key.find(".ffn.net.2.weight")!=string::npos)width=14336;
+        else if(panelProjection(key))width=3072;
         if(!width){
             check(bool(f.read((char*)dst,n)),"short read");
             return;
         }
         int rows=width==27648?2048:3072;
+        if(width==3072){
+            if(key=="proj_out.weight")rows=192;
+            else if(key.find(".ffn.net.0.proj.")!=string::npos)rows=14336;
+        }
         check(n==size_t(rows)*width*2,"unexpected panel weight size");
         tmp.resize(n);
         check(bool(f.read((char*)tmp.data(),n)),"short panel read");
@@ -509,7 +573,7 @@ static void numerical(Vulkan &v,Ptr x,Ptr k,Ptr val,Ptr y){
         fill(x,rows,7);fill(k,cols,91);
         out.resize(rows*cols);
         v.begin();
-        v.dispatch(Gemm,{y,x,k,0,0,rows,cols,width});
+        v.dispatch(Gemm,{y,x,k,0,0,rows,cols,width,0,int(width==3072)});
         v.download((unsigned char*)out.data(),y,rows*cols*2);
         for(int i=0;i<rows;i+=3)for(int j=0;j<cols;j+=17){
             int dot=0;
@@ -520,14 +584,16 @@ static void numerical(Vulkan &v,Ptr x,Ptr k,Ptr val,Ptr y){
     };
     panelCheck(48,14336,false);
     panelCheck(14336,144,true);
+    panelCheck(3072,144,true);
     cout<<"panel_gemm_ok"<<endl;
+    Ptr scratch=v.alloc(7200ull*3072*2);
     for(int mode=0;mode<3;mode++){
         int rows=mode==2?4800:1200,keys=mode==1?512:2*rows;
         int H=mode==2?8:24,KV=mode==2?2:24,D=mode==2?64:128;
         fillSigns(x,rows*H*D,7);fillSigns(k,keys*KV*D,31);fillSigns(val,keys*KV*D,91);
         out.resize(rows*H*D);
         v.begin();
-        v.dispatch(Attention,{y,x,k,val,0,rows,mode==1?1:2,0,0,mode});
+        v.dispatch(Attention,{y,x,k,val,scratch,rows,mode==1?1:2,0,0,mode});
         v.download((unsigned char*)out.data(),y,rows*H*D*2);
         float worst=0;
         for(int r=0;r<rows;r+=13){
@@ -547,7 +613,7 @@ static void numerical(Vulkan &v,Ptr x,Ptr k,Ptr val,Ptr y){
                 double a=exp(dot/sqrt(double(D)));
                 sum+=a*signAt((j*KV+kh)*D+d+91);den+=a;
             }
-            worst=max(worst,abs(fromHalf(out[(r*H+h)*D+d])-float(sum/den)));
+            worst=max(worst,abs(fromHalf(out[mode==2?(r*H+h)*D+d:(h*rows+r)*D+d])-float(sum/den)));
         }
         cout<<"mode "<<mode<<" max_abs "<<worst<<endl;
         check(worst<0.0005f,"attention mismatch");
@@ -577,8 +643,8 @@ int main(int argc,char**argv){
             v.init(val,data.data(),n*w*2);
             for(int j=0;j<4;j++){
                 v.begin();
-                v.dispatch(Gemm,{y,x,weight,0,0,n,14336,w});v.mark("ffn_up");
-                v.dispatch(Attention,{y,x,k,val,0,n,6,0,0,0});v.mark("self");
+                v.dispatch(Gemm,{y,x,weight,0,0,n,14336,w,0,1});v.mark("ffn_up");
+                v.dispatch(Attention,{y,x,k,val,weight,n,6,0,0,0});v.mark("self");
                 v.download((unsigned char*)data.data(),y,n*w*2);
                 for(int i=0;i<n*w;i++)check(data[i]==0x3800,"self result");
                 v.mark("read_check");

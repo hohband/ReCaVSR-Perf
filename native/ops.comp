@@ -5,9 +5,7 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 #extension GL_KHR_shader_subgroup_basic : require
-#if OP==5
 #extension GL_KHR_shader_subgroup_shuffle : require
-#endif
 #extension GL_KHR_shader_subgroup_arithmetic : require
 #extension GL_KHR_cooperative_matrix : require
 #extension GL_KHR_memory_scope_semantics : require
@@ -18,6 +16,8 @@ layout(push_constant,std430) uniform Args {
     uint64_t y,x,b,c,d;
     int n,w,s,t,mode;
 };
+layout(buffer_reference,std430,buffer_reference_align=8) buffer Four {f16vec4 v[];};
+#define READ4(p,i) vec4(Four(p).v[i])
 #define HALF(p,i) float(HalfPtr(p).a[i])
 #define FLOAT(p,i) FPtr(p).a[i]
 #define BYTE(p,i) Bytes(p).a[i]
@@ -40,6 +40,34 @@ layout(buffer_reference,std430,buffer_reference_align=16) buffer Channels {uvec4
 layout(local_size_x=256) in;
 void main(){
     int i=int(gl_GlobalInvocationID.x+gl_GlobalInvocationID.y*65535u*256u);
+    if(mode==4||mode==9){
+        if(i>=n/4)return;
+        vec4 a=READ4(x,i);
+        if(mode==4)a=READ4(y,i)+a*(w==0?vec4(1.0):READ4(b,i%(w/4)));
+        else a=a/(1.0+exp(-a))*(PRESENT(b)?READ4(b,i):vec4(1.0));
+        Four(y).v[i]=f16vec4(a);
+        return;
+    }
+    if(mode==5){
+        if(i>=n/2)return;
+        int h=i*4,u=h/(s*w)*w+h%w;
+        vec4 a=READ4(x,i);
+        vec2 co=vec2(FLOAT(b,u),FLOAT(b,u+2)),si=vec2(FLOAT(b,u+1),FLOAT(b,u+3));
+        vec4 z;
+        z.xz=a.xz*co-a.yw*si;
+        z.yw=a.xz*si+a.yw*co;
+        Four(y).v[i]=f16vec4(z);
+        return;
+    }
+    if(mode==13){
+        // One subgroup transposes a 16-token by 16-channel value tile.
+        int block=int(gl_WorkGroupID.x)*8+int(gl_SubgroupID);
+        int head=block/8%24,slice=block%8,first=block/(8*24)*16;
+        coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator> value;
+        coopMatLoad(value,HalfPtr(x).a,(first*24+head)*128+slice*16,3072,ROW);
+        coopMatStore(value,HalfPtr(y).a,block*256,16,COL);
+        return;
+    }
     // The two convolution widths are multiples of eight. Copy one
     // aligned 16-byte channel group per invocation without conversions.
     if(mode==2){
@@ -67,6 +95,7 @@ void main(){
     int lane=int(gl_LocalInvocationIndex),base=int(gl_WorkGroupID.x)*w;
     bool center=mode==1||mode==3;
     float sum=0,sq=0;
+#ifdef ASTRA_SCALAR_NORM
     for(int j=lane;j<w;j+=32){
         float v=HALF(x,base+j);
         sum+=v;sq+=v*v;
@@ -77,8 +106,33 @@ void main(){
         float v=(HALF(x,base+j)-mean)*inv;
         v=v*(HALF(b,j)+(mode==1?1.0:0.0))+(center?HALF(c,j):0.0);
         if(mode==2)v/=1.0+exp(-v);
-        STORE(y,base+j,v);
+        int dst=center&&w==3072?(j/128*n+int(gl_WorkGroupID.x))*128+j%128:base+j;
+        STORE(y,dst,v);
     }
+#else
+    int j=lane;
+    for(;j+96<w;j+=128){
+        float u0=HALF(x,base+j),u1=HALF(x,base+j+32);
+        float u2=HALF(x,base+j+64),u3=HALF(x,base+j+96);
+        sum+=u0;sq+=u0*u0;sum+=u1;sq+=u1*u1;
+        sum+=u2;sq+=u2*u2;sum+=u3;sq+=u3*u3;
+    }
+    for(;j<w;j+=32){
+        float v=HALF(x,base+j);
+        sum+=v;sq+=v*v;
+    }
+    float mean=center?subgroupAdd(sum)/w:0.0;
+    float inv=inversesqrt(max(0.0,subgroupAdd(sq)/w-mean*mean)+(mode==4?1e-5:1e-6));
+    // In-place normalization changes lane ownership in the vector pass.
+    barrier();
+    for(int k=lane;k<w/4;k+=32){
+        vec4 v=(READ4(x,base/4+k)-mean)*inv;
+        v=v*(READ4(b,k)+(mode==1?1.0:0.0))+(center?READ4(c,k):vec4(0.0));
+        if(mode==2)v/=1.0+exp(-v);
+        int dst=center&&w==3072?(k/32*n+int(gl_WorkGroupID.x))*32+k%32:base/4+k;
+        Four(y).v[dst]=f16vec4(v);
+    }
+#endif
 }
 #elif OP==2
 layout(local_size_x=256) in;
@@ -107,9 +161,9 @@ void main(){
             // Long reductions use [K/128, rows, 128] for both operands.
             // One uvec4 holds eight half values, hence 16 vectors per panel row.
             lds[r*5+z]=k+z*8<s?Vector(x).data[
-                (s>=14336)?((k/128)*n*16+mo*16+(k/8)%16+z):(mo*s+k)/8+z]:uvec4(0);
+                (s>=14336||mode!=0)?((k/128)*n*16+mo*16+(k/8)%16+z):(mo*s+k)/8+z]:uvec4(0);
             lds[(128+r)*5+z]=k+z*8<s?Vector(b).data[
-                (s>=14336)?((k/128)*w*16+no*16+(k/8)%16+z):(no*s+k)/8+z]:uvec4(0);
+                (s>=14336||mode!=0)?((k/128)*w*16+no*16+(k/8)%16+z):(no*s+k)/8+z]:uvec4(0);
         }
         barrier();
         for(int z=0;z<32;z+=16){
@@ -130,6 +184,13 @@ void main(){
             int m=m0+16*i;
             if(m>=n)continue;
             MAT_OUT outTile=MAT_OUT(acc[i*2+j]+plus);
+            // Preserve the half rounding between the projection and GELU.
+            if(w==14336&&s==3072){
+                for(int u=0;u<outTile.length();u++){
+                    float a=float(outTile[u]);
+                    outTile[u]=float16_t(a*0.5*(1.0+tanh(0.7978845608*a*(1.0+0.044715*a*a))));
+                }
+            }
             // GELU acts elementwise between the up and down projections.
             // Store directly in the panel order consumed by the next GEMM.
             int stride=w==14336?128:w;
@@ -138,50 +199,103 @@ void main(){
         }
     }
 }
+#elif OP==3 || OP==4
+layout(buffer_reference,std430,buffer_reference_align=16) readonly buffer Vector {uvec4 data[];};
+layout(local_size_x=32) in;
+// RX 9060 XT wave32 maps each column to two lanes of eight rows.
+// The numerical probe checks this device-specific fragment ordering.
+void main(){
+    const int D=128,H=24,KV=24;
+    int lane=int(gl_SubgroupInvocationID),row=lane%16;
+    int head=int(gl_WorkGroupID.y),kh=head;
+    int q0=int(gl_WorkGroupID.x)*16;
+    int top=clamp(q0%1200/40-11,0,8);
+    int last=clamp((q0%1200+15)/40-11,0,8);
+    int length=512;
+    MAT_B query[D/16];
+    MAT_C acc[D/16];
+    for(int i=0;i<D/16;i++){
+        coopMatLoad(query[i],Vector(x).data,((q0*H+head)*D+16*i)/8,(H*D)/8,COL);
+        acc[i]=MAT_C(0.0);
+    }
+    // Round the union outward for tiled V, then mask each query separately.
+    int first=top*40/16*16;
+    if(OP==3)length=((last*40+880+15)/16)*16-first;
+    float running=-1e30,normal=0.0;
+    int qi=q0+row;
+    for(int p=0;p<w;p++)for(int start=0;start<length;start+=16){
+        int base=OP==4?start:p*1200+first+start;
+        // K times Q transposed keeps the key axis local to a lane pair.
+        MAT_C score=MAT_C(0.0);
+        for(int i=0;i<D/16;i++){
+            MAT_A key;
+            coopMatLoad(key,Vector(b).data,((base*KV+kh)*D+16*i)/8,(KV*D)/8,ROW);
+            score=coopMatMulAdd(key,query[i],score);
+        }
+        float vals[8],hi=running;
+        for(int j=0;j<8;j++){
+            int col=(lane/16)*8+j;
+            int pos=base+col;
+            bool ok=true;
+            if(OP==3){
+                int lo=clamp(qi%1200/40-11,0,8);
+                ok=uint(pos-p*1200-lo*40)<880u;
+            }
+            vals[j]=ok?score[j]*inversesqrt(float(D)):-1e30;
+            hi=max(hi,vals[j]);
+        }
+        hi=max(hi,subgroupShuffleXor(hi,16));
+        float alpha=exp(running-hi),sum=0;
+        MAT_B prob;
+        for(int j=0;j<8;j++){
+            float v=vals[j]<-1e29?0.0:exp(vals[j]-hi);
+            sum+=v;
+            prob[j]=float16_t(v);
+        }
+        normal=normal*alpha+(sum+subgroupShuffleXor(sum,16));
+        running=hi;
+
+        for(int i=0;i<D/16;i++){
+            MAT_A value;
+            coopMatLoad(value,Vector(c).data,((base*KV+kh*16)*D+i*256)/8,2,ROW);
+            for(int u=0;u<acc[i].length();u++)acc[i][u]*=alpha;
+            acc[i]=coopMatMulAdd(value,prob,acc[i]);
+        }
+    }
+    for(int i=0;i<D/16;i++){
+        for(int u=0;u<acc[i].length();u++)acc[i][u]/=normal;
+        coopMatStore(coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>(acc[i]),HalfPtr(y).a,(head*n+q0)*D+16*i,D,COL);
+    }
+}
 #else
 layout(buffer_reference,std430,buffer_reference_align=16) readonly buffer Vector {uvec4 data[];};
 layout(local_size_x=32) in;
 shared float tile[256];
 shared float16_t probs[256];
-shared float scale[16],den[16],maximum[16];
+shared float scale[16],den[16];
 void main(){
-    const int D=OP==5?64:128,H=OP==5?8:24,KV=OP==5?2:24;
-    // Adjacent decoder heads share K/V. For DiT keep consecutive queries
-    // together instead, so a wave can reuse the same head across windows.
+    const int D=64,H=8,KV=2;
     int lane=int(gl_SubgroupInvocationID),row=lane%16;
-#if OP==5
     int block=int(gl_WorkGroupID.x)+int(gl_WorkGroupID.y)*int(gl_NumWorkGroups.x);
     int head=block%H,kh=head/4;
     int q0=block/H*16;
-#else
-    int head=int(gl_WorkGroupID.y),kh=head;
-    int q0=int(gl_WorkGroupID.x)*16;
-#endif
-    int top=clamp(q0%1200/40-11,0,8);
-    int last=clamp((q0%1200+15)/40-11,0,8);
     // Decoder queries form a horizontal 16-pixel segment on the 80-wide grid.
     int left=max(0,q0%80-12),fy=max(0,q0/80%60-12);
     int width=(min(80,q0%80+27)-left+15)/16*16;
     left=min(left,80-width);
-    int length=OP==5?(min(60,q0/80%60+12)-fy)*width:OP==4?512:((22+last-top)*40+15)/16*16;
+    int length=(min(60,q0/80%60+12)-fy)*width;
     MAT_A query[D/16];
     MAT_C acc[D/16];
     for(int i=0;i<D/16;i++){
         coopMatLoad(query[i],Vector(x).data,((q0*H+head)*D+16*i)/8,(H*D)/8,ROW);
         acc[i]=MAT_C(0.0);
     }
-#if OP==5
     // Each half-wave handles eight keys of the same sixteen queries.
     // Track the running maximum (md) and FP32 denominator (sd) per row.
     float md=-1e30,sd=0.0;
     int qi=q0+row;
-#else
-    if(lane<16){den[row]=0;maximum[row]=-1e30;}
-    barrier();
-#endif
     for(int p=0;p<w;p++)for(int start=0;start<length;start+=16){
-        int base=OP==5?p*4800+(fy+start/width)*80+left+start%width:
-                 OP==4?start:p*1200+min(top*40,1200-length)+start;
+        int base=p*4800+(fy+start/width)*80+left+start%width;
         MAT_C score=MAT_C(0.0);
         for(int i=0;i<D/16;i++){
             MAT_B key;
@@ -190,7 +304,6 @@ void main(){
         }
         coopMatStore(score,tile,0,16,ROW);
         barrier();
-#if OP==5
         // No 16-key segment crosses a row of this padded window.
         float hi=md,vals[8];
         for(int j=0;j<8;j++){
@@ -209,28 +322,6 @@ void main(){
         }
         sd=sd*weight+(sum+subgroupShuffleXor(sum,16));md=hi;
         if(lane<16)scale[row]=weight;
-#else
-        if(lane<16){
-            int qi=q0+row;
-            float vals[16],m=maximum[row];
-            for(int j=0;j<16;j++){
-                int pos=base+j;
-                bool ok=true;
-                if(OP==3){
-                    int ky=(pos-p*1200)/40,lo=clamp(qi%1200/40-11,0,8);
-                    ok=ky>=lo&&ky<lo+22;
-                }
-                vals[j]=ok?tile[row*16+j]*inversesqrt(float(D)):-1e30;
-                m=max(m,vals[j]);
-            }
-            float alpha=exp(maximum[row]-m),sum=0;
-            for(int j=0;j<16;j++){
-                float v=vals[j]<-1e29?0.0:exp(vals[j]-m);
-                sum+=v;probs[row*16+j]=float16_t(v);
-            }
-            scale[row]=alpha;den[row]=den[row]*alpha+sum;maximum[row]=m;
-        }
-#endif
         barrier();
         MAT_A prob;
         coopMatLoad(prob,probs,0,16,ROW);
@@ -244,7 +335,6 @@ void main(){
             acc[i]=coopMatMulAdd(prob,value,acc[i]);
         }
     }
-#if OP==5
     if(lane<16)den[row]=sd;
     barrier();
     MAT_C denom;
@@ -253,15 +343,5 @@ void main(){
         for(int u=0;u<acc[i].length();u++)acc[i][u]/=denom[u];
         coopMatStore(coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>(acc[i]),HalfPtr(y).a,(q0*H+head)*D+16*i,H*D,ROW);
     }
-#else
-    for(int i=0;i<D/16;i++){
-        coopMatStore(acc[i],tile,0,16,ROW);
-        barrier();
-        for(int j=lane;j<256;j+=32){
-            STORE(y,((q0+j/16)*H+head)*D+16*i+j%16,tile[j]/den[j/16]);
-        }
-        barrier();
-    }
-#endif
 }
 #endif
