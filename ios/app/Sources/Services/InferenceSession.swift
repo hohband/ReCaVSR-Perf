@@ -113,7 +113,7 @@ final class InferenceSession: ObservableObject {
     ) async throws -> (before: UIImage, after: UIImage, elapsed: Double, tileCount: Int, outSize: (w: Int, h: Int)) {
         let manURL = packageURL.deletingLastPathComponent().appendingPathComponent(SRConstants.expectedManifestName)
         guard FileManager.default.fileExists(atPath: manURL.path) else {
-            throw NSError(domain: "ReCaVSR", code: -2, userInfo: [NSLocalizedDescriptionKey: "未找到 manifest.json"])
+            throw NSError(domain: "FrameSharp", code: -2, userInfo: [NSLocalizedDescriptionKey: "离线资源不完整，请前往设置重新导入"])
         }
 
         let srcW = max(1, Int((inputImage.size.width * inputImage.scale).rounded()))
@@ -128,7 +128,7 @@ final class InferenceSession: ObservableObject {
 
         // Pre-scale source image right-side-up to target resolution and pad to stride 32.
         guard let scaledRGB = Self.imageToRGB24(inputImage, width: plan.outW, height: plan.outH) else {
-            throw NSError(domain: "ReCaVSR", code: -1, userInfo: [NSLocalizedDescriptionKey: "图像预缩放失败"])
+            throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: "无法读取画面，请换一张图片或视频重试"])
         }
         let paddedRGB = Self.reflectPadRGB24(scaledRGB, width: plan.outW, height: plan.outH, padW: plan.padW, padH: plan.padH)
 
@@ -148,12 +148,14 @@ final class InferenceSession: ObservableObject {
         let startTime = Date()
         let resident = UInt32(memoryTier.defaultResidentLayers)
         let tileCount = activeTiles.count
+        let tileW = activeTiles.first?.width ?? min(tileSize, plan.padW)
+        let tileH = activeTiles.first?.height ?? min(tileSize, plan.padH)
 
         progress = SRJobProgress(
-            stage: "正在加载模型（共 \(tileCount) 个分片）…",
+            stage: "正在准备画面…",
             currentStep: 0,
             totalSteps: tileCount * 32,
-            fraction: 0.01,
+            fraction: 0.02,
             elapsedSeconds: 0,
             estimatedRemainingSeconds: nil
         )
@@ -203,15 +205,21 @@ final class InferenceSession: ObservableObject {
                     let cb: RecaVSRProgressCallback = { userData, step, total, stageC, frac in
                         guard let userData else { return }
                         let b = Unmanaged<ProgressBox>.fromOpaque(userData).takeUnretainedValue()
-                        let stageStr = stageC.map { String(cString: $0) } ?? "DiT"
                         let overallFrac = Double(frac)
                         let elapsed = Date().timeIntervalSince(b.start)
                         let eta = (overallFrac > 0.05) ? elapsed * (1.0 - overallFrac) / overallFrac : nil
-                        let tTot = b.tileTotal
                         let s = Int(step), tot = Int(total)
+                        let stageText: String
+                        if overallFrac < 0.12 {
+                            stageText = "正在解析画面…"
+                        } else if overallFrac < 0.88 {
+                            stageText = "正在重塑细节…"
+                        } else {
+                            stageText = "正在合成高清画面…"
+                        }
                         Task { @MainActor in
                             b.session?.progress = SRJobProgress(
-                                stage: "批处理 \(tTot) 分片 · \(stageStr) \(s)/\(tot)",
+                                stage: stageText,
                                 currentStep: s,
                                 totalSteps: tot,
                                 fraction: overallFrac,
@@ -227,20 +235,22 @@ final class InferenceSession: ObservableObject {
                     }
 
                     // Layer-major multi-tile batch execution (streams each DiT layer ONCE across all tiles).
-                    let tileBytes = tileSize * tileSize * 3
+                    let tileBytes = tileW * tileH * 3
                     var inFlat = [UInt8]()
                     inFlat.reserveCapacity(tileCount * tileBytes)
                     for spec in activeTiles {
                         inFlat.append(contentsOf: Self.cropTileRGB24(
                             paddedRGB,
                             fullW: plan.padW,
+                            fullH: plan.padH,
                             originX: spec.originX,
                             originY: spec.originY,
-                            tile: spec.size
+                            tileW: spec.width,
+                            tileH: spec.height
                         ))
                     }
                     var outFlat = [UInt8](repeating: 0, count: tileCount * tileBytes)
-                    _ = recavsr_reset_stream(handle, UInt32(tileSize), UInt32(tileSize), seed)
+                    _ = recavsr_reset_stream(handle, UInt32(tileH), UInt32(tileW), seed)
 
                     let rSt: RecaVSRStatus = inFlat.withUnsafeBufferPointer { inBuf in
                         outFlat.withUnsafeMutableBufferPointer { outBuf in
@@ -256,8 +266,8 @@ final class InferenceSession: ObservableObject {
                                         handle,
                                         inArr.baseAddress,
                                         UInt32(tileCount),
-                                        UInt32(tileSize),
-                                        UInt32(tileSize),
+                                        UInt32(tileH),
+                                        UInt32(tileW),
                                         outArr.baseAddress,
                                         cb,
                                         boxPtr
@@ -269,7 +279,7 @@ final class InferenceSession: ObservableObject {
                     if rSt != RECAVSR_OK { return rSt.rawValue }
 
                     if previewSingleTile, let firstSpec = activeTiles.first {
-                        finalSize = (w: firstSpec.size, h: firstSpec.size)
+                        finalSize = (w: firstSpec.width, h: firstSpec.height)
                         finalRGB = Array(outFlat[0..<tileBytes])
                         return RECAVSR_OK.rawValue
                     }
@@ -282,8 +292,8 @@ final class InferenceSession: ObservableObject {
                                 rgb: outBuf.baseAddress?.advanced(by: ti * tileBytes),
                                 origin_x: UInt32(spec.originX),
                                 origin_y: UInt32(spec.originY),
-                                tile_w: UInt32(spec.size),
-                                tile_h: UInt32(spec.size),
+                                tile_w: UInt32(spec.width),
+                                tile_h: UInt32(spec.height),
                                 blend_l: spec.blendLeft ? 1 : 0,
                                 blend_r: spec.blendRight ? 1 : 0,
                                 blend_t: spec.blendTop ? 1 : 0,
@@ -315,34 +325,272 @@ final class InferenceSession: ObservableObject {
         }.value
 
         if result.0 == RECAVSR_ERR_CANCELLED.rawValue {
-            throw NSError(domain: "ReCaVSR", code: -5, userInfo: [NSLocalizedDescriptionKey: "已取消推理"])
+            throw NSError(domain: "FrameSharp", code: -5, userInfo: [NSLocalizedDescriptionKey: "已取消"])
         }
         guard result.0 == 0, !result.1.isEmpty else {
-            throw NSError(domain: "ReCaVSR", code: Int(result.0), userInfo: [NSLocalizedDescriptionKey: "Metal 分片推理失败（code \(result.0)）"])
+            throw NSError(domain: "FrameSharp", code: Int(result.0), userInfo: [NSLocalizedDescriptionKey: "处理失败，请重试"])
         }
 
         if previewSingleTile, let first = activeTiles.first {
             let beforeTile = Self.cropTileRGB24(
                 paddedRGB,
                 fullW: plan.padW,
+                fullH: plan.padH,
                 originX: first.originX,
                 originY: first.originY,
-                tile: first.size
+                tileW: first.width,
+                tileH: first.height
             )
-            guard let bImg = Self.rgb24ToImage(beforeTile, width: first.size, height: first.size),
+            guard let bImg = Self.rgb24ToImage(beforeTile, width: first.width, height: first.height),
                   let aImg = Self.rgb24ToImage(result.1, width: result.2.w, height: result.2.h) else {
-                throw NSError(domain: "ReCaVSR", code: -1, userInfo: [NSLocalizedDescriptionKey: "分片图像转换失败"])
+                throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: "画面输出失败，请重试"])
             }
             return (bImg, aImg, result.3, tileCount, result.2)
         }
 
         guard let bImg = Self.rgb24ToImage(scaledRGB, width: plan.outW, height: plan.outH),
               let aImg = Self.rgb24ToImage(result.1, width: result.2.w, height: result.2.h) else {
-            throw NSError(domain: "ReCaVSR", code: -1, userInfo: [NSLocalizedDescriptionKey: "拼接图像转换失败"])
+            throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: "画面输出失败，请重试"])
         }
         return (bImg, aImg, result.3, tileCount, result.2)
         #else
         throw NSError(domain: "ReCaVSR", code: -6, userInfo: [NSLocalizedDescriptionKey: "当前构建未启用 RECAVSR_WITH_METAL_C_API"])
+        #endif
+    }
+
+    /// Runs real multi-frame streaming video super-resolution block-by-block
+    /// (prefix=21 frames -> body=8 frames with KV-cache) and writes a playable MP4 with audio.
+    func runVideoSuperResolution(
+        packageURL: URL,
+        inputURL: URL,
+        scale: SRScale,
+        seed: UInt32 = 42
+    ) async throws -> (beforeFrame: UIImage, afterFrame: UIImage, outputVideoURL: URL, elapsed: Double, outSize: (w: Int, h: Int), frameCount: Int) {
+        let manURL = packageURL.deletingLastPathComponent().appendingPathComponent(SRConstants.expectedManifestName)
+        guard FileManager.default.fileExists(atPath: manURL.path) else {
+            throw NSError(domain: "FrameSharp", code: -2, userInfo: [NSLocalizedDescriptionKey: "离线资源不完整，请前往设置重新导入"])
+        }
+
+        let meta = try await VideoStreamPipeline.probeMetadata(url: inputURL)
+        let outW = max(2, Int((Double(meta.width) * scale.rawValue).rounded()))
+        let outH = max(2, Int((Double(meta.height) * scale.rawValue).rounded()))
+        // Ensure H.264 even dimensions
+        let encW = (outW % 2 == 0) ? outW : outW + 1
+        let encH = (outH % 2 == 0) ? outH : outH + 1
+        let padW = ImageTilePipeline.alignUp(encW)
+        let padH = ImageTilePipeline.alignUp(encH)
+        let estTotalFrames = VideoStreamPipeline.estimateFrameCount(durationSec: meta.durationSec, fps: meta.fps)
+
+        let reader = try await VideoFrameReader(url: inputURL, targetWidth: encW, targetHeight: encH)
+        let writer = try VideoFrameWriter(width: encW, height: encH, fps: Double(meta.fps))
+
+        cancelled = false
+        isRunning = true
+        lastError = nil
+        lastStatus = nil
+        let startTime = Date()
+        let resident = UInt32(memoryTier.defaultResidentLayers)
+
+        progress = SRJobProgress(
+            stage: "正在准备视频…",
+            currentStep: 0,
+            totalSteps: estTotalFrames,
+            fraction: 0.01,
+            elapsedSeconds: 0,
+            estimatedRemainingSeconds: nil
+        )
+
+        defer {
+            isRunning = false
+            activeContext = nil
+        }
+
+        #if RECAVSR_WITH_METAL_C_API
+        let result = await Task.detached(priority: .userInitiated) { [weak self] () -> (Int32, [UInt8], [UInt8], Int, Double) in
+            var firstBefore: [UInt8] = []
+            var firstAfter: [UInt8] = []
+            var processedFrames = 0
+
+            let status: Int32 = packageURL.path.withCString { pPtr in
+                manURL.path.withCString { mPtr in
+                    var cfg = RecaVSRConfig()
+                    cfg.package_path = pPtr
+                    cfg.manifest_path = mPtr
+                    cfg.resident_layers = resident
+                    cfg.spatial_window_h = 22
+                    cfg.spatial_window_w = 40
+                    cfg.seed = seed
+
+                    var ctx: OpaquePointer?
+                    let st = recavsr_create(&cfg, &ctx)
+                    if st != RECAVSR_OK || ctx == nil { return st.rawValue }
+                    let handle = ctx!
+                    defer { recavsr_destroy(handle) }
+
+                    Task { @MainActor in self?.activeContext = handle }
+                    _ = recavsr_reset_stream(handle, UInt32(padH), UInt32(padW), seed)
+
+                    final class VideoProgressBox {
+                        weak var session: InferenceSession?
+                        let start: Date
+                        let estTotal: Int
+                        var baseFrames: Int = 0
+                        var blockValid: Int = 1
+                        init(session: InferenceSession?, start: Date, estTotal: Int) {
+                            self.session = session
+                            self.start = start
+                            self.estTotal = max(1, estTotal)
+                        }
+                    }
+                    let box = VideoProgressBox(session: self, start: startTime, estTotal: estTotalFrames)
+                    let boxPtr = Unmanaged.passRetained(box).toOpaque()
+                    defer { Unmanaged<VideoProgressBox>.fromOpaque(boxPtr).release() }
+
+                    let cb: RecaVSRProgressCallback = { userData, _, _, _, blockFrac in
+                        guard let userData else { return }
+                        let b = Unmanaged<VideoProgressBox>.fromOpaque(userData).takeUnretainedValue()
+                        let done = Double(b.baseFrames) + Double(b.blockValid) * Double(blockFrac)
+                        let overallFrac = min(0.99, max(0.01, done / Double(b.estTotal)))
+                        let elapsed = Date().timeIntervalSince(b.start)
+                        let eta = (overallFrac > 0.05) ? elapsed * (1.0 - overallFrac) / overallFrac : nil
+                        let shownFrame = min(b.estTotal, Int(done.rounded()))
+                        let tot = b.estTotal
+                        Task { @MainActor in
+                            b.session?.progress = SRJobProgress(
+                                stage: "正在增强视频 \(shownFrame)/\(tot) 帧…",
+                                currentStep: shownFrame,
+                                totalSteps: tot,
+                                fraction: overallFrac,
+                                elapsedSeconds: elapsed,
+                                estimatedRemainingSeconds: eta
+                            )
+                        }
+                        let therm = ProcessInfo.processInfo.thermalState
+                        if therm == .serious || therm == .critical {
+                            Thread.sleep(forTimeInterval: 0.02)
+                        }
+                    }
+
+                    let frameBytesPad = padW * padH * 3
+                    var isPrefix = true
+                    while true {
+                        if let selfRef = self {
+                            var isCanc = false
+                            let sem = DispatchSemaphore(value: 0)
+                            Task { @MainActor in
+                                isCanc = selfRef.cancelled
+                                sem.signal()
+                            }
+                            sem.wait()
+                            if isCanc {
+                                reader.cancel()
+                                return RECAVSR_ERR_CANCELLED.rawValue
+                            }
+                        }
+
+                        let blockFrames = isPrefix ? SRConstants.prefixRGBFrames : SRConstants.bodyRGBFrames
+                        var validFrames: [[UInt8]] = []
+                        validFrames.reserveCapacity(blockFrames)
+                        for _ in 0..<blockFrames {
+                            if let f = reader.nextFrameRGB24() {
+                                validFrames.append(f)
+                            } else {
+                                break
+                            }
+                        }
+                        if validFrames.isEmpty { break }
+
+                        if isPrefix && firstBefore.isEmpty {
+                            firstBefore = validFrames[0]
+                        }
+
+                        // Build padded NHWC input buffer [blockFrames, padH, padW, 3]
+                        var inBatch = [UInt8]()
+                        inBatch.reserveCapacity(blockFrames * frameBytesPad)
+                        for i in 0..<blockFrames {
+                            let src = (i < validFrames.count) ? validFrames[i] : validFrames.last!
+                            let padded = Self.reflectPadRGB24(src, width: encW, height: encH, padW: padW, padH: padH)
+                            inBatch.append(contentsOf: padded)
+                        }
+
+                        let validCount = validFrames.count
+                        var outBatch = [UInt8](repeating: 0, count: validCount * frameBytesPad)
+                        box.baseFrames = processedFrames
+                        box.blockValid = validCount
+
+                        let bSt: RecaVSRStatus = inBatch.withUnsafeBufferPointer { inBuf in
+                            outBatch.withUnsafeMutableBufferPointer { outBuf in
+                                recavsr_process_video_block(
+                                    handle,
+                                    inBuf.baseAddress,
+                                    UInt32(blockFrames),
+                                    UInt32(padH),
+                                    UInt32(padW),
+                                    UInt32(validCount),
+                                    outBuf.baseAddress,
+                                    cb,
+                                    boxPtr
+                                )
+                            }
+                        }
+                        if bSt != RECAVSR_OK { return bSt.rawValue }
+
+                        for fi in 0..<validCount {
+                            let start = fi * frameBytesPad
+                            let cropped = Self.cropTileRGB24(
+                                Array(outBatch[start..<(start + frameBytesPad)]),
+                                fullW: padW,
+                                fullH: padH,
+                                originX: 0,
+                                originY: 0,
+                                tileW: encW,
+                                tileH: encH
+                            )
+                            if isPrefix && fi == 0 && firstAfter.isEmpty {
+                                firstAfter = cropped
+                            }
+                            do {
+                                try writer.appendRGB24(cropped)
+                            } catch {
+                                return RECAVSR_ERR_INVALID_ARG.rawValue
+                            }
+                        }
+
+                        processedFrames += validCount
+                        isPrefix = false
+                    }
+
+                    return processedFrames > 0 ? RECAVSR_OK.rawValue : RECAVSR_ERR_INVALID_ARG.rawValue
+                }
+            }
+            return (status, firstBefore, firstAfter, processedFrames, Date().timeIntervalSince(startTime))
+        }.value
+
+        if result.0 == RECAVSR_ERR_CANCELLED.rawValue {
+            throw NSError(domain: "FrameSharp", code: -5, userInfo: [NSLocalizedDescriptionKey: "已取消"])
+        }
+        guard result.0 == 0, result.3 > 0 else {
+            throw NSError(domain: "FrameSharp", code: Int(result.0), userInfo: [NSLocalizedDescriptionKey: "视频处理失败，请重试"])
+        }
+
+        progress = SRJobProgress(
+            stage: "正在封装视频…",
+            currentStep: result.3,
+            totalSteps: result.3,
+            fraction: 0.99,
+            elapsedSeconds: result.4,
+            estimatedRemainingSeconds: nil
+        )
+        try await writer.finish()
+        let finalVideoURL = try await VideoStreamPipeline.muxAudio(from: inputURL, into: writer.outputURL)
+
+        guard let bImg = Self.rgb24ToImage(result.1, width: encW, height: encH),
+              let aImg = Self.rgb24ToImage(result.2, width: encW, height: encH) else {
+            throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: "画面输出失败，请重试"])
+        }
+        return (bImg, aImg, finalVideoURL, Date().timeIntervalSince(startTime), (encW, encH), result.3)
+        #else
+        throw NSError(domain: "FrameSharp", code: -6, userInfo: [NSLocalizedDescriptionKey: "当前构建未启用处理引擎"])
         #endif
     }
 
@@ -363,13 +611,26 @@ final class InferenceSession: ObservableObject {
         return dst
     }
 
-    nonisolated static func cropTileRGB24(_ src: [UInt8], fullW: Int, originX: Int, originY: Int, tile: Int) -> [UInt8] {
-        var dst = [UInt8](repeating: 0, count: tile * tile * 3)
-        let rowBytes = tile * 3
-        for y in 0..<tile {
-            let srcStart = ((originY + y) * fullW + originX) * 3
+    nonisolated static func cropTileRGB24(
+        _ src: [UInt8],
+        fullW: Int,
+        fullH: Int,
+        originX: Int,
+        originY: Int,
+        tileW: Int,
+        tileH: Int
+    ) -> [UInt8] {
+        var dst = [UInt8](repeating: 0, count: tileW * tileH * 3)
+        let rowBytes = tileW * 3
+        for y in 0..<tileH {
+            let sy = min(max(0, originY + y), fullH - 1)
+            let sx = min(max(0, originX), fullW - 1)
+            let copyW = max(0, min(tileW, fullW - sx))
+            let srcStart = (sy * fullW + sx) * 3
             let dstStart = y * rowBytes
-            dst[dstStart..<(dstStart + rowBytes)] = src[srcStart..<(srcStart + rowBytes)]
+            if copyW > 0 {
+                dst[dstStart..<(dstStart + copyW * 3)] = src[srcStart..<(srcStart + copyW * 3)]
+            }
         }
         return dst
     }
@@ -385,7 +646,7 @@ final class InferenceSession: ObservableObject {
     ) async throws -> (before: UIImage, after: UIImage, elapsed: Double) {
         let manURL = packageURL.deletingLastPathComponent().appendingPathComponent(SRConstants.expectedManifestName)
         guard FileManager.default.fileExists(atPath: manURL.path) else {
-            throw NSError(domain: "ReCaVSR", code: -2, userInfo: [NSLocalizedDescriptionKey: "未找到 manifest.json"])
+            throw NSError(domain: "FrameSharp", code: -2, userInfo: [NSLocalizedDescriptionKey: "离线资源不完整，请前往设置重新导入"])
         }
 
         let pw = ImageTilePipeline.alignUp(targetWidth)

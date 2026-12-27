@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Interactive before/after comparison slider for inspecting super-resolution sharpness.
+/// Optical darkroom before/after split viewer with hairline reticle divider.
 struct BeforeAfterSlider: View {
     let beforeImage: UIImage
     let afterImage: UIImage
@@ -8,20 +8,24 @@ struct BeforeAfterSlider: View {
 
     @State private var splitRatio: CGFloat = 0.5
 
+    private let accent = Color(red: 1.0, green: 0.62, blue: 0.04)
+
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
-            let splitX = max(16, min(w - 16, w * splitRatio))
+            let splitX = max(20, min(w - 20, w * splitRatio))
 
             ZStack {
-                // Full "After" image (underneath)
+                Color(red: 0.05, green: 0.05, blue: 0.06)
+
+                // Full enhanced image (underneath)
                 Image(uiImage: afterImage)
                     .resizable()
                     .scaledToFit()
                     .frame(width: w, height: h)
 
-                // Clipped "Before" image (left side)
+                // Clipped original image (left side)
                 Image(uiImage: beforeImage)
                     .resizable()
                     .scaledToFit()
@@ -33,32 +37,41 @@ struct BeforeAfterSlider: View {
                         }
                     )
 
-                // Subtle corner labels
+                // Corner viewfinder tags
                 VStack {
                     HStack {
-                        badge("原图")
+                        tag("原片", highlighted: false)
                         Spacer()
-                        badge("超分 \(scaleLabel)")
+                        tag("清帧 \(scaleLabel)", highlighted: true)
                     }
                     .padding(12)
                     Spacer()
                 }
 
-                // Vertical divider line + draggable knob
+                // Hairline divider
                 Rectangle()
-                    .fill(.white.opacity(0.95))
-                    .frame(width: 2, height: h)
-                    .shadow(color: .black.opacity(0.45), radius: 2, x: 0, y: 0)
+                    .fill(accent)
+                    .frame(width: 1.5, height: h)
+                    .shadow(color: .black.opacity(0.6), radius: 2, x: 0, y: 0)
                     .position(x: splitX, y: h / 2)
 
+                // Optical dial handle
                 Circle()
-                    .fill(.white)
-                    .frame(width: 36, height: 36)
-                    .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 2)
+                    .fill(Color(red: 0.08, green: 0.08, blue: 0.09))
+                    .frame(width: 34, height: 34)
                     .overlay(
-                        Image(systemName: "arrow.left.and.right")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.black.opacity(0.85))
+                        Circle()
+                            .stroke(accent, lineWidth: 1.5)
+                    )
+                    .shadow(color: .black.opacity(0.65), radius: 8, x: 0, y: 2)
+                    .overlay(
+                        HStack(spacing: 3) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 8, weight: .bold))
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8, weight: .bold))
+                        }
+                        .foregroundStyle(accent)
                     )
                     .position(x: splitX, y: h / 2)
             }
@@ -66,24 +79,27 @@ struct BeforeAfterSlider: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        splitRatio = max(0.02, min(0.98, value.location.x / max(1, w)))
+                        splitRatio = max(0.03, min(0.97, value.location.x / max(1, w)))
                     }
             )
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Color.black.opacity(0.88))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.white.opacity(0.10), lineWidth: 0.75)
             )
         }
     }
 
-    private func badge(_ text: String) -> some View {
+    private func tag(_ text: String, highlighted: Bool) -> some View {
         Text(text)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(.black.opacity(0.55), in: Capsule())
-            .overlay(Capsule().stroke(.white.opacity(0.2), lineWidth: 0.5))
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .foregroundStyle(highlighted ? accent : .white.opacity(0.9))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(highlighted ? accent.opacity(0.5) : Color.white.opacity(0.18), lineWidth: 0.6)
+            )
     }
 }

@@ -10,11 +10,14 @@ struct ImageTileSpec: Equatable, Identifiable {
     let col: Int
     let originX: Int
     let originY: Int
-    let size: Int
+    let width: Int
+    let height: Int
     let blendLeft: Bool
     let blendRight: Bool
     let blendTop: Bool
     let blendBottom: Bool
+
+    var size: Int { max(width, height) }
 }
 
 enum ImageTilePipeline {
@@ -66,9 +69,11 @@ enum ImageTilePipeline {
         let outH = max(1, Int((Double(inputHeight) * scale.rawValue).rounded()))
         let padW = alignUp(outW)
         let padH = alignUp(outH)
+        let tileW = min(tileSize, padW)
+        let tileH = min(tileSize, padH)
 
-        let xs = tileStarts(paddedLength: padW, tile: tileSize, minOverlap: minOverlap)
-        let ys = tileStarts(paddedLength: padH, tile: tileSize, minOverlap: minOverlap)
+        let xs = tileStarts(paddedLength: padW, tile: tileW, minOverlap: minOverlap)
+        let ys = tileStarts(paddedLength: padH, tile: tileH, minOverlap: minOverlap)
 
         var tiles: [ImageTileSpec] = []
         for (r, y) in ys.enumerated() {
@@ -79,7 +84,8 @@ enum ImageTilePipeline {
                         col: c,
                         originX: x,
                         originY: y,
-                        size: tileSize,
+                        width: tileW,
+                        height: tileH,
                         blendLeft: c > 0,
                         blendRight: c + 1 < xs.count,
                         blendTop: r > 0,
@@ -105,16 +111,17 @@ enum ImageTilePipeline {
         let f = Float(max(1, feather))
 
         for (spec, rgb) in tiles {
-            let t = spec.size
-            for y in 0..<t {
-                for x in 0..<t {
+            let tw = spec.width
+            let th = spec.height
+            for y in 0..<th {
+                for x in 0..<tw {
                     var w: Float = 1.0
                     if spec.blendLeft && x < feather { w = min(w, (Float(x) + 0.5) / f) }
-                    if spec.blendRight && x + feather >= t { w = min(w, (Float(t - 1 - x) + 0.5) / f) }
+                    if spec.blendRight && x + feather >= tw { w = min(w, (Float(tw - 1 - x) + 0.5) / f) }
                     if spec.blendTop && y < feather { w = min(w, (Float(y) + 0.5) / f) }
-                    if spec.blendBottom && y + feather >= t { w = min(w, (Float(t - 1 - y) + 0.5) / f) }
+                    if spec.blendBottom && y + feather >= th { w = min(w, (Float(th - 1 - y) + 0.5) / f) }
 
-                    let srcIdx = (y * t + x) * 3
+                    let srcIdx = (y * tw + x) * 3
                     let dstPx = (spec.originY + y) * padW + (spec.originX + x)
                     let dstIdx = dstPx * 3
                     canvas[dstIdx + 0] += Float(rgb[srcIdx + 0]) * w

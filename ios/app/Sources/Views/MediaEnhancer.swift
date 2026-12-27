@@ -86,4 +86,18 @@ enum MediaEnhancer {
             PHAssetChangeRequest.creationRequestForAsset(from: image)
         }
     }
+
+    static func saveVideoToPhotos(_ url: URL) async throws {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            throw NSError(
+                domain: "FrameSharp",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "请在系统设置中允许访问相册以保存视频"]
+            )
+        }
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+        }
+    }
 }

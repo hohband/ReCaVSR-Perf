@@ -83,7 +83,7 @@ final class ModelManager: ObservableObject {
             try fm.copyItem(at: sourceURL, to: dstURL)
             await verifyPackage(at: dstURL)
         } catch {
-            state = .failed(message: "导入失败：\(error.localizedDescription)")
+            state = .failed(message: "导入失败，请重试")
         }
     }
 
@@ -112,10 +112,10 @@ final class ModelManager: ObservableObject {
                 packageURL = url
                 state = .ready(bytes: size)
             } else {
-                state = .failed(message: "SHA-256 校验失败（\(hash.prefix(12))…）")
+                state = .failed(message: "文件不完整或格式不正确，请重新导入")
             }
         } catch {
-            state = .failed(message: "校验异常：\(error.localizedDescription)")
+            state = .failed(message: "文件校验失败，请重试")
         }
     }
 

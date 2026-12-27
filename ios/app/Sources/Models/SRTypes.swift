@@ -15,9 +15,9 @@ enum SRScale: Double, CaseIterable, Identifiable {
     var label: String { "\(Int(rawValue))×" }
     var subtitle: String {
         switch self {
-        case .x1: return "原尺寸增强"
-        case .x2: return "快速均衡"
-        case .x4: return "极致清晰"
+        case .x1: return "降噪锐化"
+        case .x2: return "日常推荐"
+        case .x4: return "精细放大"
         }
     }
 }
@@ -30,9 +30,9 @@ enum SRColorFix: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .none: return "无"
-        case .wavelet: return "柔和 (Wavelet)"
-        case .adain: return "色彩对齐 (AdaIN)"
+        case .none: return "原色"
+        case .wavelet: return "自然"
+        case .adain: return "通透"
         }
     }
 }
