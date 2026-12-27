@@ -1,0 +1,182 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+layout(buffer_reference,std430,buffer_reference_align=2) buffer HalfPtr {float16_t a[];};
+layout(buffer_reference,std430,buffer_reference_align=4) buffer FPtr {float a[];};
+layout(buffer_reference,std430,buffer_reference_align=1) buffer Bytes {uint8_t a[];};
+layout(push_constant,std430) uniform Args {
+    uint64_t y,x,b,c,d;
+    int n,w,s,t,mode;
+};
+#define HALF(p,i) float(HalfPtr(p).a[i])
+#define FLOAT(p,i) FPtr(p).a[i]
+#define BYTE(p,i) Bytes(p).a[i]
+#define STORE(p,i,z) HalfPtr(p).a[i]=float16_t(z)
+#define WRITE_BYTE(p,i,z) Bytes(p).a[i]=uint8_t(z)
+#define ROUND roundEven
+#define CLAMP clamp
+#define MAX max
+#define TANH tanh
+#define EXP exp
+#define PRESENT(p) (p!=uint64_t(0))
+#define MAT_A coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>
+#define MAT_B coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>
+#define MAT_C coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>
+#define ROW gl_CooperativeMatrixLayoutRowMajor
+#define COL gl_CooperativeMatrixLayoutColumnMajor
+
+#if OP==0
+layout(local_size_x=256) in;
+void main(){
+    int i=int(gl_GlobalInvocationID.x+gl_GlobalInvocationID.y*65535u*256u);
+    #include "point.inc"
+}
+#elif OP==1
+layout(local_size_x=32) in;
+void main(){
+    int lane=int(gl_LocalInvocationIndex),base=int(gl_WorkGroupID.x)*w;
+    bool center=mode==1||mode==3;
+    float sum=0,sq=0;
+    for(int j=lane;j<w;j+=32){
+        float v=HALF(x,base+j);
+        sum+=v;sq+=v*v;
+    }
+    float mean=center?subgroupAdd(sum)/w:0.0;
+    float inv=inversesqrt(max(0.0,subgroupAdd(sq)/w-mean*mean)+(mode==4?1e-5:1e-6));
+    for(int j=lane;j<w;j+=32){
+        float v=(HALF(x,base+j)-mean)*inv;
+        v=v*(HALF(b,j)+(mode==1?1.0:0.0))+(center?HALF(c,j):0.0);
+        if(mode==2)v/=1.0+exp(-v);
+        STORE(y,base+j,v);
+    }
+}
+#elif OP==2
+layout(local_size_x=128) in;
+shared float tile[1024];
+layout(buffer_reference,std430,buffer_reference_align=16) readonly buffer Vector {uvec4 data[];};
+shared uvec4 lds[256*5];
+void main(){
+    int group=int(gl_SubgroupID);
+    int bm=int(gl_WorkGroupID.y)*128,bn=int(gl_WorkGroupID.x)*128;
+    int m0=bm+64*(group/2),n0=bn+64*(group%2);
+    MAT_C acc[16];
+    for(int i=0;i<16;i++)acc[i]=MAT_C(0.0);
+    for(int k=0;k<s;k+=32){
+        int lane=int(gl_LocalInvocationIndex);
+        for(int j=0;j<4;j++){
+            int r=j*32+lane/4,z=lane%4;
+            int mo=min(bm+r,n-1),no=min(bn+r,w-1);
+            lds[r*5+z]=k+z*8<s?Vector(x).data[(mo*s+k)/8+z]:uvec4(0);
+            lds[(128+r)*5+z]=k+z*8<s?Vector(b).data[(no*s+k)/8+z]:uvec4(0);
+        }
+        barrier();
+        for(int z=0;z<32;z+=16){
+            MAT_A a[4]; MAT_B h[4];
+            for(int j=0;j<4;j++){
+                coopMatLoad(a[j],lds,(64*(group/2)+16*j)*5+z/8,5,ROW);
+                coopMatLoad(h[j],lds,(128+64*(group%2)+16*j)*5+z/8,5,COL);
+            }
+            for(int i=0;i<4;i++)for(int j=0;j<4;j++)
+                acc[i*4+j]=coopMatMulAdd(a[i],h[j],acc[i*4+j]);
+        }
+        barrier();
+    }
+    for(int i=0;i<4;i++)for(int j=0;j<4;j++){
+        int m=m0+16*i,k=n0+16*j;
+        if(m>=n||k>=w)continue;
+        coopMatStore(acc[i*4+j],tile,group*256,16,ROW);
+        subgroupMemoryBarrierShared(); subgroupBarrier();
+        for(int v=int(gl_SubgroupInvocationID);v<256;v+=32){
+            float a=tile[group*256+v]+(PRESENT(c)?HALF(c,k+v%16):0.0);
+            STORE(y,(m+v/16)*w+k+v%16,a);
+        }
+        subgroupMemoryBarrierShared(); subgroupBarrier();
+    }
+}
+#else
+layout(local_size_x=32) in;
+shared float tile[256];
+shared float16_t probs[256];
+shared float scale[16],den[16],maximum[16];
+void main(){
+    const int D=OP==5?64:128,H=OP==5?8:24,KV=OP==5?2:24;
+    int head=int(gl_WorkGroupID.y),kh=OP==5?head/4:head;
+    int lane=int(gl_LocalInvocationIndex),row=lane%16;
+    int q0=int(gl_WorkGroupID.x)*16;
+    int top=clamp(q0%1200/40-11,0,8);
+    int last=clamp((q0%1200+15)/40-11,0,8);
+    // Decoder queries form a horizontal 16-pixel segment on the 80-wide grid.
+    int left=clamp(q0%80-12,0,32),fy=clamp(q0/80%60-12,0,36);
+    int length=OP==5?24*48:OP==4?512:((22+last-top)*40+15)/16*16;
+    MAT_A query[D/16];
+    MAT_C acc[D/16];
+    for(int i=0;i<D/16;i++){
+        coopMatLoad(query[i],HalfPtr(x).a,(q0*H+head)*D+16*i,H*D,ROW);
+        acc[i]=MAT_C(0.0);
+    }
+    if(lane<16){den[row]=0;maximum[row]=-1e30;}
+    barrier();
+    for(int p=0;p<w;p++)for(int start=0;start<length;start+=16){
+        int base=OP==5?p*4800+(fy+start/48)*80+left+start%48:
+                 OP==4?start:p*1200+min(top*40,1200-length)+start;
+        MAT_C score=MAT_C(0.0);
+        for(int i=0;i<D/16;i++){
+            MAT_B key;
+            coopMatLoad(key,HalfPtr(b).a,(base*KV+kh)*D+16*i,KV*D,COL);
+            score=coopMatMulAdd(query[i],key,score);
+        }
+        coopMatStore(score,tile,0,16,ROW);
+        barrier();
+        if(lane<16){
+            int qi=q0+row;
+            float vals[16],m=maximum[row];
+            for(int j=0;j<16;j++){
+                int pos=base+j;
+                bool ok=true;
+                if(OP==3){
+                    int ky=(pos-p*1200)/40,lo=clamp(qi%1200/40-11,0,8);
+                    ok=ky>=lo&&ky<lo+22;
+                }else if(OP==5){
+                    int dx=pos%80-qi%80,dy=pos/80%60-qi/80%60;
+                    ok=dx>=-12&&dx<12&&dy>=-12&&dy<12;
+                }
+                vals[j]=ok?tile[row*16+j]*inversesqrt(float(D)):-1e30;
+                m=max(m,vals[j]);
+            }
+            float alpha=exp(maximum[row]-m),sum=0;
+            for(int j=0;j<16;j++){
+                float v=vals[j]<-1e29?0.0:exp(vals[j]-m);
+                sum+=v;probs[row*16+j]=float16_t(v);
+            }
+            scale[row]=alpha;den[row]=den[row]*alpha+sum;maximum[row]=m;
+        }
+        barrier();
+        MAT_A prob;
+        coopMatLoad(prob,probs,0,16,ROW);
+        // One FP32 correction per query, broadcast across columns.
+        MAT_C alpha;
+        coopMatLoad(alpha,scale,0,0,COL);
+        for(int i=0;i<D/16;i++){
+            MAT_B value;
+            coopMatLoad(value,HalfPtr(c).a,(base*KV+kh)*D+i*16,KV*D,ROW);
+            for(int u=0;u<alpha.length();u++)acc[i][u]*=alpha[u];
+            acc[i]=coopMatMulAdd(prob,value,acc[i]);
+        }
+    }
+    for(int i=0;i<D/16;i++){
+        coopMatStore(acc[i],tile,0,16,ROW);
+        barrier();
+        for(int j=lane;j<256;j+=32){
+            STORE(y,((q0+j/16)*H+head)*D+16*i+j%16,tile[j]/den[j/16]);
+        }
+        barrier();
+    }
+}
+#endif

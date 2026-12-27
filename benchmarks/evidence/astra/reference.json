@@ -1,0 +1,321 @@
+{
+  "case": "B1",
+  "script": "freeze_reference.py",
+  "timestamp": "2026-12-27T13:55:34+0800",
+  "env": {
+    "platform": "Windows-10-10.0.26200-SP0",
+    "python": "3.11.14",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 191 Stepping 2, GenuineIntel",
+    "torch": "2.10.0",
+    "torch_cuda": "13.0",
+    "cuda_available": true,
+    "gpu": "NVIDIA GeForce RTX 5060 Ti",
+    "gpu_cc": "12.0",
+    "gpu_total_mib": 16310.5625,
+    "nvidia_smi": "NVIDIA GeForce RTX 5060 Ti, 16311 MiB, 595.97, 12.0, 0 %, 14317 MiB"
+  },
+  "git": {
+    "commit": "",
+    "branch": "",
+    "status": ""
+  },
+  "input": {
+    "path": "assets\\bench\\demo_2.mp4",
+    "sha256": "18ec399da9018ef5072975660ba888fd723b67ffd0d87b607a8c4ed8edf00319",
+    "frames_read": 61,
+    "frames_used": 61,
+    "input_shape": [
+      61,
+      240,
+      320,
+      3
+    ],
+    "fps": "25"
+  },
+  "geometry": {
+    "height": 960,
+    "width": 1280,
+    "padded_height": 960,
+    "padded_width": 1280,
+    "scale": 4.0,
+    "latent_h": 60,
+    "latent_w": 80,
+    "token_grid_h": 30,
+    "token_grid_w": 40
+  },
+  "settings": {
+    "seed": 42,
+    "window": [
+      22,
+      40
+    ],
+    "decoder": "flashdecoder",
+    "color_fix": "none",
+    "compile_blocks": false,
+    "compile_decoder": false
+  },
+  "timings": {
+    "process_until_cuda_ready_s": null,
+    "load_model_s": 13.55885099992156,
+    "load_decoder_s": 1.0124651002697647,
+    "session_init_s": 0.6468307999894023,
+    "loop_s": 33.39286949997768,
+    "dit_event_ms": [
+      8101.80517578125,
+      8424.818359375,
+      1300.375732421875,
+      1293.4324951171875,
+      1280.2271728515625,
+      1260.755615234375
+    ],
+    "dit_event_sum_ms": 21661.41455078125,
+    "decoder_event_ms": [
+      9913.1904296875,
+      234.67330932617188,
+      221.9363250732422,
+      221.83123779296875,
+      215.17312622070312,
+      195.97145080566406
+    ],
+    "decoder_event_sum_ms": 11002.77587890625,
+    "wall_to_loop_end_s": 52.025647500064224
+  },
+  "memory": {
+    "peak_allocated_gib": 12.538265705108643,
+    "peak_reserved_gib": 13.771484375,
+    "external_sampler": {
+      "total_mib": 16310.5625,
+      "start_used_mib": 1138.5625,
+      "max_used_mib": 15284.33203125,
+      "min_free_mib": 1026.23046875,
+      "peak_used_delta_mib": 14145.76953125,
+      "peak_total_used_mib": 15284.33203125,
+      "samples": 757
+    }
+  },
+  "blocks": [
+    {
+      "step": 0,
+      "start": 0,
+      "valid": 21,
+      "padded": 21
+    },
+    {
+      "step": 1,
+      "start": 21,
+      "valid": 8,
+      "padded": 8
+    },
+    {
+      "step": 2,
+      "start": 29,
+      "valid": 8,
+      "padded": 8
+    },
+    {
+      "step": 3,
+      "start": 37,
+      "valid": 8,
+      "padded": 8
+    },
+    {
+      "step": 4,
+      "start": 45,
+      "valid": 8,
+      "padded": 8
+    },
+    {
+      "step": 5,
+      "start": 53,
+      "valid": 8,
+      "padded": 8
+    }
+  ],
+  "noise": [
+    {
+      "step": 0,
+      "shape": [
+        1,
+        48,
+        6,
+        60,
+        80
+      ],
+      "sha256": "1b65dfb96a98b56cb92107856e3906357d7def8c773363397bced24be23d63f6"
+    },
+    {
+      "step": 1,
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "sha256": "9386b8fd1c64e22bc0389959b79f5a90ff7aa37f593ea62b6f9e936046c6a9c8"
+    },
+    {
+      "step": 2,
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "sha256": "9bbed4b0a30ff8285f950cdef2fcac2f3223ca7353531c419ac21f73c8e7c70a"
+    },
+    {
+      "step": 3,
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "sha256": "ad9f3f14f330db529c9b1f68fb0a9bdab38c5d35705e18188c86edf3413ce8da"
+    },
+    {
+      "step": 4,
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "sha256": "041685921ed1e355499b07ec6ba41a8a1b17882a80af816eb7304a08dbe8867c"
+    },
+    {
+      "step": 5,
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "sha256": "ce0116bbb32bd2f27494a6b1189bd453ce104e6a9b4071c8dc79999d2463bb88"
+    }
+  ],
+  "latents": [
+    {
+      "step": 0,
+      "shape": [
+        1,
+        48,
+        6,
+        60,
+        80
+      ],
+      "sha256": "1449df986abf37bcf53c5331f20a295134c360532bbad9b94c685d53491ae557"
+    },
+    {
+      "step": 1,
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "sha256": "3283584d99131fac3162ea4d69aa772dda8b41526d0c0942490cf9c72e58a8a7"
+    },
+    {
+      "step": 2,
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "sha256": "12e8cb6a1facd6cf53e9e031f021b94a0899934663264a926edd552c9cf33339"
+    },
+    {
+      "step": 3,
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "sha256": "c50b8bda3894b99e5861a84a0c1def099efca6527610e4ce25e7c0c553b0c2e3"
+    },
+    {
+      "step": 4,
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "sha256": "2e816d53e0512b644817286b40f1f98d2b5b8b1b687a95a569fbd639e0185412"
+    },
+    {
+      "step": 5,
+      "shape": [
+        1,
+        48,
+        2,
+        60,
+        80
+      ],
+      "sha256": "aeed8d556e993cb02e1df38e23d4a3e012614dd622acc4d48482c287c85f0baa"
+    }
+  ],
+  "output": {
+    "frames_shape": [
+      61,
+      960,
+      1280,
+      3
+    ],
+    "frames_sha256": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+    "png_dir": "benchmarks\\reference\\B1\\frames"
+  },
+  "weights": {
+    "transformer.safetensors": {
+      "bytes": 10603673624,
+      "sha256": "a43bc91689de37d286bfb1068e90049b2e121bbabb1cf4e6f5e9a801107e23ae"
+    },
+    "flashdecoder.safetensors": {
+      "bytes": 228723776,
+      "sha256": "f4feb3e7b0b65f98e15bb709a1ba28dfaada7c06bf7fc0ce4cdbcb58803034e8"
+    },
+    "prompt.safetensors": {
+      "bytes": 4194392,
+      "sha256": "325ee3b5ec7d8bd43bc7ab186be5272dec0877c04e7c01a46fd0893260c9c6a5"
+    },
+    "model_config.json": {
+      "bytes": 1145,
+      "sha256": "0b4bd69d5b05304861559cdcd079a3b0e6f72c295ab88d16293d612900d9c9bf"
+    },
+    "flashdecoder_config.json": {
+      "bytes": 88,
+      "sha256": "d89abe4c6b223d9a71fb975ac0037ef0bd792515f666a17446d8b92f9f42068c"
+    },
+    "vae_config.json": {
+      "bytes": 1599,
+      "sha256": "c50287da17bf094fbd67c328970725c43913ec7467affc055621cf235de48ee2"
+    }
+  },
+  "pack": {
+    "model_sha256": "434215fcf0dd72664edb377f338e56414a3a3d81487ec487d1648060daa21aaa",
+    "index_sha256": "7a04cb08302a73375fd0d3bb3c7fb0eb27065608265877eca2a37211d5e382d0",
+    "rgb_sha256": "82f1281fbf40e44a4643d7050558b3a2eb04acfa043781fe0b9219835d6d3382",
+    "decode_s": 0.07483409997075796,
+    "resize_s": 0.10826390003785491,
+    "rate": "25",
+    "torch": "2.10.0",
+    "numpy": "2.2.6",
+    "cv2": "5.1.0",
+    "lr_sha256": "c130dc554f44cb4210b9656dc00108d2056d2761923ee42c371acd9c5e7a5753",
+    "resize_byte_mismatches": 0
+  },
+  "report_file_sha256": "0370d1e9bc8364b57c95339a6e607fca6f56fbece50f9a2fb1e7a04745b7a46a"
+}

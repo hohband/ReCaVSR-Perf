@@ -1,0 +1,316 @@
+{
+  "device": "WIN9600XT / AMD Radeon RX 9060 XT / 32.0.32029.2010 / Vulkan 1.4.359",
+  "scope": "Generated operands only. No B1 video or model inference.",
+  "compiler": "MSVC 19.36.32532 / Vulkan-Headers v1.4.321 / glslang 16.6.0",
+  "binary_vk4_to_vk7": "c56807959820395f78f019d4cb2c4aa7858bdaa4409296edd255fc521b98e4a6",
+  "vk6_spirv": {
+    "0.spv": "f90004696a626b1938be1781493387a4fa9bff29a2a7af1ac5dd738bbe20cd1a",
+    "1.spv": "d240abf9531b1c1346532061b1a5de940f61d43a65cc70b16462a47883e62103",
+    "2.spv": "a3cb68389f4000c67c793dd3ec0c38c9f02112036114eee8b704508b778c88a6",
+    "3.spv": "123e5c0d3beb77b183f2233e0dc0f3d720150e218a6deaf29b343f508e9f490f",
+    "4.spv": "d4e665ab24b04a7a994ef20649b061a8f515fbca8ac9ae8de894f31e5c2ef16c",
+    "5.spv": "7726436e3aaad9d3f742b7380556392be0ff5edc270b76b271d0d4bf3dc0af99"
+  },
+  "static_imports": [
+    "KERNEL32.dll"
+  ],
+  "runs": {
+    "vk3": {
+      "probe_sha256": "f71c5106d5315a89cfc3996da58b65fa04a791dec1fe381633b99340b1350086",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "raw_seconds_and_bytes": [
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0891487,
+          "read_check": 0.192916,
+          "refine": 0.0302497,
+          "self": 0.0300935
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0894711,
+          "read_check": 0.192274,
+          "refine": 0.0301734,
+          "self": 0.0301647
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0897128,
+          "read_check": 0.192675,
+          "refine": 0.0300605,
+          "self": 0.030235
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0898677,
+          "read_check": 0.193107,
+          "refine": 0.0301915,
+          "self": 0.0302388
+        }
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0897128,
+        "self": 0.030235,
+        "refine": 0.0301734
+      }
+    },
+    "vk4": {
+      "probe_sha256": "7e9e97d13a9ef889b457a9b41d37f4e328e3ed3167fe78b2b794af755af6f2e1",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "raw_seconds_and_bytes": [
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0383142,
+          "read_check": 0.193281,
+          "refine": 0.0300098,
+          "self": 0.0292256
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0420482,
+          "read_check": 0.193238,
+          "refine": 0.0302023,
+          "self": 0.0295807
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0414606,
+          "read_check": 0.194606,
+          "refine": 0.03022,
+          "self": 0.0295237
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0415469,
+          "read_check": 0.191059,
+          "refine": 0.0300089,
+          "self": 0.0294735
+        }
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0415469,
+        "self": 0.0295237,
+        "refine": 0.0302023
+      }
+    },
+    "vk5": {
+      "probe_sha256": "e7bffa58d57fc796a694de8dfa3aaa183a3d3ae16dc7f6c635436a49e3999499",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "raw_seconds_and_bytes": [
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0385803,
+          "read_check": 0.194255,
+          "refine": 0.02483,
+          "self": 0.0298964
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0416992,
+          "read_check": 0.194326,
+          "refine": 0.0248487,
+          "self": 0.0276908
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0425346,
+          "read_check": 0.193963,
+          "refine": 0.0248472,
+          "self": 0.0285945
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0424095,
+          "read_check": 0.193868,
+          "refine": 0.0247505,
+          "self": 0.0294395
+        }
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0424095,
+        "self": 0.0285945,
+        "refine": 0.0248472
+      }
+    },
+    "vk6": {
+      "probe_sha256": "57d271266e7bb6838bd86c9394ddd4870cee02e7711f9edfe7811023ac74abf8",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "raw_seconds_and_bytes": [
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0289354,
+          "read_check": 0.195874,
+          "refine": 0.0247804,
+          "self": 0.0292044
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0294294,
+          "read_check": 0.196481,
+          "refine": 0.0247662,
+          "self": 0.0296735
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.030404,
+          "read_check": 0.195489,
+          "refine": 0.0247619,
+          "self": 0.0300659
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0300394,
+          "read_check": 0.195529,
+          "refine": 0.0247801,
+          "self": 0.0290844
+        }
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0300394,
+        "self": 0.0296735,
+        "refine": 0.0247662
+      }
+    },
+    "vk7": {
+      "probe_sha256": "1767d649e6f57954b1a6c368f3c5510621368598f47d50622954614212f455dd",
+      "heap": {
+        "heap": 8271167488.0,
+        "budget": 7403888128.0,
+        "start": 6029312.0
+      },
+      "raw_seconds_and_bytes": [
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0434576,
+          "read_check": 0.19528,
+          "refine": 0.0249263,
+          "self": 0.028042
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0466004,
+          "read_check": 0.195435,
+          "refine": 0.024817,
+          "self": 0.0282496
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0460687,
+          "read_check": 0.20567,
+          "refine": 0.0248079,
+          "self": 0.0301364
+        },
+        {
+          "peak": 433983488.0,
+          "budget": 7403888128.0,
+          "used": 433983488.0,
+          "ffn_up": 0.0469567,
+          "read_check": 0.194967,
+          "refine": 0.0248261,
+          "self": 0.0291168
+        }
+      ],
+      "median_s_excluding_first": {
+        "ffn_up": 0.0466004,
+        "self": 0.0291168,
+        "refine": 0.024817
+      }
+    }
+  },
+  "modules": [
+    "C:\\recavsr_astra_01\\vk6\\b1.exe",
+    "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+    "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+    "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+    "C:\\WINDOWS\\SYSTEM32\\apphelp.dll",
+    "C:\\WINDOWS\\SYSTEM32\\vulkan-1.dll",
+    "C:\\WINDOWS\\System32\\CFGMGR32.dll",
+    "C:\\WINDOWS\\System32\\ucrtbase.dll",
+    "C:\\WINDOWS\\System32\\ADVAPI32.dll",
+    "C:\\WINDOWS\\System32\\msvcrt.dll",
+    "C:\\WINDOWS\\System32\\sechost.dll",
+    "C:\\WINDOWS\\System32\\RPCRT4.dll",
+    "C:\\WINDOWS\\System32\\bcrypt.dll",
+    "C:\\WINDOWS\\System32\\gdi32.dll",
+    "C:\\WINDOWS\\System32\\win32u.dll",
+    "C:\\WINDOWS\\System32\\gdi32full.dll",
+    "C:\\WINDOWS\\System32\\msvcp_win.dll",
+    "C:\\WINDOWS\\System32\\USER32.dll",
+    "C:\\WINDOWS\\system32\\dxgi.dll",
+    "C:\\WINDOWS\\SYSTEM32\\windows.staterepositorycore.dll",
+    "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\amdvlk.inf_amd64_1d6da6c2496b97d2\\amdvlk64.dll",
+    "C:\\WINDOWS\\System32\\SETUPAPI.dll",
+    "C:\\WINDOWS\\SYSTEM32\\WINMM.dll",
+    "C:\\WINDOWS\\System32\\SHELL32.dll",
+    "C:\\WINDOWS\\SYSTEM32\\windows.storage.dll",
+    "C:\\WINDOWS\\System32\\combase.dll",
+    "C:\\WINDOWS\\SYSTEM32\\Wldp.dll",
+    "C:\\WINDOWS\\System32\\OLEAUT32.dll",
+    "C:\\WINDOWS\\System32\\SHCORE.dll",
+    "C:\\WINDOWS\\System32\\shlwapi.dll",
+    "C:\\WINDOWS\\System32\\ole32.dll",
+    "C:\\WINDOWS\\SYSTEM32\\dwmapi.dll",
+    "C:\\WINDOWS\\SYSTEM32\\ntmarta.dll",
+    "C:\\WINDOWS\\SYSTEM32\\DEVOBJ.dll",
+    "C:\\WINDOWS\\System32\\WINTRUST.dll",
+    "C:\\WINDOWS\\System32\\CRYPT32.dll",
+    "C:\\WINDOWS\\SYSTEM32\\MSASN1.dll",
+    "C:\\WINDOWS\\System32\\bcryptprimitives.dll",
+    "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdenc64.dll",
+    "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdihk64.dll"
+  ]
+}
