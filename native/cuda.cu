@@ -51,6 +51,44 @@ template<int N> __global__ void normalize(Op op){
     }
 }
 
+// Transpose a group of eight consecutive token rows in place. Each
+// 32-bit lane of a V operand now contains the same channel of two tokens.
+// A whole group fits in 48 KiB, and every 1200-token cache plane starts
+// on a group boundary. Cross attention reads from the immutable model.
+template<int D,int H>
+__global__ void packValues(const half* src,half* dst){
+    constexpr int width=D*H;
+    __shared__ uint4 rows[width];
+    int tile=blockIdx.x*width;
+    for(int i=threadIdx.x;i<width;i+=blockDim.x)
+        rows[i]=((const uint4*)src)[tile+i];
+    __syncthreads();
+    for(int i=threadIdx.x;i<width/2;i+=blockDim.x){
+        int pair=i%4,col=i/4;
+        uint4 a=rows[2*pair*(width/8)+col];
+        uint4 b=rows[(2*pair+1)*(width/8)+col];
+        auto x=(const unsigned*)&a,y=(const unsigned*)&b;
+        #pragma unroll
+        for(int j=0;j<2;j++){
+            unsigned u=x[2*j],v=y[2*j],w=x[2*j+1],z=y[2*j+1];
+            ((uint4*)dst)[tile+i*2+j]=make_uint4(__byte_perm(u,v,0x5410),__byte_perm(u,v,0x7632),
+                                               __byte_perm(w,z,0x5410),__byte_perm(w,z,0x7632));
+        }
+    }
+}
+__global__ void im2col(Op op){
+    int i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i>=op.n/8)return;
+    int w=op.w/8,row=i/(36*w)+op.s,u=(i/w)%36;
+    int stride=w==96?1:2,ow=80/stride,oh=60/stride;
+    int a=max(0,row/(ow*oh)*2+u/9-op.t);
+    int py=(row/ow%oh)*stride+u/3%3-1,px=(row%ow)*stride+u%3-1;
+    uint4 value=make_uint4(0,0,0,0);
+    if(px>=0&&px<80&&py>=0&&py<60)
+        value=((const uint4*)op.x)[((a*60+py)*80+px)*w+i%w];
+    ((uint4*)op.y)[i]=value;
+}
+
 struct Cuda {
     bool hostKV=getenv("ASTRA_HOST_KV")!=nullptr;
     void *history=nullptr;
@@ -73,7 +111,14 @@ struct Cuda {
     bool pinned=false,profile=getenv("ASTRA_PROFILE")!=nullptr;
     Weights *weights=nullptr;
     size_t hostStart=0;
-    Ptr spare=0;
+    Ptr spare=0,sharedSlots=0,convSlot=0;
+    size_t stride=0;
+    int step=0;
+    Ptr slot(int i)const{
+        if(!sharedSlots)return spare;
+        if(i==2)return convSlot;
+        return sharedSlots+(i%2?0:stride);
+    }
     cudaStream_t transfer{};
     cudaEvent_t available{},loaded{};
     vector<cudaEvent_t> copyTimes;
@@ -84,7 +129,8 @@ struct Cuda {
         cu(cudaEventRecord(available));
         cu(cudaStreamWaitEvent(transfer,available));
         cu(cudaEventRecord(copyTimes.at(current++),transfer));
-        cu(cudaMemcpyAsync((void*)target,host+(g.offset-hostStart),g.bytes,cudaMemcpyHostToDevice,transfer));
+        cu(cudaMemcpyAsync((void*)(target+g.frontBytes),host+(g.offset-hostStart)+g.frontBytes,
+                           g.bytes-g.frontBytes,cudaMemcpyHostToDevice,transfer));
         cu(cudaEventRecord(copyTimes.at(current++),transfer));
         cu(cudaEventRecord(loaded,transfer));
         requested=g.offset;
@@ -121,7 +167,21 @@ struct Cuda {
                     maxSize=0;
                     for(int i=1;i<=32;i+=2)maxSize=max(maxSize,w.g[i].bytes);
                 }
-                spare=alloc(maxSize);
+                spare=sharedSlots?sharedSlots:alloc(maxSize);
+                if(auto s=getenv("ASTRA_HOT")){
+                    size_t end=0;
+                    int count=stoi(s,&end);
+                    check(!s[end]&&count>=0&&count<=3,"ASTRA_HOT expects 0..3");
+                    const char* next[]={"to_q","to_k","to_v","to_out.0"};
+                    for(int i=3;count&&i<=32;i++)if(!w.g[i].gpu){
+                        auto &g=w.g[i];
+                        auto edge=w.index.at("blocks."+to_string(i-3)+".attn1."+next[count]+".weight");
+                        check(edge.id==i&&edge.offset&&edge.offset<g.bytes,"projection prefix");
+                        g.frontBytes=edge.offset;
+                        g.front=alloc(g.frontBytes);
+                        init(g.front,host+(g.offset-hostStart),g.frontBytes);
+                    }
+                }
                 cu(cudaStreamCreateWithFlags(&transfer,cudaStreamNonBlocking));
                 cu(cudaEventCreateWithFlags(&available,cudaEventDisableTiming));
                 cu(cudaEventCreateWithFlags(&loaded,cudaEventDisableTiming));
@@ -143,16 +203,23 @@ struct Cuda {
             int i=1;
             while(i<=32&&weights->g[i].offset!=off)i++;
             check(i<=32,"unknown group");
-            if(!requested)queue(i,spare);
+            if(!requested)queue(i,slot(i));
             check(requested==off,"unexpected streaming order");
             cu(cudaStreamWaitEvent(nullptr,loaded));
-            swap(spare,weights->stream);
+            if(sharedSlots)weights->stream=slot(i);
+            else swap(spare,weights->stream);
             requested=0;
             // With host KV, launching a 296 MB copy here can block the
             // current layer's small cache reads on the same H2D engine.
-            if(i<32){
+            if(i==32){
+                // The next step starts with group 1. Its slot is no longer
+                // needed after 31, so hide this copy behind 32 and decode.
+                if(++step<6&&!weights->g[1].gpu)queue(1,slot(1));
+            }else if(!(sharedSlots&&i==2)){
+                // The second convolution overlaps slot A. Wait until
+                // group 3 is actually requested before reusing its bytes.
                 if(hostKV&&i>=3&&!getenv("ASTRA_EARLY_WEIGHTS"))pending=i+1;
-                else queue(i+1,spare);
+                else queue(i+1,slot(i+1));
             }
         }else cu(cudaMemcpyAsync((void*)dst,host+(off-hostStart),n,cudaMemcpyHostToDevice));
         mark("stream");
@@ -164,20 +231,34 @@ struct Cuda {
         switch(kind){
         case Gemm:{
             // The first projection follows the layer's two history reads.
-            if(pending){queue(pending,spare);pending=0;}
+            if(pending){queue(pending,slot(pending));pending=0;}
             check(gemmProduct(op.n,op.w,op.s,(void*)op.x,(void*)op.b,(void*)op.c,(void*)op.y),"gemm");
             break;
         }
-        case Point:pointKernel<<<(op.n+255)/256,256>>>(op);break;
+        case Point:
+            if(op.mode==2)im2col<<<(op.n/8+255)/256,256>>>(op);
+            else pointKernel<<<(op.n+255)/256,256>>>(op);
+            break;
         case Norm:
             if(op.w==64)normalize<32><<<op.n,32>>>(op);
             else normalize<256><<<op.n,256>>>(op);
             break;
         case Attention:{
-            dim3 grid((op.n+63)/64,op.mode==2?8:24);
-            if(op.mode==2)flash<2><<<grid,128>>>(op);
-            else if(op.mode==1)flash<1><<<grid,128>>>(op);
-            else flash<0><<<grid,128>>>(op);
+            dim3 grid((op.n+31)/32,op.mode==2?8:24);
+            if(op.mode==2){
+                // The decoder caches V before attention, in linear order.
+                packValues<64,2><<<op.w*4800/8,64>>>((half*)op.c,(half*)op.c);
+                flash<2><<<grid,64>>>(op);
+            }else if(op.mode==1){
+                packValues<128,24><<<512/8,384>>>((half*)op.c,(half*)op.d);
+                op.c=op.d;
+                flash<1><<<grid,64>>>(op);
+            }else{
+                // DiT caches V after attention. Only pack the new suffix.
+                half* current=(half*)op.c+(op.w*1200-op.n)*3072;
+                packValues<128,24><<<op.n/8,384>>>(current,current);
+                flash<0><<<grid,64>>>(op);
+            }
             break;
         }
         case Copy:{
@@ -202,7 +283,7 @@ struct Cuda {
         }
     }
     void mark(string name){stages.push_back(name);cu(cudaEventRecord(events.at(stages.size())));}
-    void begin(){kvCount=kvBytes=0;current=0;stages.clear();cu(cudaEventRecord(events[0]));}
+    void begin(){kvCount=kvBytes=0;current=step=0;stages.clear();cu(cudaEventRecord(events[0]));}
     void end(){cu(cudaDeviceSynchronize());}
     void report(){
         map<string,double> times;
@@ -239,4 +320,16 @@ struct Cuda {
         for(auto p:buffers)cudaFree(p);
     }
 };
+// Convolutions 1 and 2 can share a single allocation with the two
+// smaller alternating DiT slots. This trades away one prefetch per step.
+template<> Ptr B1<Cuda>::allocateStream(size_t bytes){
+    if(!compact||!getenv("ASTRA_PREFETCH")||wt.g[1].gpu)return dev.alloc(bytes);
+    size_t width=0;
+    for(int i=3;i<=32;i++)width=max(width,wt.g[i].bytes);
+    size_t size=max(2*width,wt.g[1].bytes+wt.g[2].bytes);
+    dev.stride=width;
+    dev.sharedSlots=dev.alloc(size);
+    dev.convSlot=dev.sharedSlots+size-wt.g[2].bytes;
+    return dev.sharedSlots;
+}
 int main(int argc,char** argv){return execute<Cuda>(argc,argv);}

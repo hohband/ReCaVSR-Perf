@@ -18,7 +18,6 @@ __global__ void flash(Op op){
     int head=blockIdx.y,kh=mode==2?head/4:head;
     const unsigned *q=(unsigned*)op.x+head*(D/2);
     const unsigned *k=(unsigned*)op.b+kh*(D/2);
-    const half *v=(half*)op.c+kh*D;
     unsigned *out=(unsigned*)op.y+head*(D/2);
     int origin=mode==2?(tile/20*320+tile%20*4):tile*16;
     int qr=origin+(mode==2?r/4*80+r%4:r);
@@ -62,8 +61,7 @@ __global__ void flash(Op op){
                     bool valid=true;
                     if(mode==0){
                         int y=max(0,min(qi%1200/40-11,8));
-                        int ky=y0+(start+off)/40;
-                        valid=ky>=y&&ky<y+22;
+                        valid=unsigned(start+off+(y0-y)*40)<880;
                     }else if(mode==2){
                         int dx=left+off-qi%80,dy=top+start/32-qi/80%60;
                         valid=dx>=-12&&dx<12&&dy>=-12&&dy<12;
@@ -107,8 +105,10 @@ __global__ void flash(Op op){
                 for(int z=0;z<2;z++){
                     int ri=row+8*z;
                     if(mode==0)ri=min(ri,(p+1)*1200-2);
-                    int off=ri*KV*D+h*8+r;
-                    vv[z]=asBits(__halves2half2(v[off],v[off+KV*D]));
+                    // The decoder's left edge can start four pixels
+                    // into a group. Other windows start on group boundaries.
+                    int off=(ri/8*KV+kh)*4*D+h*32+(ri%8/2)*8+r;
+                    vv[z]=((const unsigned*)op.c)[off];
                 }
                 mma(acc[h],a,b,c,d,vv[0],vv[1]);
             }

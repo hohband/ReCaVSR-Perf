@@ -148,6 +148,7 @@ template<class Device> struct B1 {
         hidden=take(7200*dim);tmp=take(7200*dim);
         if(!compact)ff=take(7200*14336); // also used for tiled im2col and decoder SwiGLU
     }
+    Ptr allocateStream(size_t bytes){return dev.alloc(bytes);}
     B1(Device &device,string dir,int resident):dev(device){
         if(dev.hostKV)if(auto s=getenv("ASTRA_KV_FROM")){
             size_t consumed=0;
@@ -168,7 +169,7 @@ template<class Device> struct B1 {
                 dev.init(g.gpu,wt.data.data()+g.offset,g.bytes);
             }else mx=max(mx,g.bytes);
         }
-        if(mx) wt.stream=dev.alloc(mx);
+        if(mx) wt.stream=allocateStream(mx);
         dev.ready(wt);
     }
     ~B1(){dev.release();}
@@ -192,7 +193,7 @@ template<class Device> struct B1 {
         dev.dispatch(Gemm,{y,x,wt(name+".weight"),bias?wt(name+".bias"):0,0,m,n,inner});
     }
     void attention(Ptr y,Ptr query,Ptr key,Ptr val,int rows,int frames,int mode){
-        dev.dispatch(Attention,{y,query,key,val,0,rows,frames,0,0,mode});
+        dev.dispatch(Attention,{y,query,key,val,mode==1?tmp:0,rows,frames,0,0,mode});
     }
     void conv(Ptr dst,Ptr src,int rows,int stage,bool prefix){
         int width=stage==1?768:2048, out=stage==1?2048:3072;
