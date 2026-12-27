@@ -139,6 +139,7 @@ struct Vulkan {
         VkDeviceCreateInfo dc{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,&f11};
         dc.queueCreateInfoCount=overlap?2:1;dc.pQueueCreateInfos=queues;dc.pEnabledFeatures=&features;
         dc.enabledExtensionCount=2;dc.ppEnabledExtensionNames=ext;
+        check(!getenv("ASTRA_HOT")||overlap,"ASTRA_HOT requires ASTRA_PREFETCH");
         vk(CreateDevice(gpu,&dc,nullptr,&dev));GetDeviceQueue(dev,family,0,&queue);
         mem.pNext=&budget;GetPhysicalDeviceMemoryProperties2(gpu,&mem);
         auto &mp=mem.memoryProperties;
@@ -291,6 +292,23 @@ struct Vulkan {
                 for(int i=1;i<=32;i+=2)slot=max(slot,w.g[i].bytes);
             }
             spare=alloc(slot);
+            // Keep a prefix of each streamed block on-device. Unlike
+            // whole-layer residency this shortens every pending DMA.
+            if(auto s=getenv("ASTRA_HOT")){
+                size_t end=0;
+                int count=stoi(s,&end);
+                check(!s[end]&&count>=0&&count<=3,"ASTRA_HOT expects 0..3");
+                const char* next[]={"to_q","to_k","to_v","to_out.0"};
+                for(int i=3;count&&i<=32;i++)if(!w.g[i].gpu){
+                    auto &g=w.g[i];
+                    auto boundary=w.index.at("blocks."+to_string(i-3)+".attn1."+next[count]+".weight");
+                    check(boundary.id==i&&boundary.offset&&boundary.offset<g.bytes,"projection prefix");
+                    g.frontBytes=boundary.offset;
+                    g.front=alloc(g.frontBytes);
+                    write(g.front,weights.at(g.offset),g.frontBytes);
+                }
+                flush();
+            }
         }
         w.data.clear();w.data.shrink_to_fit();
         cout<<"allocated "<<allocated<<" host_visible "<<staged<<" host_kv_bytes "<<history.n<<endl;
@@ -302,7 +320,7 @@ struct Vulkan {
         vk(ResetCommandBuffer(prefetch,0));
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         vk(BeginCommandBuffer(prefetch,&bi));
-        VkBufferCopy cp{0,0,g.bytes};
+        VkBufferCopy cp{g.frontBytes,g.frontBytes,g.bytes-g.frontBytes};
         auto target=find(spare,g.bytes);
         CmdCopyBuffer(prefetch,weights.at(g.offset).buf,target.buf,1,&cp);
         vk(EndCommandBuffer(prefetch));
@@ -420,6 +438,33 @@ struct Vulkan {
         DestroyDevice(dev,nullptr);DestroyInstance(instance,nullptr);
     }
 };
+// A 128-column panel keeps cooperating workgroups close together in
+// memory even for the 73,728-wide second convolution. Copy bytes only.
+template<> struct TensorReader<Vulkan> {
+    vector<unsigned char> tmp;
+    static constexpr int panel=128;
+    static void pack(unsigned char* dst,const unsigned char* src,int rows,int width){
+        for(int k=0;k<width;k+=panel){
+            for(int i=0;i<rows;i++)
+                memcpy(dst+2ull*(k*rows+i*panel),src+2ull*(i*width+k),panel*2);
+        }
+    }
+    void read(ifstream& f,const string& key,unsigned char* dst,size_t n){
+        int width=0;
+        if(key=="lq_proj.conv1.weight")width=27648;
+        else if(key=="lq_proj.conv2.weight")width=73728;
+        else if(key.find(".ffn.net.2.weight")!=string::npos)width=14336;
+        if(!width){
+            check(bool(f.read((char*)dst,n)),"short read");
+            return;
+        }
+        int rows=width==27648?2048:3072;
+        check(n==size_t(rows)*width*2,"unexpected panel weight size");
+        tmp.resize(n);
+        check(bool(f.read((char*)tmp.data(),n)),"short panel read");
+        pack(dst,tmp.data(),rows,width);
+    }
+};
 // Exercise partial tiles and non-uniform attention against scalar CPU math.
 // Only generate small integers or +/-1 so the inputs are exact binary16.
 static float fromHalf(uint16_t a){
@@ -450,6 +495,32 @@ static void numerical(Vulkan &v,Ptr x,Ptr k,Ptr val,Ptr y){
         check(fromHalf(out[i*N+j])==sum,"partial GEMM mismatch");
     }
     cout<<"partial_gemm_ok"<<endl;
+    // Verify both sides of the panel boundary on the GPU. Use a
+    // non-square tile and integer dot products exactly representable in FP16.
+    using Reader=TensorReader<Vulkan>;
+    auto panelCheck=[&](int width,int cols,bool packedInput){
+        int rows=32;
+        auto fill=[&](Ptr ptr,int count,int seed){
+            vector<uint16_t> a(count*width),tmp(a.size());
+            for(int j=0;j<int(a.size());j++)a[j]=signAt(j+seed)>0?0x3c00:0xbc00;
+            if(packedInput)Reader::pack((unsigned char*)tmp.data(),(unsigned char*)a.data(),count,width);
+            v.init(ptr,packedInput?tmp.data():a.data(),a.size()*2);
+        };
+        fill(x,rows,7);fill(k,cols,91);
+        out.resize(rows*cols);
+        v.begin();
+        v.dispatch(Gemm,{y,x,k,0,0,rows,cols,width});
+        v.download((unsigned char*)out.data(),y,rows*cols*2);
+        for(int i=0;i<rows;i+=3)for(int j=0;j<cols;j+=17){
+            int dot=0;
+            for(int u=0;u<width;u++)dot+=signAt(i*width+u+7)*signAt(j*width+u+91);
+            int index=packedInput?i*cols+j:(j/Reader::panel*rows+i)*Reader::panel+j%Reader::panel;
+            check(fromHalf(out[index])==dot,"panel GEMM mismatch");
+        }
+    };
+    panelCheck(48,14336,false);
+    panelCheck(14336,144,true);
+    cout<<"panel_gemm_ok"<<endl;
     for(int mode=0;mode<3;mode++){
         int rows=mode==2?4800:1200,keys=mode==1?512:2*rows;
         int H=mode==2?8:24,KV=mode==2?2:24,D=mode==2?64:128;

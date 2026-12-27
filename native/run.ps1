@@ -62,6 +62,7 @@ $report=[ordered]@{
     gemm=$env:ASTRA_GEMM
     host_kv=[bool]$env:ASTRA_HOST_KV
     kv_from=$env:ASTRA_KV_FROM
+    hot=$env:ASTRA_HOT
     compact=[bool]$env:ASTRA_COMPACT
     profile=[bool]$env:ASTRA_PROFILE
     process_wall_s=$wall

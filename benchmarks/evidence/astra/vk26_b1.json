@@ -1,0 +1,3130 @@
+{
+  "case": "B1",
+  "baseline": "dcafe7c0259bb4f830d01fb688003b3d772b7a53",
+  "previous": "5b739d35f9aa00fab7c6d9dc5fac245be7247523",
+  "hardware": "WIN9600XT / RX 9060 XT 8 GB / 32.0.32029.2010",
+  "cuda_hardware": "LLWIN / RTX 5060 Ti 16 GB / 595.97",
+  "input_sha256": "18ec399da9018ef5072975660ba888fd723b67ffd0d87b607a8c4ed8edf00319",
+  "pack": {
+    "model_sha256": "434215fcf0dd72664edb377f338e56414a3a3d81487ec487d1648060daa21aaa",
+    "index_sha256": "7a04cb08302a73375fd0d3bb3c7fb0eb27065608265877eca2a37211d5e382d0",
+    "lr_sha256": "c130dc554f44cb4210b9656dc00108d2056d2761923ee42c371acd9c5e7a5753"
+  },
+  "reference_sha256": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+  "rgb_sha256": "36c92fd11da1c9b6d307bf49f110c5d71369982ad82016ab405018649da7fd98",
+  "previous_rgb_sha256": "14a780882a39a4a8297598832710a3c99907f200de3e596a9bb0024636c72d0e",
+  "target_s": {
+    "warp11": 7.34117,
+    "trt_fp16": 11.697372900787741
+  },
+  "bundle": {
+    "astra-b1-win64-vk26.zip": "0bee37b62a1ae4aa10a4d6c10f581c3204c16878209507b119a4a4f82e92b3e2"
+  },
+  "builds": {
+    "vk25": {
+      "sha256": {
+        "0.spv": "1c991a52a06ddbbad53b4af0a26a50dd9649cc7d36d8d7c43b072617101f5937",
+        "1.spv": "d240abf9531b1c1346532061b1a5de940f61d43a65cc70b16462a47883e62103",
+        "2.spv": "127d89718458ceced101cb9526b2cc97b0e0f23c0705e5ab3cf919b19a644406",
+        "3.spv": "8cfce9f30dd6bf06655b3bf9f5ed3b2de54cc5abb42d2e1fd0d9f1131d5ac989",
+        "4.spv": "52c7abeefb75fd36e8bab46a8cb9b6136eb8cfa397b62660222bd9c08fae5c23",
+        "5.spv": "e852060a060d585d477e1177be4ee400f81bff538a13e6823c0e957cbc6dc442",
+        "b1.exe": "c8acffb544c49c6f6e5bcff492da7d8694afb6bf5a5d31ee0ab94b1049df30e4"
+      },
+      "imports": [
+        "KERNEL32.dll"
+      ],
+      "host_source": {
+        "graph.hpp": "5c3103de3d849ef5b3dfa1fff89ea2f995a0762308a0f3b029c6a4129784ff17",
+        "vulkan.cpp": "9c78d95bded7aa536029d87d563001c0be4d050c5d9d8ec5e096ab3c2d65d95e",
+        "audit.cpp": "03b89341b79f6adcfa5a774ded006fc4154877e134dd14bdbfb05c5233b49c21"
+      },
+      "probe_sha256": "062886ab6149397c994a8c94110d8609bf98afb9502957cbe101eb80c471ed56",
+      "probe": {
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ],
+        "seconds": [
+          {
+            "peak": 433983488,
+            "budget": 7403888128,
+            "used": 433983488,
+            "ffn_up": 0.014204,
+            "read_check": 0.0662564,
+            "refine": 0.0197115,
+            "self": 0.0213198
+          },
+          {
+            "peak": 433983488,
+            "budget": 7403888128,
+            "used": 433983488,
+            "ffn_up": 0.0137136,
+            "read_check": 0.0609565,
+            "refine": 0.0194357,
+            "self": 0.021671
+          },
+          {
+            "peak": 433983488,
+            "budget": 7403888128,
+            "used": 433983488,
+            "ffn_up": 0.0143328,
+            "read_check": 0.0610898,
+            "refine": 0.0194033,
+            "self": 0.0213494
+          },
+          {
+            "peak": 433983488,
+            "budget": 7403888128,
+            "used": 433983488,
+            "ffn_up": 0.0142607,
+            "read_check": 0.0608596,
+            "refine": 0.0196721,
+            "self": 0.0223447
+          }
+        ]
+      }
+    },
+    "vk26": {
+      "sha256": {
+        "0.spv": "1c991a52a06ddbbad53b4af0a26a50dd9649cc7d36d8d7c43b072617101f5937",
+        "1.spv": "d240abf9531b1c1346532061b1a5de940f61d43a65cc70b16462a47883e62103",
+        "2.spv": "127d89718458ceced101cb9526b2cc97b0e0f23c0705e5ab3cf919b19a644406",
+        "3.spv": "c5d2b802d994c661a0073533c6436a66a07b48823fdec436b8cc29cb6008eafe",
+        "4.spv": "651bd556a7d875f65c053b6fb68d887aed488b625ac05444fa6f352cc29128d6",
+        "5.spv": "cb00a3642d6c348ea863ebbdaebfe319ffbe49e8dc8bb8486e62918fa1052667",
+        "b1.exe": "3ef4749c3173a4b3f9a07d6f0cba4281aef3027217e05fd4911653b036b23b3f"
+      },
+      "imports": [
+        "KERNEL32.dll"
+      ],
+      "host_source": {
+        "graph.hpp": "073b1866f0e05a18701a1ad7e194471b5cdd9593cdc8d3e97c4eeee51f341c6a",
+        "vulkan.cpp": "13246794d7273af36bdcca48be1812183ec230652dfef9635c4c30d59fb73396",
+        "audit.cpp": "03b89341b79f6adcfa5a774ded006fc4154877e134dd14bdbfb05c5233b49c21"
+      },
+      "probe_sha256": "0881625495992c3b41787a630e104422a861f4b02cbf9bccdaecaefd543ec545",
+      "probe": {
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ],
+        "seconds": [
+          {
+            "peak": 433983488,
+            "budget": 7403888128,
+            "used": 433983488,
+            "ffn_up": 0.0142205,
+            "read_check": 0.0607232,
+            "refine": 0.0089026,
+            "self": 0.0211886
+          },
+          {
+            "peak": 433983488,
+            "budget": 7403888128,
+            "used": 433983488,
+            "ffn_up": 0.0142253,
+            "read_check": 0.060683,
+            "refine": 0.00892152,
+            "self": 0.0224816
+          },
+          {
+            "peak": 433983488,
+            "budget": 7403888128,
+            "used": 433983488,
+            "ffn_up": 0.0143067,
+            "read_check": 0.0613726,
+            "refine": 0.00880712,
+            "self": 0.0221003
+          },
+          {
+            "peak": 433983488,
+            "budget": 7403888128,
+            "used": 433983488,
+            "ffn_up": 0.0142472,
+            "read_check": 0.0607304,
+            "refine": 0.00873828,
+            "self": 0.021546
+          }
+        ]
+      },
+      "shader_source": {
+        "point.inc": "6f7444f0943db18d1cdeecc514f4c2a02faec316a382b34b6fe1e0745c3d3b3c",
+        "ops.comp": "96c656d1dff50037b6965f65f88552bef1aa48158563cfd561ef908d52a028ba",
+        "shaders.sh": "b24704191a59d986057f8bcb1595b0cbc85814992831efc860975fb03befbac7",
+        "run.ps1": "d57a343c70ea5847152635c789bda083c6b4af5a220c666458199387b876351b"
+      }
+    },
+    "cu14": {
+      "sha256": {
+        "b1.exe": "93728b753bf9179221ca25043276b37c5c93988b721cedf1fa12e325d61def04"
+      },
+      "imports": [
+        "KERNEL32.dll"
+      ]
+    },
+    "c42": {
+      "sha256": {
+        "b1.exe": "d3ca81103ab72951acfdd4434fef79f5179f26c5178184cbef8687cd81920cc5",
+        "2.spv": "7f475844d14cf54d6f29483163cbce50a01b995fc5b0d07c28ad812402201f11"
+      },
+      "other_shaders": "vk22"
+    },
+    "r24": {
+      "sha256": {
+        "b1.exe": "d3ca81103ab72951acfdd4434fef79f5179f26c5178184cbef8687cd81920cc5",
+        "2.spv": "847ed867a4204da1bac00dc1aec842f5e22a6918de6dd20e21a862b7fe74f72a"
+      },
+      "other_shaders": "vk22"
+    },
+    "vk22": {
+      "sha256": {
+        "0.spv": "ff9c0520267229a878b3c6fd90ba2b2615a9d5fc6d7d45b133b07666a22298d8",
+        "1.spv": "d240abf9531b1c1346532061b1a5de940f61d43a65cc70b16462a47883e62103",
+        "2.spv": "96ed541d84421559dc5bd4e7565e7b3317aca221deb94652406b108537395bb4",
+        "3.spv": "8cfce9f30dd6bf06655b3bf9f5ed3b2de54cc5abb42d2e1fd0d9f1131d5ac989",
+        "4.spv": "52c7abeefb75fd36e8bab46a8cb9b6136eb8cfa397b62660222bd9c08fae5c23",
+        "5.spv": "e852060a060d585d477e1177be4ee400f81bff538a13e6823c0e957cbc6dc442",
+        "b1.exe": "d3ca81103ab72951acfdd4434fef79f5179f26c5178184cbef8687cd81920cc5",
+        "run.ps1": "10347c539afe733f2edbbd8bca43d30e2d0e63f218d494d4168947e73cdd3688"
+      }
+    }
+  },
+  "score": {
+    "hashes": {
+      "0.rgb": "36c92fd11da1c9b6d307bf49f110c5d71369982ad82016ab405018649da7fd98",
+      "1.rgb": "36c92fd11da1c9b6d307bf49f110c5d71369982ad82016ab405018649da7fd98",
+      "2.rgb": "36c92fd11da1c9b6d307bf49f110c5d71369982ad82016ab405018649da7fd98"
+    },
+    "reference": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+    "results": {
+      "36c92fd11da1c9b6d307bf49f110c5d71369982ad82016ab405018649da7fd98": {
+        "summary": {
+          "psnr_y": {
+            "mean": 45.56047469583158,
+            "std": 1.9374571467154937,
+            "min": 38.44341052552307,
+            "max": 47.92557403076899,
+            "worst_frame": 14
+          },
+          "ssim_y": {
+            "mean": 0.9968859212625467,
+            "std": 0.0018875682836139616,
+            "min": 0.988372398715307,
+            "max": 0.9978293376761569,
+            "worst_frame": 26
+          },
+          "psnr_rgb": {
+            "mean": 45.12308069390846,
+            "std": 1.8576616716412198,
+            "min": 38.22997643502302,
+            "max": 47.36708425095973,
+            "worst_frame": 14
+          },
+          "mean_abs": {
+            "mean": 0.850780409515881,
+            "std": 0.17272949125980397,
+            "min": 0.6412046983506945,
+            "max": 1.5359654405381944,
+            "worst_frame": 58
+          },
+          "max_abs": {
+            "mean": 48.90163934426229,
+            "std": 27.97405409000603,
+            "min": 17.0,
+            "max": 142.0,
+            "worst_frame": 26
+          }
+        },
+        "quality_pass": true,
+        "frame_count": 61
+      }
+    },
+    "deterministic": true,
+    "encode_s": 1.086808799766004,
+    "mp4_sha256": "3867adc00c00e616fc83cdad7c59e49274bb749259d53b73af6b45e2fff5f284"
+  },
+  "score_cuda": {
+    "hashes": {
+      "0.rgb": "4f717b100c3bb4aeaaa77469f29a733ec0dd6cc08f523cae1ccc3501f4e14f67",
+      "1.rgb": "4f717b100c3bb4aeaaa77469f29a733ec0dd6cc08f523cae1ccc3501f4e14f67",
+      "2.rgb": "4f717b100c3bb4aeaaa77469f29a733ec0dd6cc08f523cae1ccc3501f4e14f67"
+    },
+    "reference": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+    "results": {
+      "4f717b100c3bb4aeaaa77469f29a733ec0dd6cc08f523cae1ccc3501f4e14f67": {
+        "summary": {
+          "psnr_y": {
+            "mean": 45.56214195813496,
+            "std": 1.9354760507678566,
+            "min": 38.489626215981865,
+            "max": 47.955140639060374,
+            "worst_frame": 14
+          },
+          "ssim_y": {
+            "mean": 0.9968884410088487,
+            "std": 0.0018851503939111493,
+            "min": 0.9883281290508067,
+            "max": 0.9978314378502381,
+            "worst_frame": 26
+          },
+          "psnr_rgb": {
+            "mean": 45.125998981929605,
+            "std": 1.8562253418207326,
+            "min": 38.27316998273105,
+            "max": 47.38480474720674,
+            "worst_frame": 14
+          },
+          "mean_abs": {
+            "mean": 0.8491955810991576,
+            "std": 0.17274862446887607,
+            "min": 0.6386564127604166,
+            "max": 1.5280693901909723,
+            "worst_frame": 58
+          },
+          "max_abs": {
+            "mean": 49.42622950819672,
+            "std": 28.645635387733993,
+            "min": 17.0,
+            "max": 140.0,
+            "worst_frame": 26
+          }
+        },
+        "quality_pass": true,
+        "frame_count": 61
+      }
+    },
+    "deterministic": true,
+    "encode_s": 0.9887985996901989,
+    "mp4_sha256": "b11fab31c6c408ca7d3ea4c197247f0c794d98a2dabaee1f05f30abb5422e664"
+  },
+  "delta_mean_vs_vk22": {
+    "psnr_y": 0.0002493455512393439,
+    "ssim_y": 7.85760055133089e-07,
+    "psnr_rgb": 0.00011293125959355166
+  },
+  "score_transfer": {
+    "base_rgb_sha256": "14a780882a39a4a8297598832710a3c99907f200de3e596a9bb0024636c72d0e",
+    "xor_deflate_bytes_each": 13990634,
+    "changed_bytes_each": 8621305,
+    "raw_bytes_each": 224870400
+  },
+  "units": "seconds and bytes unless named otherwise. Each median excludes rounds with negative run. Diagnostic single rounds excluded from ranking.",
+  "points": {
+    "low26": {
+      "labels": [
+        "low26"
+      ],
+      "n": 3,
+      "median_s": 8.47655,
+      "range_s": [
+        8.47369,
+        8.47964
+      ],
+      "allocated_mib": 1438.0,
+      "external_mib": 1492.4,
+      "least_margin_mib": 5616.3,
+      "heap_max_mib": 1444.6,
+      "end_mib": 1444.6,
+      "host_visible_gib": 10.067,
+      "peak_working_set_gib": 10.326,
+      "peak_commit_gib": 11.752,
+      "median_stream_s": 0.20041
+    },
+    "mid26": {
+      "labels": [
+        "mid26"
+      ],
+      "n": 3,
+      "median_s": 7.92012,
+      "range_s": [
+        7.91231,
+        7.92892
+      ],
+      "allocated_mib": 1873.9,
+      "external_mib": 1928.4,
+      "least_margin_mib": 5180.3,
+      "heap_max_mib": 1880.6,
+      "end_mib": 1880.6,
+      "host_visible_gib": 9.642,
+      "peak_working_set_gib": 9.95,
+      "peak_commit_gib": 11.752,
+      "median_stream_s": 0.237528
+    },
+    "lean26": {
+      "labels": [
+        "lean26"
+      ],
+      "n": 3,
+      "median_s": 7.36587,
+      "range_s": [
+        7.35044,
+        7.36986
+      ],
+      "allocated_mib": 2309.8,
+      "external_mib": 2364.4,
+      "least_margin_mib": 4744.3,
+      "heap_max_mib": 2316.6,
+      "end_mib": 2316.6,
+      "host_visible_gib": 9.216,
+      "peak_working_set_gib": 9.95,
+      "peak_commit_gib": 11.752,
+      "median_stream_s": 0.262299
+    },
+    "fast26": {
+      "labels": [
+        "fast26",
+        "again26"
+      ],
+      "n": 6,
+      "median_s": 7.31281,
+      "range_s": [
+        7.30412,
+        7.32198
+      ],
+      "allocated_mib": 2563.0,
+      "external_mib": 2617.9,
+      "least_margin_mib": 4491.3,
+      "heap_max_mib": 2569.6,
+      "end_mib": 2569.6,
+      "host_visible_gib": 9.216,
+      "peak_working_set_gib": 9.95,
+      "peak_commit_gib": 12.0,
+      "median_stream_s": 0.26049750000000005
+    },
+    "one26": {
+      "labels": [
+        "one26"
+      ],
+      "n": 3,
+      "median_s": 7.20566,
+      "range_s": [
+        7.19876,
+        7.20751
+      ],
+      "allocated_mib": 3103.1,
+      "external_mib": 3166.9,
+      "least_margin_mib": 3943.8,
+      "heap_max_mib": 3117.1,
+      "end_mib": 3117.1,
+      "host_visible_gib": 9.216,
+      "peak_working_set_gib": 9.95,
+      "peak_commit_gib": 12.536,
+      "median_stream_s": 0.131138
+    },
+    "two26": {
+      "labels": [
+        "two26",
+        "pair26"
+      ],
+      "n": 6,
+      "median_s": 7.135955,
+      "range_s": [
+        7.12461,
+        7.1473
+      ],
+      "allocated_mib": 3643.3,
+      "external_mib": 3707.9,
+      "least_margin_mib": 3403.8,
+      "heap_max_mib": 3657.1,
+      "end_mib": 3657.1,
+      "host_visible_gib": 9.216,
+      "peak_working_set_gib": 9.95,
+      "peak_commit_gib": 13.064,
+      "median_stream_s": 0.0591891
+    },
+    "three26": {
+      "labels": [
+        "hot26",
+        "three26"
+      ],
+      "n": 6,
+      "median_s": 7.1346799999999995,
+      "range_s": [
+        7.12523,
+        7.15206
+      ],
+      "allocated_mib": 4183.5,
+      "external_mib": 4248.9,
+      "least_margin_mib": 2863.8,
+      "heap_max_mib": 4197.1,
+      "end_mib": 4197.1,
+      "host_visible_gib": 9.216,
+      "peak_working_set_gib": 9.95,
+      "peak_commit_gib": 13.592,
+      "median_stream_s": 0.0582017
+    }
+  },
+  "pareto_by_loop_median_and_allocation": [
+    "low26",
+    "mid26",
+    "lean26",
+    "fast26",
+    "one26",
+    "two26",
+    "three26"
+  ],
+  "steady": {
+    "rebase23": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 9.2039,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 1.30566,
+          "dit_blocks_out": 6.62432,
+          "download": 0.0536978,
+          "lq_patch": 1.14393,
+          "prep": 0.0136056,
+          "stream": 0.060359
+        },
+        {
+          "run": -1,
+          "loop_s": 9.2234,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 1.31208,
+          "dit_blocks_out": 6.63496,
+          "download": 0.0526792,
+          "lq_patch": 1.15502,
+          "prep": 0.00993702,
+          "stream": 0.0579034
+        },
+        {
+          "run": 0,
+          "loop_s": 9.24623,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 1.31927,
+          "dit_blocks_out": 6.64612,
+          "download": 0.0527914,
+          "lq_patch": 1.15934,
+          "prep": 0.00998865,
+          "stream": 0.0578855
+        },
+        {
+          "run": 1,
+          "loop_s": 9.29126,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 1.32291,
+          "dit_blocks_out": 6.68959,
+          "download": 0.0524219,
+          "lq_patch": 1.15172,
+          "prep": 0.0118008,
+          "stream": 0.058134
+        },
+        {
+          "run": 2,
+          "loop_s": 9.26707,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 1.32587,
+          "dit_blocks_out": 6.65333,
+          "download": 0.0530016,
+          "lq_patch": 1.16,
+          "prep": 0.0117867,
+          "stream": 0.0588143
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.159178,
+      "arena_bytes": 1749734400,
+      "allocated": 2687470336,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 11.3015,
+      "resident": 0,
+      "peak_working_set": 10172854272,
+      "peak_commit": 12884566016,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T21:54:41.9591676+08:00",
+        "pid": 3444,
+        "session": 0,
+        "binary": "D3CA81103AB72951ACFDD4434FEF79F5179F26C5178184CBEF8687CD81920CC5",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "compact": false,
+        "profile": false,
+        "process_wall_s": 61.6900227,
+        "raw_sha256": [
+          "14A780882A39A4A8297598832710A3C99907F200DE3E596A9BB0024636C72D0E",
+          "14A780882A39A4A8297598832710A3C99907F200DE3E596A9BB0024636C72D0E",
+          "14A780882A39A4A8297598832710A3C99907F200DE3E596A9BB0024636C72D0E"
+        ],
+        "adapters": [
+          {
+            "samples": 113,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 2745032704
+          },
+          {
+            "samples": 113,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk22",
+      "modules_key": "c5aa5126c81d",
+      "run_sha256": "dc1847866ebd5e8cb5cef176d7c6ad50aae33f8cf6f571ab0e37adf8c6d87d53",
+      "audit_sha256": "49fe044c2793b3d30c9403f90339272c0a6f131fd9e5c4314914928d652ecf40",
+      "median": {
+        "loop_s": 9.26707,
+        "stream_bytes": 56648232960,
+        "peak": 2694447104,
+        "budget": 7403888128,
+        "used": 2694447104,
+        "decoder": 1.32291,
+        "dit_blocks_out": 6.65333,
+        "download": 0.0527914,
+        "lq_patch": 1.15934,
+        "prep": 0.0117867,
+        "stream": 0.058134
+      },
+      "range_s": [
+        9.24623,
+        9.29126
+      ],
+      "budget_margin_bytes": 4709441024,
+      "external_mib": 2617.9,
+      "adapter_log_sha256": "bb6bcc11024613c7a519648552b4a9f8617ecfa91f726ac33f251e224e345230",
+      "ASTRA_HOT": 0
+    },
+    "fast25": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 7.72131,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 1.29754,
+          "dit_blocks_out": 5.45494,
+          "download": 0.0537425,
+          "lq_patch": 0.616123,
+          "prep": 0.0149974,
+          "stream": 0.279081
+        },
+        {
+          "run": -1,
+          "loop_s": 7.72272,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 1.30153,
+          "dit_blocks_out": 5.4739,
+          "download": 0.0525164,
+          "lq_patch": 0.618686,
+          "prep": 0.0102454,
+          "stream": 0.264933
+        },
+        {
+          "run": 0,
+          "loop_s": 7.73667,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 1.30278,
+          "dit_blocks_out": 5.49125,
+          "download": 0.0520052,
+          "lq_patch": 0.621368,
+          "prep": 0.0100887,
+          "stream": 0.25834
+        },
+        {
+          "run": 1,
+          "loop_s": 7.72595,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 1.29741,
+          "dit_blocks_out": 5.47259,
+          "download": 0.0520195,
+          "lq_patch": 0.620005,
+          "prep": 0.0119489,
+          "stream": 0.267541
+        },
+        {
+          "run": 2,
+          "loop_s": 7.72437,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 1.2993,
+          "dit_blocks_out": 5.47004,
+          "download": 0.0531473,
+          "lq_patch": 0.618972,
+          "prep": 0.0119412,
+          "stream": 0.266703
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.163137,
+      "arena_bytes": 1749734400,
+      "allocated": 2687470336,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 11.9043,
+      "resident": 0,
+      "peak_working_set": 10683277312,
+      "peak_commit": 12884500480,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:01:44.5579073+08:00",
+        "pid": 6820,
+        "session": 0,
+        "binary": "C8ACFFB544C49C6F6E5BCFF492DA7D8694AFB6BF5A5D31EE0AB94B1049DF30E4",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "compact": false,
+        "profile": false,
+        "process_wall_s": 54.589629099999996,
+        "raw_sha256": [
+          "14A780882A39A4A8297598832710A3C99907F200DE3E596A9BB0024636C72D0E",
+          "14A780882A39A4A8297598832710A3C99907F200DE3E596A9BB0024636C72D0E",
+          "14A780882A39A4A8297598832710A3C99907F200DE3E596A9BB0024636C72D0E"
+        ],
+        "adapters": [
+          {
+            "samples": 100,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 2745032704
+          },
+          {
+            "samples": 100,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk25",
+      "modules_key": "46d5ad7a1250",
+      "run_sha256": "f0434b7bd88e5a2873c3a3641d8b53b4a6aaf0c550aac001b9e56e96ed7315c0",
+      "audit_sha256": "c17453ddb5535a81bf3d0c8857ee37743220ef7e5f8045ff2a6c7b474e6f7afd",
+      "median": {
+        "loop_s": 7.72595,
+        "stream_bytes": 56648232960,
+        "peak": 2694447104,
+        "budget": 7403888128,
+        "used": 2694447104,
+        "decoder": 1.2993,
+        "dit_blocks_out": 5.47259,
+        "download": 0.0520195,
+        "lq_patch": 0.620005,
+        "prep": 0.0119412,
+        "stream": 0.266703
+      },
+      "range_s": [
+        7.72437,
+        7.73667
+      ],
+      "budget_margin_bytes": 4709441024,
+      "external_mib": 2617.9,
+      "adapter_log_sha256": "2bbca002c1f82667b46e341f6d5d25bf2d960fbdeeb1190dcc700a81f2314ea5",
+      "ASTRA_HOT": 0
+    },
+    "fast26": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 7.29582,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 0.877483,
+          "dit_blocks_out": 5.46544,
+          "download": 0.052539,
+          "lq_patch": 0.619518,
+          "prep": 0.0111278,
+          "stream": 0.267581
+        },
+        {
+          "run": -1,
+          "loop_s": 7.30191,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 0.879229,
+          "dit_blocks_out": 5.48036,
+          "download": 0.0520389,
+          "lq_patch": 0.622269,
+          "prep": 0.0101351,
+          "stream": 0.256749
+        },
+        {
+          "run": 0,
+          "loop_s": 7.31223,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 0.880286,
+          "dit_blocks_out": 5.48529,
+          "download": 0.0526983,
+          "lq_patch": 0.622632,
+          "prep": 0.0101319,
+          "stream": 0.259929
+        },
+        {
+          "run": 1,
+          "loop_s": 7.30682,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 0.879536,
+          "dit_blocks_out": 5.47933,
+          "download": 0.0521386,
+          "lq_patch": 0.621511,
+          "prep": 0.0116892,
+          "stream": 0.261066
+        },
+        {
+          "run": 2,
+          "loop_s": 7.32198,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 0.880986,
+          "dit_blocks_out": 5.48932,
+          "download": 0.0527188,
+          "lq_patch": 0.623356,
+          "prep": 0.0119823,
+          "stream": 0.259097
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.15728,
+      "arena_bytes": 1749734400,
+      "allocated": 2687470336,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 11.7981,
+      "resident": 0,
+      "peak_working_set": 10683297792,
+      "peak_commit": 12884533248,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:04:30.3246313+08:00",
+        "pid": 6068,
+        "session": 0,
+        "binary": "3EF4749C3173A4B3F9A07D6F0CBA4281AEF3027217E05FD4911653B036B23B3F",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "compact": false,
+        "profile": false,
+        "process_wall_s": 54.5736759,
+        "raw_sha256": [
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98"
+        ],
+        "adapters": [
+          {
+            "samples": 100,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 2745032704
+          },
+          {
+            "samples": 100,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk26",
+      "modules_key": "6d63087bbf03",
+      "run_sha256": "9b1788821fbde30c662ed668ab9867445cbad99de95497ce952605cb98e30cdb",
+      "audit_sha256": "09780366b9e64b05b4aa165216738b4b31e25ee5963434a35240a6b2c6150708",
+      "median": {
+        "loop_s": 7.31223,
+        "stream_bytes": 56648232960,
+        "peak": 2694447104,
+        "budget": 7403888128,
+        "used": 2694447104,
+        "decoder": 0.880286,
+        "dit_blocks_out": 5.48529,
+        "download": 0.0526983,
+        "lq_patch": 0.622632,
+        "prep": 0.0116892,
+        "stream": 0.259929
+      },
+      "range_s": [
+        7.30682,
+        7.32198
+      ],
+      "budget_margin_bytes": 4709441024,
+      "external_mib": 2617.9,
+      "adapter_log_sha256": "d96284811f92249242655502707e16c925bffbb1cde9d90767691fc1ee6a0f7d",
+      "ASTRA_HOT": 0
+    },
+    "hot26": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 7.1224,
+          "stream_bytes": 46452756480,
+          "peak": 4401004544,
+          "budget": 7403888128,
+          "used": 4401004544,
+          "decoder": 0.878898,
+          "dit_blocks_out": 5.4988,
+          "download": 0.0521424,
+          "lq_patch": 0.61974,
+          "prep": 0.0110222,
+          "stream": 0.0601292
+        },
+        {
+          "run": -1,
+          "loop_s": 7.13668,
+          "stream_bytes": 46452756480,
+          "peak": 4401004544,
+          "budget": 7403888128,
+          "used": 4401004544,
+          "decoder": 0.882245,
+          "dit_blocks_out": 5.50955,
+          "download": 0.0528993,
+          "lq_patch": 0.622304,
+          "prep": 0.0102242,
+          "stream": 0.058537
+        },
+        {
+          "run": 0,
+          "loop_s": 7.15206,
+          "stream_bytes": 46452756480,
+          "peak": 4401004544,
+          "budget": 7403888128,
+          "used": 4401004544,
+          "decoder": 0.882956,
+          "dit_blocks_out": 5.52361,
+          "download": 0.0530864,
+          "lq_patch": 0.622843,
+          "prep": 0.0101804,
+          "stream": 0.0583956
+        },
+        {
+          "run": 1,
+          "loop_s": 7.13627,
+          "stream_bytes": 46452756480,
+          "peak": 4401004544,
+          "budget": 7403888128,
+          "used": 4401004544,
+          "decoder": 0.880653,
+          "dit_blocks_out": 5.50855,
+          "download": 0.0527422,
+          "lq_patch": 0.622074,
+          "prep": 0.0118564,
+          "stream": 0.058207
+        },
+        {
+          "run": 2,
+          "loop_s": 7.13309,
+          "stream_bytes": 46452756480,
+          "peak": 4401004544,
+          "budget": 7403888128,
+          "used": 4401004544,
+          "decoder": 0.879942,
+          "dit_blocks_out": 5.50518,
+          "download": 0.0523701,
+          "lq_patch": 0.621046,
+          "prep": 0.011945,
+          "stream": 0.0584303
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.185348,
+      "arena_bytes": 1749734400,
+      "allocated": 4386716416,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 12.1162,
+      "resident": 0,
+      "peak_working_set": 10683277312,
+      "peak_commit": 14594314240,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:05:31.2088007+08:00",
+        "pid": 932,
+        "session": 0,
+        "binary": "3EF4749C3173A4B3F9A07D6F0CBA4281AEF3027217E05FD4911653B036B23B3F",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "compact": false,
+        "profile": false,
+        "process_wall_s": 53.5698699,
+        "raw_sha256": [
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98"
+        ],
+        "adapters": [
+          {
+            "samples": 98,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 4455317504
+          },
+          {
+            "samples": 98,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk26",
+      "modules_key": "6d63087bbf03",
+      "run_sha256": "96c0febfda8742261ae52ada560c3462c62c45e5a23bb678deba49b02945f95c",
+      "audit_sha256": "fc275413ff69b950cf5a6a4b1e2b70371a6b71478ba812ce2030fa0ce8ecaec6",
+      "median": {
+        "loop_s": 7.13627,
+        "stream_bytes": 46452756480,
+        "peak": 4401004544,
+        "budget": 7403888128,
+        "used": 4401004544,
+        "decoder": 0.880653,
+        "dit_blocks_out": 5.50855,
+        "download": 0.0527422,
+        "lq_patch": 0.622074,
+        "prep": 0.0118564,
+        "stream": 0.0583956
+      },
+      "range_s": [
+        7.13309,
+        7.15206
+      ],
+      "budget_margin_bytes": 3002883584,
+      "external_mib": 4248.9,
+      "adapter_log_sha256": "2e4e30b69c20646ec1a3787ee07664236780313a9692984d338e4e06eea22498",
+      "ASTRA_HOT": 3
+    },
+    "lean26": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 7.35025,
+          "stream_bytes": 56648232960,
+          "peak": 2429157376,
+          "budget": 7403888128,
+          "used": 2429157376,
+          "decoder": 0.874301,
+          "dit_blocks_out": 5.42651,
+          "download": 0.0525947,
+          "lq_patch": 0.699263,
+          "prep": 0.0149117,
+          "stream": 0.278235
+        },
+        {
+          "run": -1,
+          "loop_s": 7.36079,
+          "stream_bytes": 56648232960,
+          "peak": 2429157376,
+          "budget": 7403888128,
+          "used": 2429157376,
+          "decoder": 0.877632,
+          "dit_blocks_out": 5.45686,
+          "download": 0.0517042,
+          "lq_patch": 0.696894,
+          "prep": 0.0103077,
+          "stream": 0.265834
+        },
+        {
+          "run": 0,
+          "loop_s": 7.36587,
+          "stream_bytes": 56648232960,
+          "peak": 2429157376,
+          "budget": 7403888128,
+          "used": 2429157376,
+          "decoder": 0.879486,
+          "dit_blocks_out": 5.46117,
+          "download": 0.0523272,
+          "lq_patch": 0.699482,
+          "prep": 0.010234,
+          "stream": 0.262299
+        },
+        {
+          "run": 1,
+          "loop_s": 7.35044,
+          "stream_bytes": 56648232960,
+          "peak": 2429157376,
+          "budget": 7403888128,
+          "used": 2429157376,
+          "decoder": 0.876028,
+          "dit_blocks_out": 5.45388,
+          "download": 0.0519887,
+          "lq_patch": 0.700175,
+          "prep": 0.0119979,
+          "stream": 0.252246
+        },
+        {
+          "run": 2,
+          "loop_s": 7.36986,
+          "stream_bytes": 56648232960,
+          "peak": 2429157376,
+          "budget": 7403888128,
+          "used": 2429157376,
+          "decoder": 0.878163,
+          "dit_blocks_out": 5.45983,
+          "download": 0.0518922,
+          "lq_patch": 0.698244,
+          "prep": 0.0119666,
+          "stream": 0.26538
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.727233,
+      "arena_bytes": 1484313600,
+      "allocated": 2422049536,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 11.5184,
+      "resident": 0,
+      "peak_working_set": 10683273216,
+      "peak_commit": 12618903552,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:07:02.3573288+08:00",
+        "pid": 2272,
+        "session": 0,
+        "binary": "3EF4749C3173A4B3F9A07D6F0CBA4281AEF3027217E05FD4911653B036B23B3F",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "hot": null,
+        "compact": true,
+        "profile": false,
+        "process_wall_s": 52.501188299999995,
+        "raw_sha256": [
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98"
+        ],
+        "adapters": [
+          {
+            "samples": 97,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 2479210496
+          },
+          {
+            "samples": 97,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk26",
+      "modules_key": "6d63087bbf03",
+      "run_sha256": "c893c96f27e0cb1e03f5cbb8a1b019076b3f5f164bea5de1f3ef728bfb0e5919",
+      "audit_sha256": "c4ac5cf25b9dc8d809132a3bc8cf4118d8e5010f1c11502a93a70c2c387a3134",
+      "median": {
+        "loop_s": 7.36587,
+        "stream_bytes": 56648232960,
+        "peak": 2429157376,
+        "budget": 7403888128,
+        "used": 2429157376,
+        "decoder": 0.878163,
+        "dit_blocks_out": 5.45983,
+        "download": 0.0519887,
+        "lq_patch": 0.699482,
+        "prep": 0.0119666,
+        "stream": 0.262299
+      },
+      "range_s": [
+        7.35044,
+        7.36986
+      ],
+      "budget_margin_bytes": 4974730752,
+      "external_mib": 2364.4,
+      "adapter_log_sha256": "c40d771b6b89e51d924daeaf86a65736d6009c272d5d666795b37f08e0b194df",
+      "ASTRA_HOT": 0
+    },
+    "mid26": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 7.89359,
+          "stream_bytes": 56648232960,
+          "kv_bytes": 4010803200,
+          "peak": 1971978240,
+          "budget": 7403888128,
+          "used": 1971978240,
+          "decoder": 0.872313,
+          "dit_blocks_out": 5.43427,
+          "download": 0.0533199,
+          "kv_copy": 0.568747,
+          "lq_patch": 0.698893,
+          "prep": 0.0148787,
+          "stream": 0.246322
+        },
+        {
+          "run": -1,
+          "loop_s": 7.92325,
+          "stream_bytes": 56648232960,
+          "kv_bytes": 4010803200,
+          "peak": 1971978240,
+          "budget": 7403888128,
+          "used": 1971978240,
+          "decoder": 0.874622,
+          "dit_blocks_out": 5.46229,
+          "download": 0.0524139,
+          "kv_copy": 0.577573,
+          "lq_patch": 0.701591,
+          "prep": 0.0119686,
+          "stream": 0.238369
+        },
+        {
+          "run": 0,
+          "loop_s": 7.92012,
+          "stream_bytes": 56648232960,
+          "kv_bytes": 4010803200,
+          "peak": 1971978240,
+          "budget": 7403888128,
+          "used": 1971978240,
+          "decoder": 0.876325,
+          "dit_blocks_out": 5.46971,
+          "download": 0.0514533,
+          "kv_copy": 0.569681,
+          "lq_patch": 0.703035,
+          "prep": 0.0105391,
+          "stream": 0.237937
+        },
+        {
+          "run": 1,
+          "loop_s": 7.91231,
+          "stream_bytes": 56648232960,
+          "kv_bytes": 4010803200,
+          "peak": 1971978240,
+          "budget": 7403888128,
+          "used": 1971978240,
+          "decoder": 0.875771,
+          "dit_blocks_out": 5.46064,
+          "download": 0.051566,
+          "kv_copy": 0.569215,
+          "lq_patch": 0.701444,
+          "prep": 0.0119504,
+          "stream": 0.237528
+        },
+        {
+          "run": 2,
+          "loop_s": 7.92892,
+          "stream_bytes": 56648232960,
+          "kv_bytes": 4010803200,
+          "peak": 1971978240,
+          "budget": 7403888128,
+          "used": 1971978240,
+          "decoder": 0.877873,
+          "dit_blocks_out": 5.47592,
+          "download": 0.0516545,
+          "kv_copy": 0.572498,
+          "lq_patch": 0.70258,
+          "prep": 0.0119909,
+          "stream": 0.231872
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.742113,
+      "arena_bytes": 1027200000,
+      "allocated": 1964935936,
+      "host_visible": 10352519168,
+      "host_kv_bytes": 457113600,
+      "load_s": 11.8609,
+      "resident": 0,
+      "peak_working_set": 10683420672,
+      "peak_commit": 12618842112,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:08:25.6294892+08:00",
+        "pid": 648,
+        "session": 0,
+        "binary": "3EF4749C3173A4B3F9A07D6F0CBA4281AEF3027217E05FD4911653B036B23B3F",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": true,
+        "kv_from": "15",
+        "hot": null,
+        "compact": true,
+        "profile": false,
+        "process_wall_s": 56.658116799999995,
+        "raw_sha256": [
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98"
+        ],
+        "adapters": [
+          {
+            "samples": 103,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 10375000064,
+            "dedicated_peak_bytes": 2022031360
+          },
+          {
+            "samples": 103,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk26",
+      "modules_key": "6d63087bbf03",
+      "run_sha256": "b129f94a6f30030213b0954b37e726d368c7f05f118447f0433ac2151238e00a",
+      "audit_sha256": "6fd1ed96519de37a4625790cba2a657437d08f5ba63488194a363ed6879ccf27",
+      "median": {
+        "loop_s": 7.92012,
+        "stream_bytes": 56648232960,
+        "kv_bytes": 4010803200,
+        "peak": 1971978240,
+        "budget": 7403888128,
+        "used": 1971978240,
+        "decoder": 0.876325,
+        "dit_blocks_out": 5.46971,
+        "download": 0.051566,
+        "kv_copy": 0.569681,
+        "lq_patch": 0.70258,
+        "prep": 0.0119504,
+        "stream": 0.237528
+      },
+      "range_s": [
+        7.91231,
+        7.92892
+      ],
+      "budget_margin_bytes": 5431909888,
+      "external_mib": 1928.4,
+      "adapter_log_sha256": "6ff5935b502779813a9f71ac307421174b509a1e7d1e368533bd01ee5d666e81",
+      "ASTRA_HOT": 0
+    },
+    "low26": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 8.434,
+          "stream_bytes": 56648232960,
+          "kv_bytes": 8051097600,
+          "peak": 1514799104,
+          "budget": 7403888128,
+          "used": 1514799104,
+          "decoder": 0.874102,
+          "dit_blocks_out": 5.44135,
+          "download": 0.0522897,
+          "kv_copy": 1.146,
+          "lq_patch": 0.69659,
+          "prep": 0.0135241,
+          "stream": 0.207806
+        },
+        {
+          "run": -1,
+          "loop_s": 8.46474,
+          "stream_bytes": 56648232960,
+          "kv_bytes": 8051097600,
+          "peak": 1514799104,
+          "budget": 7403888128,
+          "used": 1514799104,
+          "decoder": 0.876621,
+          "dit_blocks_out": 5.46625,
+          "download": 0.0523446,
+          "kv_copy": 1.1523,
+          "lq_patch": 0.701855,
+          "prep": 0.0105601,
+          "stream": 0.203845
+        },
+        {
+          "run": 0,
+          "loop_s": 8.47655,
+          "stream_bytes": 56648232960,
+          "kv_bytes": 8051097600,
+          "peak": 1514799104,
+          "budget": 7403888128,
+          "used": 1514799104,
+          "decoder": 0.877439,
+          "dit_blocks_out": 5.47419,
+          "download": 0.0524891,
+          "kv_copy": 1.15441,
+          "lq_patch": 0.703576,
+          "prep": 0.0105798,
+          "stream": 0.202897
+        },
+        {
+          "run": 1,
+          "loop_s": 8.47964,
+          "stream_bytes": 56648232960,
+          "kv_bytes": 8051097600,
+          "peak": 1514799104,
+          "budget": 7403888128,
+          "used": 1514799104,
+          "decoder": 0.876898,
+          "dit_blocks_out": 5.47872,
+          "download": 0.0523042,
+          "kv_copy": 1.15171,
+          "lq_patch": 0.703931,
+          "prep": 0.0119531,
+          "stream": 0.199891
+        },
+        {
+          "run": 2,
+          "loop_s": 8.47369,
+          "stream_bytes": 56648232960,
+          "kv_bytes": 8051097600,
+          "peak": 1514799104,
+          "budget": 7403888128,
+          "used": 1514799104,
+          "decoder": 0.87757,
+          "dit_blocks_out": 5.47636,
+          "download": 0.0531414,
+          "kv_copy": 1.14504,
+          "lq_patch": 0.705123,
+          "prep": 0.0119691,
+          "stream": 0.20041
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.741335,
+      "arena_bytes": 570086400,
+      "allocated": 1507822336,
+      "host_visible": 10809632768,
+      "host_kv_bytes": 914227200,
+      "load_s": 12.1614,
+      "resident": 0,
+      "peak_working_set": 11087937536,
+      "peak_commit": 12618842112,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:09:56.9405226+08:00",
+        "pid": 6628,
+        "session": 0,
+        "binary": "3EF4749C3173A4B3F9A07D6F0CBA4281AEF3027217E05FD4911653B036B23B3F",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": true,
+        "kv_from": null,
+        "hot": null,
+        "compact": true,
+        "profile": false,
+        "process_wall_s": 58.5817129,
+        "raw_sha256": [
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98"
+        ],
+        "adapters": [
+          {
+            "samples": 98,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 10832244736,
+            "dedicated_peak_bytes": 1564852224
+          },
+          {
+            "samples": 98,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk26",
+      "modules_key": "6d63087bbf03",
+      "run_sha256": "43eb6366f6c806237bf5af5634c77474ff045eea25fd5706004895a1d099ad1d",
+      "audit_sha256": "71bc6e47e1576f53f3b5c6d2cdd1bdc7cba1b915eb63b65971b510db00067623",
+      "median": {
+        "loop_s": 8.47655,
+        "stream_bytes": 56648232960,
+        "kv_bytes": 8051097600,
+        "peak": 1514799104,
+        "budget": 7403888128,
+        "used": 1514799104,
+        "decoder": 0.877439,
+        "dit_blocks_out": 5.47636,
+        "download": 0.0524891,
+        "kv_copy": 1.15171,
+        "lq_patch": 0.703931,
+        "prep": 0.0119531,
+        "stream": 0.20041
+      },
+      "range_s": [
+        8.47369,
+        8.47964
+      ],
+      "budget_margin_bytes": 5889089024,
+      "external_mib": 1492.4,
+      "adapter_log_sha256": "7f2a17780ec72037d084cdac6c4a7403dddc51c8b3ae68d643ddd8a555544e9c",
+      "ASTRA_HOT": 0
+    },
+    "one26": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 7.17834,
+          "stream_bytes": 53249740800,
+          "peak": 3268542464,
+          "budget": 7403888128,
+          "used": 3268542464,
+          "decoder": 0.877639,
+          "dit_blocks_out": 5.47771,
+          "download": 0.0524594,
+          "lq_patch": 0.617427,
+          "prep": 0.0120906,
+          "stream": 0.136615
+        },
+        {
+          "run": -1,
+          "loop_s": 7.18542,
+          "stream_bytes": 53249740800,
+          "peak": 3268542464,
+          "budget": 7403888128,
+          "used": 3268542464,
+          "decoder": 0.879993,
+          "dit_blocks_out": 5.48952,
+          "download": 0.0522787,
+          "lq_patch": 0.620577,
+          "prep": 0.0102606,
+          "stream": 0.131968
+        },
+        {
+          "run": 0,
+          "loop_s": 7.19876,
+          "stream_bytes": 53249740800,
+          "peak": 3268542464,
+          "budget": 7403888128,
+          "used": 3268542464,
+          "decoder": 0.881587,
+          "dit_blocks_out": 5.50005,
+          "download": 0.0525458,
+          "lq_patch": 0.621917,
+          "prep": 0.0102155,
+          "stream": 0.131474
+        },
+        {
+          "run": 1,
+          "loop_s": 7.20566,
+          "stream_bytes": 53249740800,
+          "peak": 3268542464,
+          "budget": 7403888128,
+          "used": 3268542464,
+          "decoder": 0.881253,
+          "dit_blocks_out": 5.50234,
+          "download": 0.0522104,
+          "lq_patch": 0.622059,
+          "prep": 0.0119625,
+          "stream": 0.131138
+        },
+        {
+          "run": 2,
+          "loop_s": 7.20751,
+          "stream_bytes": 53249740800,
+          "peak": 3268542464,
+          "budget": 7403888128,
+          "used": 3268542464,
+          "decoder": 0.881612,
+          "dit_blocks_out": 5.50353,
+          "download": 0.0525695,
+          "lq_patch": 0.622242,
+          "prep": 0.0119493,
+          "stream": 0.13109
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.763224,
+      "arena_bytes": 1749734400,
+      "allocated": 3253885696,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 11.6728,
+      "resident": 0,
+      "peak_working_set": 10683416576,
+      "peak_commit": 13460086784,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:11:29.9526899+08:00",
+        "pid": 5484,
+        "session": 0,
+        "binary": "3EF4749C3173A4B3F9A07D6F0CBA4281AEF3027217E05FD4911653B036B23B3F",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "hot": "1",
+        "compact": false,
+        "profile": false,
+        "process_wall_s": 53.575944899999996,
+        "raw_sha256": [
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98"
+        ],
+        "adapters": [
+          {
+            "samples": 99,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917886464,
+            "dedicated_peak_bytes": 3320725504
+          },
+          {
+            "samples": 99,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk26",
+      "modules_key": "6d63087bbf03",
+      "run_sha256": "e149ba5648344db45deedc6eb07b074ea9005e2d8c3b0f8b2b3041020d81dcd2",
+      "audit_sha256": "6a1dd03a3303415a873e8efdfdac2178f32d90fa3f95cb080ee64cae334d9ef5",
+      "median": {
+        "loop_s": 7.20566,
+        "stream_bytes": 53249740800,
+        "peak": 3268542464,
+        "budget": 7403888128,
+        "used": 3268542464,
+        "decoder": 0.881587,
+        "dit_blocks_out": 5.50234,
+        "download": 0.0525458,
+        "lq_patch": 0.622059,
+        "prep": 0.0119493,
+        "stream": 0.131138
+      },
+      "range_s": [
+        7.19876,
+        7.20751
+      ],
+      "budget_margin_bytes": 4135345664,
+      "external_mib": 3166.9,
+      "adapter_log_sha256": "138282cfe28cc20fce7304ed0aa72160d221cdfa5f910e508990d0286ea262db",
+      "ASTRA_HOT": 1
+    },
+    "two26": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 7.11106,
+          "stream_bytes": 49851248640,
+          "peak": 3834773504,
+          "budget": 7403888128,
+          "used": 3834773504,
+          "decoder": 0.878781,
+          "dit_blocks_out": 5.48653,
+          "download": 0.0523242,
+          "lq_patch": 0.618566,
+          "prep": 0.0107463,
+          "stream": 0.0625902
+        },
+        {
+          "run": -1,
+          "loop_s": 7.13408,
+          "stream_bytes": 49851248640,
+          "peak": 3834773504,
+          "budget": 7403888128,
+          "used": 3834773504,
+          "decoder": 0.881073,
+          "dit_blocks_out": 5.50949,
+          "download": 0.0529077,
+          "lq_patch": 0.6208,
+          "prep": 0.01025,
+          "stream": 0.0585969
+        },
+        {
+          "run": 0,
+          "loop_s": 7.1375,
+          "stream_bytes": 49851248640,
+          "peak": 3834773504,
+          "budget": 7403888128,
+          "used": 3834773504,
+          "decoder": 0.882019,
+          "dit_blocks_out": 5.51052,
+          "download": 0.0530993,
+          "lq_patch": 0.621765,
+          "prep": 0.0102301,
+          "stream": 0.0590129
+        },
+        {
+          "run": 1,
+          "loop_s": 7.13803,
+          "stream_bytes": 49851248640,
+          "peak": 3834773504,
+          "budget": 7403888128,
+          "used": 3834773504,
+          "decoder": 0.88091,
+          "dit_blocks_out": 5.50656,
+          "download": 0.0528863,
+          "lq_patch": 0.62097,
+          "prep": 0.0119704,
+          "stream": 0.0602122
+        },
+        {
+          "run": 2,
+          "loop_s": 7.12461,
+          "stream_bytes": 49851248640,
+          "peak": 3834773504,
+          "budget": 7403888128,
+          "used": 3834773504,
+          "decoder": 0.879681,
+          "dit_blocks_out": 5.49616,
+          "download": 0.0523254,
+          "lq_patch": 0.620021,
+          "prep": 0.0119753,
+          "stream": 0.0597431
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.161239,
+      "arena_bytes": 1749734400,
+      "allocated": 3820301056,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 11.9832,
+      "resident": 0,
+      "peak_working_set": 10683277312,
+      "peak_commit": 14027317248,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:12:30.2287491+08:00",
+        "pid": 6812,
+        "session": 0,
+        "binary": "3EF4749C3173A4B3F9A07D6F0CBA4281AEF3027217E05FD4911653B036B23B3F",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "hot": "2",
+        "compact": false,
+        "profile": false,
+        "process_wall_s": 52.555065799999994,
+        "raw_sha256": [
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98"
+        ],
+        "adapters": [
+          {
+            "samples": 96,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 3888021504
+          },
+          {
+            "samples": 96,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk26",
+      "modules_key": "6d63087bbf03",
+      "run_sha256": "8868c383a1cfcad97c594980c44d19c91c7c9609288564ad42d74aedb894a2be",
+      "audit_sha256": "0d24eb6ef7fef378e92df8a56630d5d2403f72eb4c6db1f4fdfff4a25eebc831",
+      "median": {
+        "loop_s": 7.1375,
+        "stream_bytes": 49851248640,
+        "peak": 3834773504,
+        "budget": 7403888128,
+        "used": 3834773504,
+        "decoder": 0.88091,
+        "dit_blocks_out": 5.50656,
+        "download": 0.0528863,
+        "lq_patch": 0.62097,
+        "prep": 0.0119704,
+        "stream": 0.0597431
+      },
+      "range_s": [
+        7.12461,
+        7.13803
+      ],
+      "budget_margin_bytes": 3569114624,
+      "external_mib": 3707.9,
+      "adapter_log_sha256": "5020be933419bf9ad40d3e8ee9ddc97d36046132b785708bb01a314b2f878d56",
+      "ASTRA_HOT": 2
+    },
+    "three26": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 7.09991,
+          "stream_bytes": 46452756480,
+          "peak": 4401004544,
+          "budget": 7403888128,
+          "used": 4401004544,
+          "decoder": 0.876555,
+          "dit_blocks_out": 5.47577,
+          "download": 0.0529792,
+          "lq_patch": 0.617063,
+          "prep": 0.0113048,
+          "stream": 0.0599512
+        },
+        {
+          "run": -1,
+          "loop_s": 7.11815,
+          "stream_bytes": 46452756480,
+          "peak": 4401004544,
+          "budget": 7403888128,
+          "used": 4401004544,
+          "decoder": 0.879332,
+          "dit_blocks_out": 5.49623,
+          "download": 0.0523998,
+          "lq_patch": 0.619734,
+          "prep": 0.0103382,
+          "stream": 0.0586315
+        },
+        {
+          "run": 0,
+          "loop_s": 7.12523,
+          "stream_bytes": 46452756480,
+          "peak": 4401004544,
+          "budget": 7403888128,
+          "used": 4401004544,
+          "decoder": 0.88057,
+          "dit_blocks_out": 5.50181,
+          "download": 0.0523401,
+          "lq_patch": 0.621414,
+          "prep": 0.0101667,
+          "stream": 0.0580651
+        },
+        {
+          "run": 1,
+          "loop_s": 7.14268,
+          "stream_bytes": 46452756480,
+          "peak": 4401004544,
+          "budget": 7403888128,
+          "used": 4401004544,
+          "decoder": 0.881613,
+          "dit_blocks_out": 5.51267,
+          "download": 0.052712,
+          "lq_patch": 0.621278,
+          "prep": 0.0119767,
+          "stream": 0.0577026
+        },
+        {
+          "run": 2,
+          "loop_s": 7.13077,
+          "stream_bytes": 46452756480,
+          "peak": 4401004544,
+          "budget": 7403888128,
+          "used": 4401004544,
+          "decoder": 0.87966,
+          "dit_blocks_out": 5.50449,
+          "download": 0.0521458,
+          "lq_patch": 0.619821,
+          "prep": 0.0119164,
+          "stream": 0.0581964
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.152533,
+      "arena_bytes": 1749734400,
+      "allocated": 4386716416,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 12.0908,
+      "resident": 0,
+      "peak_working_set": 10683281408,
+      "peak_commit": 14594469888,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:13:29.0347137+08:00",
+        "pid": 6448,
+        "session": 0,
+        "binary": "3EF4749C3173A4B3F9A07D6F0CBA4281AEF3027217E05FD4911653B036B23B3F",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "hot": "3",
+        "compact": false,
+        "profile": false,
+        "process_wall_s": 51.6338477,
+        "raw_sha256": [
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98"
+        ],
+        "adapters": [
+          {
+            "samples": 95,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 4455317504
+          },
+          {
+            "samples": 95,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk26",
+      "modules_key": "6d63087bbf03",
+      "run_sha256": "2c75f2a14536d4f0a1bac821267bb50a3e9e5b61a894f0955c2a3b8699aba004",
+      "audit_sha256": "57ff640a2cf6f14ed3dff2e2f86ac3dd2ac6ee761f20371a303c823d7471f4a8",
+      "median": {
+        "loop_s": 7.13077,
+        "stream_bytes": 46452756480,
+        "peak": 4401004544,
+        "budget": 7403888128,
+        "used": 4401004544,
+        "decoder": 0.88057,
+        "dit_blocks_out": 5.50449,
+        "download": 0.0523401,
+        "lq_patch": 0.621278,
+        "prep": 0.0119164,
+        "stream": 0.0580651
+      },
+      "range_s": [
+        7.12523,
+        7.14268
+      ],
+      "budget_margin_bytes": 3002883584,
+      "external_mib": 4248.9,
+      "adapter_log_sha256": "33bb76747bde0b727b74526ae164bad30d37acf25849f68762ee9ecf9d3887ec",
+      "ASTRA_HOT": 3
+    },
+    "again26": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 7.28557,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 0.875243,
+          "dit_blocks_out": 5.44945,
+          "download": 0.0521178,
+          "lq_patch": 0.617176,
+          "prep": 0.012527,
+          "stream": 0.274588
+        },
+        {
+          "run": -1,
+          "loop_s": 7.29827,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 0.878562,
+          "dit_blocks_out": 5.47045,
+          "download": 0.0523788,
+          "lq_patch": 0.620878,
+          "prep": 0.0102053,
+          "stream": 0.264954
+        },
+        {
+          "run": 0,
+          "loop_s": 7.31339,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 0.880242,
+          "dit_blocks_out": 5.48895,
+          "download": 0.0527664,
+          "lq_patch": 0.622417,
+          "prep": 0.0101965,
+          "stream": 0.257914
+        },
+        {
+          "run": 1,
+          "loop_s": 7.3154,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 0.879795,
+          "dit_blocks_out": 5.48169,
+          "download": 0.0526096,
+          "lq_patch": 0.622241,
+          "prep": 0.0119527,
+          "stream": 0.26269
+        },
+        {
+          "run": 2,
+          "loop_s": 7.30412,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "decoder": 0.879067,
+          "dit_blocks_out": 5.4703,
+          "download": 0.052448,
+          "lq_patch": 0.620251,
+          "prep": 0.0119587,
+          "stream": 0.265887
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.161876,
+      "arena_bytes": 1749734400,
+      "allocated": 2687470336,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 11.829,
+      "resident": 0,
+      "peak_working_set": 10683273216,
+      "peak_commit": 12884533248,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:14:27.1712529+08:00",
+        "pid": 4872,
+        "session": 0,
+        "binary": "3EF4749C3173A4B3F9A07D6F0CBA4281AEF3027217E05FD4911653B036B23B3F",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "hot": null,
+        "compact": false,
+        "profile": false,
+        "process_wall_s": 52.5945074,
+        "raw_sha256": [
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98"
+        ],
+        "adapters": [
+          {
+            "samples": 97,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 2745032704
+          },
+          {
+            "samples": 97,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk26",
+      "modules_key": "6d63087bbf03",
+      "run_sha256": "f4ad1cf9eb7ef907fa372f50950d06fe226bcfb018a246c205771ae412241db2",
+      "audit_sha256": "d73e8df481ec4f06e3047576cd96c6f168f1dcf4786c128e50dfe3704e28cffb",
+      "median": {
+        "loop_s": 7.31339,
+        "stream_bytes": 56648232960,
+        "peak": 2694447104,
+        "budget": 7403888128,
+        "used": 2694447104,
+        "decoder": 0.879795,
+        "dit_blocks_out": 5.48169,
+        "download": 0.0526096,
+        "lq_patch": 0.622241,
+        "prep": 0.0119527,
+        "stream": 0.26269
+      },
+      "range_s": [
+        7.30412,
+        7.3154
+      ],
+      "budget_margin_bytes": 4709441024,
+      "external_mib": 2617.9,
+      "adapter_log_sha256": "3d3d10900ad98d65fc11742b93de7717e1e5fcb04743064c456f31d35afa6d6c",
+      "ASTRA_HOT": 0
+    },
+    "pair26": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 7.11231,
+          "stream_bytes": 49851248640,
+          "peak": 3834773504,
+          "budget": 7403888128,
+          "used": 3834773504,
+          "decoder": 0.876404,
+          "dit_blocks_out": 5.48354,
+          "download": 0.0535674,
+          "lq_patch": 0.616337,
+          "prep": 0.0112408,
+          "stream": 0.0629471
+        },
+        {
+          "run": -1,
+          "loop_s": 7.12381,
+          "stream_bytes": 49851248640,
+          "peak": 3834773504,
+          "budget": 7403888128,
+          "used": 3834773504,
+          "decoder": 0.880486,
+          "dit_blocks_out": 5.49833,
+          "download": 0.0524666,
+          "lq_patch": 0.62174,
+          "prep": 0.010492,
+          "stream": 0.0593043
+        },
+        {
+          "run": 0,
+          "loop_s": 7.12602,
+          "stream_bytes": 49851248640,
+          "peak": 3834773504,
+          "budget": 7403888128,
+          "used": 3834773504,
+          "decoder": 0.881021,
+          "dit_blocks_out": 5.50041,
+          "download": 0.0527872,
+          "lq_patch": 0.621436,
+          "prep": 0.010164,
+          "stream": 0.0593653
+        },
+        {
+          "run": 1,
+          "loop_s": 7.13441,
+          "stream_bytes": 49851248640,
+          "peak": 3834773504,
+          "budget": 7403888128,
+          "used": 3834773504,
+          "decoder": 0.880195,
+          "dit_blocks_out": 5.50672,
+          "download": 0.0522451,
+          "lq_patch": 0.620892,
+          "prep": 0.0119732,
+          "stream": 0.0581436
+        },
+        {
+          "run": 2,
+          "loop_s": 7.1473,
+          "stream_bytes": 49851248640,
+          "peak": 3834773504,
+          "budget": 7403888128,
+          "used": 3834773504,
+          "decoder": 0.88189,
+          "dit_blocks_out": 5.51531,
+          "download": 0.0526944,
+          "lq_patch": 0.623192,
+          "prep": 0.0119436,
+          "stream": 0.0580864
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.149472,
+      "arena_bytes": 1749734400,
+      "allocated": 3820301056,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 12.7076,
+      "resident": 0,
+      "peak_working_set": 10683273216,
+      "peak_commit": 14027141120,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:16:49.5787070+08:00",
+        "pid": 6924,
+        "session": 0,
+        "binary": "3EF4749C3173A4B3F9A07D6F0CBA4281AEF3027217E05FD4911653B036B23B3F",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "hot": "2",
+        "compact": false,
+        "profile": false,
+        "process_wall_s": 52.559148,
+        "raw_sha256": [
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98",
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98"
+        ],
+        "adapters": [
+          {
+            "samples": 96,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 3888021504
+          },
+          {
+            "samples": 96,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk26",
+      "modules_key": "6d63087bbf03",
+      "run_sha256": "2a243a1a838e49ea09bc62746d2f86c486850acad3b54b179e9ed230d4f39def",
+      "audit_sha256": "f17e52a9550d451636700463e51f12f9b7ef0c89a231ce1f192f60bf303fe973",
+      "median": {
+        "loop_s": 7.13441,
+        "stream_bytes": 49851248640,
+        "peak": 3834773504,
+        "budget": 7403888128,
+        "used": 3834773504,
+        "decoder": 0.881021,
+        "dit_blocks_out": 5.50672,
+        "download": 0.0526944,
+        "lq_patch": 0.621436,
+        "prep": 0.0119436,
+        "stream": 0.0581436
+      },
+      "range_s": [
+        7.12602,
+        7.1473
+      ],
+      "budget_margin_bytes": 3569114624,
+      "external_mib": 3707.9,
+      "adapter_log_sha256": "26bfd0c9e45ea2b24ececff98868e682831ff905eab66de7bbed824f5286c9da",
+      "ASTRA_HOT": 2
+    },
+    "warp14": {
+      "rounds": [
+        {
+          "run": -2,
+          "loop_s": 7.38037,
+          "stream_bytes": 0,
+          "used": 12642222080,
+          "free": 4460642304,
+          "decoder": 0.913002,
+          "dit_blocks_out": 5.56523,
+          "download": 0.0234409,
+          "lq_patch": 0.870107,
+          "prep": 0.00854944
+        },
+        {
+          "run": -1,
+          "loop_s": 6.774,
+          "stream_bytes": 0,
+          "used": 12642222080,
+          "free": 4460642304,
+          "decoder": 0.918427,
+          "dit_blocks_out": 5.14112,
+          "download": 0.0268799,
+          "lq_patch": 0.680445,
+          "prep": 0.0071
+        },
+        {
+          "run": 0,
+          "loop_s": 6.78182,
+          "stream_bytes": 0,
+          "used": 12642222080,
+          "free": 4460642304,
+          "decoder": 0.919661,
+          "dit_blocks_out": 5.15157,
+          "download": 0.0221648,
+          "lq_patch": 0.681275,
+          "prep": 0.00713978
+        },
+        {
+          "run": 1,
+          "loop_s": 7.38915,
+          "stream_bytes": 0,
+          "used": 12642222080,
+          "free": 4460642304,
+          "decoder": 0.918241,
+          "dit_blocks_out": 5.57028,
+          "download": 0.0237506,
+          "lq_patch": 0.868736,
+          "prep": 0.00810858
+        },
+        {
+          "run": 2,
+          "loop_s": 7.37812,
+          "stream_bytes": 0,
+          "used": 12642222080,
+          "free": 4460642304,
+          "decoder": 0.919409,
+          "dit_blocks_out": 5.55952,
+          "download": 0.0233155,
+          "lq_patch": 0.867586,
+          "prep": 0.0082568
+        }
+      ],
+      "device": [
+        "NVIDIA GeForce RTX 5060 Ti sm 120 cudart 12080"
+      ],
+      "device_s": 0.106703,
+      "arena_bytes": 1749734400,
+      "allocated": 11380013824,
+      "pinned": 0,
+      "pinned_kv": 0,
+      "load_s": 26.079,
+      "resident": 32,
+      "peak_working_set": 9758445568,
+      "peak_commit": 21356228608,
+      "audit": {
+        "hostname": "LLWIN",
+        "timestamp": "2026-12-27T22:12:46.8563412+08:00",
+        "pid": 38488,
+        "session": 0,
+        "binary": "93728B753BF9179221CA25043276B37C5C93988B721CEDF1FA12E325D61DEF04",
+        "warmups": 2,
+        "runs": 3,
+        "resident": 32,
+        "prefetch": false,
+        "gemm": "1",
+        "host_kv": false,
+        "kv_from": null,
+        "hot": null,
+        "compact": false,
+        "profile": false,
+        "process_wall_s": 63.7643681,
+        "raw_sha256": [
+          "4F717B100C3BB4AEAAA77469F29A733EC0DD6CC08F523CAE1CCC3501F4E14F67",
+          "4F717B100C3BB4AEAAA77469F29A733EC0DD6CC08F523CAE1CCC3501F4E14F67",
+          "4F717B100C3BB4AEAAA77469F29A733EC0DD6CC08F523CAE1CCC3501F4E14F67"
+        ],
+        "peak_gpu_mib": 11103,
+        "samples": 584
+      },
+      "build": "cu14",
+      "modules_key": "40fd3ac8e94b",
+      "run_sha256": "3b8875e2e793c2d091f848049917215578a3d497e34e3e4f8d963f65170fe245",
+      "audit_sha256": "90fc4e3e861c42c69269a6cb04f18490c872c8d92524b73fed4f0ffae25c40a4",
+      "median": {
+        "loop_s": 7.37812,
+        "stream_bytes": 0,
+        "used": 12642222080,
+        "free": 4460642304,
+        "decoder": 0.919409,
+        "dit_blocks_out": 5.55952,
+        "download": 0.0233155,
+        "lq_patch": 0.867586,
+        "prep": 0.00810858
+      },
+      "range_s": [
+        6.78182,
+        7.38915
+      ],
+      "external_mib": 11103,
+      "monitor_sha256": "8a8ff5ce58760ee386aaeac4f5f0bbbaf3ab4b17e91b6031602da9c7375bc59b"
+    }
+  },
+  "diagnostic_single_runs": {
+    "profC23": {
+      "rounds": [
+        {
+          "run": 0,
+          "loop_s": 9.42693,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "cache": 0.0709208,
+          "conv_gemm": 1.07838,
+          "cross": 0.108898,
+          "decoder": 0,
+          "dit_blocks_out": 0,
+          "download": 0.0537868,
+          "gemm": 5.27026,
+          "gqa": 0.728893,
+          "im2col": 0.0400663,
+          "lq_patch": 0,
+          "norm": 0.2423,
+          "point": 0.524656,
+          "prep": 0,
+          "self": 1.24631,
+          "stream": 0.0605456
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.178953,
+      "arena_bytes": 1749734400,
+      "allocated": 2687470336,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 10.5353,
+      "resident": 0,
+      "peak_working_set": 10172497920,
+      "peak_commit": 12885524480,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T21:56:30.1980791+08:00",
+        "pid": 2808,
+        "session": 0,
+        "binary": "D3CA81103AB72951ACFDD4434FEF79F5179F26C5178184CBEF8687CD81920CC5",
+        "warmups": 0,
+        "runs": 1,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "compact": false,
+        "profile": true,
+        "process_wall_s": 22.2603765,
+        "raw_sha256": [
+          "14A780882A39A4A8297598832710A3C99907F200DE3E596A9BB0024636C72D0E"
+        ],
+        "adapters": [
+          {
+            "samples": 41,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 2745032704
+          },
+          {
+            "samples": 41,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "c42",
+      "modules_key": "15d6d20be77e",
+      "run_sha256": "ad1e19eeae8bc4c33c2aa29f3f5ce1c19107e6293101c5cc0c88f79c4b5990ec",
+      "audit_sha256": "23f56510a050dd79134b197b742eb0ca187879a64c154d0fc9e08b1fbf79fcaf",
+      "median": {
+        "loop_s": 9.42693,
+        "stream_bytes": 56648232960,
+        "peak": 2694447104,
+        "budget": 7403888128,
+        "used": 2694447104,
+        "cache": 0.0709208,
+        "conv_gemm": 1.07838,
+        "cross": 0.108898,
+        "decoder": 0,
+        "dit_blocks_out": 0,
+        "download": 0.0537868,
+        "gemm": 5.27026,
+        "gqa": 0.728893,
+        "im2col": 0.0400663,
+        "lq_patch": 0,
+        "norm": 0.2423,
+        "point": 0.524656,
+        "prep": 0,
+        "self": 1.24631,
+        "stream": 0.0605456
+      },
+      "range_s": [
+        9.42693,
+        9.42693
+      ],
+      "budget_margin_bytes": 4709441024,
+      "external_mib": 2617.9,
+      "adapter_log_sha256": "9210575e560daa090cd104206ca441e584d0390ee429a052bde3c4bec6672421",
+      "ASTRA_HOT": 0
+    },
+    "profR23": {
+      "rounds": [
+        {
+          "run": 0,
+          "loop_s": 9.42197,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "cache": 0.0710418,
+          "conv_gemm": 1.07595,
+          "cross": 0.108708,
+          "decoder": 0,
+          "dit_blocks_out": 4e-08,
+          "download": 0.0525389,
+          "gemm": 5.26137,
+          "gqa": 0.729081,
+          "im2col": 0.0403602,
+          "lq_patch": 0,
+          "norm": 0.242425,
+          "point": 0.526554,
+          "prep": 0,
+          "self": 1.24895,
+          "stream": 0.0605592
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.174296,
+      "arena_bytes": 1749734400,
+      "allocated": 2687470336,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 10.4574,
+      "resident": 0,
+      "peak_working_set": 10172833792,
+      "peak_commit": 12885397504,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T21:56:56.2010938+08:00",
+        "pid": 5800,
+        "session": 0,
+        "binary": "D3CA81103AB72951ACFDD4434FEF79F5179F26C5178184CBEF8687CD81920CC5",
+        "warmups": 0,
+        "runs": 1,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "compact": false,
+        "profile": true,
+        "process_wall_s": 22.2650515,
+        "raw_sha256": [
+          "14A780882A39A4A8297598832710A3C99907F200DE3E596A9BB0024636C72D0E"
+        ],
+        "adapters": [
+          {
+            "samples": 41,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 2745032704
+          },
+          {
+            "samples": 41,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "r24",
+      "modules_key": "b29ad7244224",
+      "run_sha256": "923ec1fa626dfa49c0796d9979af172b25ddb38519bf642ebdbd80f4d731a15d",
+      "audit_sha256": "841408802029d1f42ec6ac7cd41ec53480d25866d66d297766f579ef628311dc",
+      "median": {
+        "loop_s": 9.42197,
+        "stream_bytes": 56648232960,
+        "peak": 2694447104,
+        "budget": 7403888128,
+        "used": 2694447104,
+        "cache": 0.0710418,
+        "conv_gemm": 1.07595,
+        "cross": 0.108708,
+        "decoder": 0,
+        "dit_blocks_out": 4e-08,
+        "download": 0.0525389,
+        "gemm": 5.26137,
+        "gqa": 0.729081,
+        "im2col": 0.0403602,
+        "lq_patch": 0,
+        "norm": 0.242425,
+        "point": 0.526554,
+        "prep": 0,
+        "self": 1.24895,
+        "stream": 0.0605592
+      },
+      "range_s": [
+        9.42197,
+        9.42197
+      ],
+      "budget_margin_bytes": 4709441024,
+      "external_mib": 2617.9,
+      "adapter_log_sha256": "93ce24f58dd02d171b369ba0b46361a7d6573181263c0d14e27fbf641d7fb13f",
+      "ASTRA_HOT": 0
+    },
+    "prof25": {
+      "rounds": [
+        {
+          "run": 0,
+          "loop_s": 7.69362,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "cache": 0.0713126,
+          "conv_gemm": 0.538692,
+          "cross": 0.110566,
+          "decoder": 0,
+          "dit_blocks_out": 4e-08,
+          "download": 0.0528225,
+          "gemm": 3.80953,
+          "gqa": 0.742327,
+          "im2col": 0.0500389,
+          "lq_patch": 0,
+          "norm": 0.245166,
+          "point": 0.52746,
+          "prep": 0,
+          "self": 1.26341,
+          "stream": 0.279914
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.152192,
+      "arena_bytes": 1749734400,
+      "allocated": 2687470336,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 12.3712,
+      "resident": 0,
+      "peak_working_set": 10683539456,
+      "peak_commit": 12885639168,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:01:18.7391980+08:00",
+        "pid": 6240,
+        "session": 0,
+        "binary": "C8ACFFB544C49C6F6E5BCFF492DA7D8694AFB6BF5A5D31EE0AB94B1049DF30E4",
+        "warmups": 0,
+        "runs": 1,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "compact": false,
+        "profile": true,
+        "process_wall_s": 22.2735086,
+        "raw_sha256": [
+          "14A780882A39A4A8297598832710A3C99907F200DE3E596A9BB0024636C72D0E"
+        ],
+        "adapters": [
+          {
+            "samples": 40,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9918017536,
+            "dedicated_peak_bytes": 2745032704
+          },
+          {
+            "samples": 40,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk25",
+      "modules_key": "46d5ad7a1250",
+      "run_sha256": "0233ec82f2c045b2055800e12cf3c811cde1831e8e98597729459524f044464c",
+      "audit_sha256": "54f770feee81435ecc9a996f382fd29d672b7fb6e85923fe208ea73312839b43",
+      "median": {
+        "loop_s": 7.69362,
+        "stream_bytes": 56648232960,
+        "peak": 2694447104,
+        "budget": 7403888128,
+        "used": 2694447104,
+        "cache": 0.0713126,
+        "conv_gemm": 0.538692,
+        "cross": 0.110566,
+        "decoder": 0,
+        "dit_blocks_out": 4e-08,
+        "download": 0.0528225,
+        "gemm": 3.80953,
+        "gqa": 0.742327,
+        "im2col": 0.0500389,
+        "lq_patch": 0,
+        "norm": 0.245166,
+        "point": 0.52746,
+        "prep": 0,
+        "self": 1.26341,
+        "stream": 0.279914
+      },
+      "range_s": [
+        7.69362,
+        7.69362
+      ],
+      "budget_margin_bytes": 4709441024,
+      "external_mib": 2617.9,
+      "adapter_log_sha256": "5a2a493d45716306f965f01cba96b1de221e448436a2d41f5b1c05db6bae48e1",
+      "ASTRA_HOT": 0
+    },
+    "prof26": {
+      "rounds": [
+        {
+          "run": 0,
+          "loop_s": 7.28876,
+          "stream_bytes": 56648232960,
+          "peak": 2694447104,
+          "budget": 7403888128,
+          "used": 2694447104,
+          "cache": 0.0712568,
+          "conv_gemm": 0.546221,
+          "cross": 0.10795,
+          "decoder": 0,
+          "dit_blocks_out": 0,
+          "download": 0.0525952,
+          "gemm": 3.80531,
+          "gqa": 0.340761,
+          "im2col": 0.0503934,
+          "lq_patch": 0,
+          "norm": 0.245835,
+          "point": 0.533528,
+          "prep": 4e-08,
+          "self": 1.26146,
+          "stream": 0.271642
+        }
+      ],
+      "device": [
+        "AMD Radeon RX 9060 XT driver 8389024 api 4211047 timestamp_ns 10",
+        "pipelines 6 subgroup 32 MMA 16x16x16 fp16 fp32"
+      ],
+      "heap": 8271167488,
+      "budget": 7403888128,
+      "start": 6029312,
+      "device_s": 0.143248,
+      "arena_bytes": 1749734400,
+      "allocated": 2687470336,
+      "host_visible": 9895405568,
+      "host_kv_bytes": 0,
+      "load_s": 12.4906,
+      "resident": 0,
+      "peak_working_set": 10683256832,
+      "peak_commit": 12885024768,
+      "audit": {
+        "hostname": "WIN9600XT",
+        "timestamp": "2026-12-27T22:04:04.4312926+08:00",
+        "pid": 4072,
+        "session": 0,
+        "binary": "3EF4749C3173A4B3F9A07D6F0CBA4281AEF3027217E05FD4911653B036B23B3F",
+        "warmups": 0,
+        "runs": 1,
+        "resident": 0,
+        "prefetch": true,
+        "gemm": null,
+        "host_kv": false,
+        "kv_from": null,
+        "compact": false,
+        "profile": true,
+        "process_wall_s": 22.280368499999998,
+        "raw_sha256": [
+          "36C92FD11DA1C9B6D307BF49F110C5D71369982AD82016AB405018649DA7FD98"
+        ],
+        "adapters": [
+          {
+            "samples": 41,
+            "name": "luid_0x00000000_0x153C52E7_phys_0",
+            "shared_peak_bytes": 9917755392,
+            "dedicated_peak_bytes": 2745032704
+          },
+          {
+            "samples": 41,
+            "name": "luid_0x00000000_0x00010FDF_phys_0",
+            "shared_peak_bytes": 8192,
+            "dedicated_peak_bytes": 0
+          }
+        ]
+      },
+      "build": "vk26",
+      "modules_key": "6d63087bbf03",
+      "run_sha256": "c593600391830e2ed3cadef92361683354e86092ade5cc880b95aae66320d76d",
+      "audit_sha256": "1eea95ebf0fa329b49be397f19d57396d04faf02e6e17816a585e2efa8b886c0",
+      "median": {
+        "loop_s": 7.28876,
+        "stream_bytes": 56648232960,
+        "peak": 2694447104,
+        "budget": 7403888128,
+        "used": 2694447104,
+        "cache": 0.0712568,
+        "conv_gemm": 0.546221,
+        "cross": 0.10795,
+        "decoder": 0,
+        "dit_blocks_out": 0,
+        "download": 0.0525952,
+        "gemm": 3.80531,
+        "gqa": 0.340761,
+        "im2col": 0.0503934,
+        "lq_patch": 0,
+        "norm": 0.245835,
+        "point": 0.533528,
+        "prep": 4e-08,
+        "self": 1.26146,
+        "stream": 0.271642
+      },
+      "range_s": [
+        7.28876,
+        7.28876
+      ],
+      "budget_margin_bytes": 4709441024,
+      "external_mib": 2617.9,
+      "adapter_log_sha256": "11dabc8ffd34fc8e05df9610ec9b3d8cbd6f972d11e117a768916f600ee243fa",
+      "ASTRA_HOT": 0
+    }
+  },
+  "module_snapshots": {
+    "c5aa5126c81d": [
+      "C:\\recavsr_astra_01\\vk22\\b1.exe",
+      "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+      "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+      "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+      "C:\\WINDOWS\\SYSTEM32\\vulkan-1.dll",
+      "C:\\WINDOWS\\System32\\CFGMGR32.dll",
+      "C:\\WINDOWS\\System32\\ucrtbase.dll",
+      "C:\\WINDOWS\\System32\\ADVAPI32.dll",
+      "C:\\WINDOWS\\System32\\msvcrt.dll",
+      "C:\\WINDOWS\\System32\\sechost.dll",
+      "C:\\WINDOWS\\System32\\RPCRT4.dll",
+      "C:\\WINDOWS\\System32\\bcrypt.dll",
+      "C:\\WINDOWS\\System32\\gdi32.dll",
+      "C:\\WINDOWS\\System32\\win32u.dll",
+      "C:\\WINDOWS\\System32\\gdi32full.dll",
+      "C:\\WINDOWS\\System32\\msvcp_win.dll",
+      "C:\\WINDOWS\\System32\\USER32.dll",
+      "C:\\WINDOWS\\system32\\dxgi.dll",
+      "C:\\WINDOWS\\SYSTEM32\\windows.staterepositorycore.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\amdvlk.inf_amd64_1d6da6c2496b97d2\\amdvlk64.dll",
+      "C:\\WINDOWS\\System32\\SETUPAPI.dll",
+      "C:\\WINDOWS\\SYSTEM32\\WINMM.dll",
+      "C:\\WINDOWS\\System32\\SHELL32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\windows.storage.dll",
+      "C:\\WINDOWS\\System32\\combase.dll",
+      "C:\\WINDOWS\\SYSTEM32\\Wldp.dll",
+      "C:\\WINDOWS\\System32\\OLEAUT32.dll",
+      "C:\\WINDOWS\\System32\\SHCORE.dll",
+      "C:\\WINDOWS\\System32\\shlwapi.dll",
+      "C:\\WINDOWS\\System32\\ole32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\dwmapi.dll",
+      "C:\\WINDOWS\\SYSTEM32\\ntmarta.dll",
+      "C:\\WINDOWS\\SYSTEM32\\DEVOBJ.dll",
+      "C:\\WINDOWS\\System32\\WINTRUST.dll",
+      "C:\\WINDOWS\\System32\\CRYPT32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\MSASN1.dll",
+      "C:\\WINDOWS\\System32\\bcryptprimitives.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdenc64.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdihk64.dll"
+    ],
+    "46d5ad7a1250": [
+      "C:\\recavsr_astra_01\\vk25\\b1.exe",
+      "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+      "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+      "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+      "C:\\WINDOWS\\SYSTEM32\\vulkan-1.dll",
+      "C:\\WINDOWS\\System32\\CFGMGR32.dll",
+      "C:\\WINDOWS\\System32\\ucrtbase.dll",
+      "C:\\WINDOWS\\System32\\ADVAPI32.dll",
+      "C:\\WINDOWS\\System32\\msvcrt.dll",
+      "C:\\WINDOWS\\System32\\sechost.dll",
+      "C:\\WINDOWS\\System32\\RPCRT4.dll",
+      "C:\\WINDOWS\\System32\\bcrypt.dll",
+      "C:\\WINDOWS\\System32\\gdi32.dll",
+      "C:\\WINDOWS\\System32\\win32u.dll",
+      "C:\\WINDOWS\\System32\\gdi32full.dll",
+      "C:\\WINDOWS\\System32\\msvcp_win.dll",
+      "C:\\WINDOWS\\System32\\USER32.dll",
+      "C:\\WINDOWS\\system32\\dxgi.dll",
+      "C:\\WINDOWS\\SYSTEM32\\windows.staterepositorycore.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\amdvlk.inf_amd64_1d6da6c2496b97d2\\amdvlk64.dll",
+      "C:\\WINDOWS\\System32\\SETUPAPI.dll",
+      "C:\\WINDOWS\\SYSTEM32\\WINMM.dll",
+      "C:\\WINDOWS\\System32\\SHELL32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\windows.storage.dll",
+      "C:\\WINDOWS\\System32\\combase.dll",
+      "C:\\WINDOWS\\SYSTEM32\\Wldp.dll",
+      "C:\\WINDOWS\\System32\\OLEAUT32.dll",
+      "C:\\WINDOWS\\System32\\SHCORE.dll",
+      "C:\\WINDOWS\\System32\\shlwapi.dll",
+      "C:\\WINDOWS\\System32\\ole32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\dwmapi.dll",
+      "C:\\WINDOWS\\SYSTEM32\\ntmarta.dll",
+      "C:\\WINDOWS\\SYSTEM32\\DEVOBJ.dll",
+      "C:\\WINDOWS\\System32\\WINTRUST.dll",
+      "C:\\WINDOWS\\System32\\CRYPT32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\MSASN1.dll",
+      "C:\\WINDOWS\\System32\\bcryptprimitives.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdenc64.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdihk64.dll"
+    ],
+    "6d63087bbf03": [
+      "C:\\recavsr_astra_01\\vk26\\b1.exe",
+      "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+      "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+      "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+      "C:\\WINDOWS\\SYSTEM32\\vulkan-1.dll",
+      "C:\\WINDOWS\\System32\\CFGMGR32.dll",
+      "C:\\WINDOWS\\System32\\ucrtbase.dll",
+      "C:\\WINDOWS\\System32\\ADVAPI32.dll",
+      "C:\\WINDOWS\\System32\\msvcrt.dll",
+      "C:\\WINDOWS\\System32\\sechost.dll",
+      "C:\\WINDOWS\\System32\\RPCRT4.dll",
+      "C:\\WINDOWS\\System32\\bcrypt.dll",
+      "C:\\WINDOWS\\System32\\gdi32.dll",
+      "C:\\WINDOWS\\System32\\win32u.dll",
+      "C:\\WINDOWS\\System32\\gdi32full.dll",
+      "C:\\WINDOWS\\System32\\msvcp_win.dll",
+      "C:\\WINDOWS\\System32\\USER32.dll",
+      "C:\\WINDOWS\\system32\\dxgi.dll",
+      "C:\\WINDOWS\\SYSTEM32\\windows.staterepositorycore.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\amdvlk.inf_amd64_1d6da6c2496b97d2\\amdvlk64.dll",
+      "C:\\WINDOWS\\System32\\SETUPAPI.dll",
+      "C:\\WINDOWS\\SYSTEM32\\WINMM.dll",
+      "C:\\WINDOWS\\System32\\SHELL32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\windows.storage.dll",
+      "C:\\WINDOWS\\System32\\combase.dll",
+      "C:\\WINDOWS\\SYSTEM32\\Wldp.dll",
+      "C:\\WINDOWS\\System32\\OLEAUT32.dll",
+      "C:\\WINDOWS\\System32\\SHCORE.dll",
+      "C:\\WINDOWS\\System32\\shlwapi.dll",
+      "C:\\WINDOWS\\System32\\ole32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\dwmapi.dll",
+      "C:\\WINDOWS\\SYSTEM32\\ntmarta.dll",
+      "C:\\WINDOWS\\SYSTEM32\\DEVOBJ.dll",
+      "C:\\WINDOWS\\System32\\WINTRUST.dll",
+      "C:\\WINDOWS\\System32\\CRYPT32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\MSASN1.dll",
+      "C:\\WINDOWS\\System32\\bcryptprimitives.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdenc64.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdihk64.dll"
+    ],
+    "15d6d20be77e": [
+      "C:\\recavsr_astra_01\\sweep23\\g2\\c42\\b1.exe",
+      "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+      "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+      "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+      "C:\\WINDOWS\\SYSTEM32\\vulkan-1.dll",
+      "C:\\WINDOWS\\System32\\CFGMGR32.dll",
+      "C:\\WINDOWS\\System32\\ucrtbase.dll",
+      "C:\\WINDOWS\\System32\\ADVAPI32.dll",
+      "C:\\WINDOWS\\System32\\msvcrt.dll",
+      "C:\\WINDOWS\\System32\\sechost.dll",
+      "C:\\WINDOWS\\System32\\RPCRT4.dll",
+      "C:\\WINDOWS\\System32\\bcrypt.dll",
+      "C:\\WINDOWS\\System32\\gdi32.dll",
+      "C:\\WINDOWS\\System32\\win32u.dll",
+      "C:\\WINDOWS\\System32\\gdi32full.dll",
+      "C:\\WINDOWS\\System32\\msvcp_win.dll",
+      "C:\\WINDOWS\\System32\\USER32.dll",
+      "C:\\WINDOWS\\system32\\dxgi.dll",
+      "C:\\WINDOWS\\SYSTEM32\\windows.staterepositorycore.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\amdvlk.inf_amd64_1d6da6c2496b97d2\\amdvlk64.dll",
+      "C:\\WINDOWS\\System32\\SETUPAPI.dll",
+      "C:\\WINDOWS\\SYSTEM32\\WINMM.dll",
+      "C:\\WINDOWS\\System32\\SHELL32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\windows.storage.dll",
+      "C:\\WINDOWS\\System32\\combase.dll",
+      "C:\\WINDOWS\\SYSTEM32\\Wldp.dll",
+      "C:\\WINDOWS\\System32\\OLEAUT32.dll",
+      "C:\\WINDOWS\\System32\\SHCORE.dll",
+      "C:\\WINDOWS\\System32\\shlwapi.dll",
+      "C:\\WINDOWS\\System32\\ole32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\dwmapi.dll",
+      "C:\\WINDOWS\\SYSTEM32\\ntmarta.dll",
+      "C:\\WINDOWS\\SYSTEM32\\DEVOBJ.dll",
+      "C:\\WINDOWS\\System32\\WINTRUST.dll",
+      "C:\\WINDOWS\\System32\\CRYPT32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\MSASN1.dll",
+      "C:\\WINDOWS\\System32\\bcryptprimitives.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdenc64.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdihk64.dll"
+    ],
+    "b29ad7244224": [
+      "C:\\recavsr_astra_01\\sweep23\\g2\\r24\\b1.exe",
+      "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+      "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+      "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+      "C:\\WINDOWS\\SYSTEM32\\vulkan-1.dll",
+      "C:\\WINDOWS\\System32\\CFGMGR32.dll",
+      "C:\\WINDOWS\\System32\\ucrtbase.dll",
+      "C:\\WINDOWS\\System32\\ADVAPI32.dll",
+      "C:\\WINDOWS\\System32\\msvcrt.dll",
+      "C:\\WINDOWS\\System32\\sechost.dll",
+      "C:\\WINDOWS\\System32\\RPCRT4.dll",
+      "C:\\WINDOWS\\System32\\bcrypt.dll",
+      "C:\\WINDOWS\\System32\\gdi32.dll",
+      "C:\\WINDOWS\\System32\\win32u.dll",
+      "C:\\WINDOWS\\System32\\gdi32full.dll",
+      "C:\\WINDOWS\\System32\\msvcp_win.dll",
+      "C:\\WINDOWS\\System32\\USER32.dll",
+      "C:\\WINDOWS\\system32\\dxgi.dll",
+      "C:\\WINDOWS\\SYSTEM32\\windows.staterepositorycore.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\amdvlk.inf_amd64_1d6da6c2496b97d2\\amdvlk64.dll",
+      "C:\\WINDOWS\\System32\\SETUPAPI.dll",
+      "C:\\WINDOWS\\SYSTEM32\\WINMM.dll",
+      "C:\\WINDOWS\\System32\\SHELL32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\windows.storage.dll",
+      "C:\\WINDOWS\\System32\\combase.dll",
+      "C:\\WINDOWS\\SYSTEM32\\Wldp.dll",
+      "C:\\WINDOWS\\System32\\OLEAUT32.dll",
+      "C:\\WINDOWS\\System32\\SHCORE.dll",
+      "C:\\WINDOWS\\System32\\shlwapi.dll",
+      "C:\\WINDOWS\\System32\\ole32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\dwmapi.dll",
+      "C:\\WINDOWS\\SYSTEM32\\ntmarta.dll",
+      "C:\\WINDOWS\\SYSTEM32\\DEVOBJ.dll",
+      "C:\\WINDOWS\\System32\\WINTRUST.dll",
+      "C:\\WINDOWS\\System32\\CRYPT32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\MSASN1.dll",
+      "C:\\WINDOWS\\System32\\bcryptprimitives.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdenc64.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\u0206168.inf_amd64_1fdbc918cb04eef5\\B026806\\amdihk64.dll"
+    ],
+    "40fd3ac8e94b": [
+      "E:\\ReCaVSR_astra_01\\cu14\\b1.exe",
+      "C:\\WINDOWS\\SYSTEM32\\ntdll.dll",
+      "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+      "C:\\WINDOWS\\System32\\KERNELBASE.dll",
+      "C:\\WINDOWS\\SYSTEM32\\apphelp.dll",
+      "C:\\WINDOWS\\SYSTEM32\\nvcuda.dll",
+      "C:\\WINDOWS\\System32\\ADVAPI32.dll",
+      "C:\\WINDOWS\\System32\\msvcrt.dll",
+      "C:\\WINDOWS\\System32\\sechost.dll",
+      "C:\\WINDOWS\\System32\\RPCRT4.dll",
+      "C:\\WINDOWS\\System32\\gdi32.dll",
+      "C:\\WINDOWS\\System32\\win32u.dll",
+      "C:\\WINDOWS\\System32\\gdi32full.dll",
+      "C:\\WINDOWS\\System32\\msvcp_win.dll",
+      "C:\\WINDOWS\\System32\\ucrtbase.dll",
+      "C:\\WINDOWS\\System32\\USER32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\dxcore.dll",
+      "C:\\WINDOWS\\system32\\DriverStore\\FileRepository\\nv_dispi.inf_amd64_e980fd2c7c4fce8e\\nvcuda64.dll",
+      "C:\\WINDOWS\\System32\\SHLWAPI.dll",
+      "C:\\WINDOWS\\System32\\Windows.Storage.dll",
+      "C:\\WINDOWS\\System32\\combase.dll",
+      "C:\\WINDOWS\\SYSTEM32\\VERSION.dll",
+      "C:\\WINDOWS\\SYSTEM32\\msasn1.dll",
+      "C:\\WINDOWS\\SYSTEM32\\cryptnet.dll",
+      "C:\\WINDOWS\\System32\\CRYPT32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\cryptbase.dll",
+      "C:\\WINDOWS\\SYSTEM32\\wldp.dll",
+      "C:\\WINDOWS\\SYSTEM32\\drvstore.dll",
+      "C:\\WINDOWS\\SYSTEM32\\devobj.dll",
+      "C:\\WINDOWS\\SYSTEM32\\cfgmgr32.dll",
+      "C:\\WINDOWS\\SYSTEM32\\nvapi64.dll",
+      "C:\\WINDOWS\\System32\\SETUPAPI.dll",
+      "C:\\WINDOWS\\System32\\SHELL32.dll",
+      "C:\\WINDOWS\\System32\\wintypes.dll",
+      "C:\\WINDOWS\\System32\\ole32.dll",
+      "C:\\WINDOWS\\System32\\OLEAUT32.dll",
+      "C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\nv_dispi.inf_amd64_e980fd2c7c4fce8e\\nvdxgdmal64.dll",
+      "C:\\WINDOWS\\SYSTEM32\\kernel.appcore.dll"
+    ]
+  }
+}

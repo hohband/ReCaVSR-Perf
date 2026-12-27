@@ -27,7 +27,14 @@ struct Op {
     int n=0, w=0, s=0, t=0, mode=0;
 };
 enum Kind {Point, Norm, Gemm, Attention, Copy};
-struct Group {size_t offset=0, bytes=0; Ptr gpu=0;};
+struct Group {size_t offset=0, bytes=0; Ptr gpu=0,front=0; size_t frontBytes=0;};
+// A backend may rearrange the in-memory copy of a tensor during loading.
+// The indexed disk format is shared and remains read-only.
+template<class Device> struct TensorReader {
+    void read(ifstream& f,const string&,unsigned char* dst,size_t n){
+        check(bool(f.read((char*)dst,n)),"short read");
+    }
+};
 struct Weights {
     Group g[33]{};
     struct Entry {int id; size_t offset;};
@@ -39,14 +46,14 @@ struct Weights {
         ifstream idx(dir+"/index.txt");
         int i; size_t off, n; string name;
         size_t end=0;
-        struct Range {int id; size_t dst,len;};
+        struct Range {int id; size_t dst,len; string key;};
         vector<Range> spans;
         while(idx >> i >> name >> off >> n) {
             check(i>=0 && i<33 && off==end && n && n<512*MiB, "bad index");
 
             index[name]={i,g[i].bytes};
             end=off+((n+255)&~size_t(255));
-            spans.push_back({i,g[i].bytes,end-off});
+            spans.push_back({i,g[i].bytes,end-off,name});
             g[i].bytes+=end-off;
         }
         for(auto &a:g) check(a.bytes>0,"missing group");
@@ -62,16 +69,19 @@ struct Weights {
             if(!dest[j])bytes=g[j].offset+g[j].bytes;
         }
         data.resize(bytes);
-        for(auto a:spans){
+        TensorReader<Device> reader;
+        for(const auto &a:spans){
             auto p=dest[a.id]?dest[a.id]:data.data()+g[a.id].offset;
-            check(bool(f.read((char*)p+a.dst,a.len)),"short read");
+            reader.read(f,a.key,p+a.dst,a.len);
         }
     }
     Ptr operator()(const string &name) const {
         auto it=index.find(name);
         check(it!=index.end(),"missing "+name);
         auto a=it->second;
-        return (g[a.id].gpu?g[a.id].gpu:stream)+a.offset;
+        auto &group=g[a.id];
+        if(a.offset<group.frontBytes)return group.front+a.offset;
+        return (group.gpu?group.gpu:stream)+a.offset;
     }
 };
 
@@ -166,7 +176,7 @@ template<class Device> struct B1 {
         Group &g=wt.g[i];
         if(!g.gpu){
             dev.upload(wt.stream,g.offset,g.bytes);
-            wt.streamed+=g.bytes;
+            wt.streamed+=g.bytes-g.frontBytes;
         }
     }
     void copy(Ptr dst,Ptr src,int count){

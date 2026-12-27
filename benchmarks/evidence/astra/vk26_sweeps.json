@@ -1,0 +1,1267 @@
+{
+  "units": "ms",
+  "order_small": [
+    "ffn_up",
+    "self",
+    "refine"
+  ],
+  "order_shapes": [
+    "ffn_up",
+    "up",
+    "long_down",
+    "down",
+    "long_proj",
+    "proj",
+    "conv1",
+    "conv2",
+    "dec",
+    "back"
+  ],
+  "post_warmup_medians": {
+    "g1": {
+      "base": {
+        "probe_sha256": "399558971673cc47c76b68ee870be10b3b12ea7f5bd7a0e5c4271f21badd9602",
+        "median_ms": [
+          16.8243,
+          21.6954,
+          19.6209
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "c2": {
+        "probe_sha256": "f1ec54c38b5d952a9d6035598bbcbc23eca8cc8d13c0ff955ba2faa3b138430f",
+        "failed": "partial GEMM mismatch"
+      },
+      "p2": {
+        "probe_sha256": "9506d3a77c2513868923f51c98c57bd63fe9660ecdf1af1f6e56ac132689b59b",
+        "failed": "partial GEMM mismatch"
+      },
+      "pref": {
+        "probe_sha256": "f074ac60a2476e5e6a9e4348ee32c2c5bb03975675c338c5ba2044a4fa82610f",
+        "median_ms": [
+          14.5962,
+          21.9848,
+          19.8461
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "r2": {
+        "probe_sha256": "202cd292183576767340db00b239554a56c74fad9c75fcadb3459e288b78406e",
+        "failed": "partial GEMM mismatch"
+      },
+      "tall": {
+        "probe_sha256": "ab08cd4829b77031a91afb5d2cb52c0372d7e0f9363c6406ef9c8fb9dd09e739",
+        "failed": "partial GEMM mismatch"
+      },
+      "vecout": {
+        "probe_sha256": "828e7cf093cd9afbc6744884b406e9695aaf1d63a37407f39e27d838036df09e",
+        "median_ms": [
+          16.619,
+          21.9783,
+          19.9485
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "wide": {
+        "probe_sha256": "d15461e3424c3eb13537556c362a6c19ea4388feb14aad062a314ebace7d1f19",
+        "failed": "partial GEMM mismatch"
+      }
+    },
+    "g2": {
+      "c42": {
+        "probe_sha256": "04216a5977e888462028846f2ff89f538eac32d6e7f2dd8753494a31af41bd13",
+        "median_ms": [
+          13.7098,
+          21.8657,
+          19.8966
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "p16": {
+        "probe_sha256": "07c4b446453e61f3860266dc6429e5830c8396b60e381afe4fa3f42119eb9c20",
+        "median_ms": [
+          19.3251,
+          22.0812,
+          19.8623
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "p2": {
+        "probe_sha256": "1e17a368fe652f4c159a4d284a6222506020c72723cccb95c0aebf8f15a58886",
+        "median_ms": [
+          19.2921,
+          21.0286,
+          19.5931
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "p4": {
+        "probe_sha256": "efd0ac3f4043e6fb27ccfed165e8ae554023a3824162cc1ae56a19ef956d3bd3",
+        "median_ms": [
+          14.6949,
+          22.4246,
+          19.9285
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "p8": {
+        "probe_sha256": "7a61168fbfc939d77242fa56d2792b687546871099f5d680b96158566df56b34",
+        "median_ms": [
+          17.9886,
+          22.1898,
+          19.7608
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "pc42": {
+        "probe_sha256": "195cb053179e62e784c14eb9aff72c2b822f39f997fa5f9cffaf7a99294a0a9c",
+        "median_ms": [
+          14.1648,
+          22.2202,
+          19.7924
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "pr24": {
+        "probe_sha256": "7d15844a8603b64bc2a1ce6fdbc08aeb50ed95071e103a7f6d58351c76fa2f68",
+        "median_ms": [
+          14.1721,
+          21.5723,
+          19.7022
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "pv": {
+        "probe_sha256": "13bcadd77d3db8fd42ed1ef8278e9a9294b95880e59760517cfe288da54ab00d",
+        "median_ms": [
+          14.6703,
+          22.3106,
+          19.5942
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "r24": {
+        "probe_sha256": "0ea564620829da9970ea1f7023dbc5dbfa3aa027fd8475acb6f1730ffe6f5036",
+        "median_ms": [
+          13.7953,
+          22.2447,
+          19.8252
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "t82": {
+        "probe_sha256": "bc3a3c48e8bd49a4998135b34270d6e91078b49e3ce2230dcbaf5ca17c0235ff",
+        "median_ms": [
+          17.0077,
+          22.3616,
+          19.8752
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "w28": {
+        "probe_sha256": "bd8bdcb5225c052fbb2468d8497cebeae7db5fa2cddf690ac65a37c138f35200",
+        "median_ms": [
+          16.9462,
+          21.4466,
+          20.0337
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      }
+    },
+    "g3": {
+      "base": {
+        "probe_sha256": "5e33f429a4e086e2078901c1680600c4f518577ba326c8d5a9e43963a6fb6953",
+        "median_ms": [
+          15.2074,
+          5.22478,
+          29.1856,
+          8.39084,
+          3.2882,
+          1.1973,
+          4.62742,
+          45.5016,
+          0.35396,
+          1.22466
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "c42": {
+        "probe_sha256": "0c7f1c501e863fda7b51bdc24bef36147e1734a0766b2f5346934517e49a91dd",
+        "median_ms": [
+          13.01735,
+          4.43596,
+          37.5938,
+          11.7578,
+          2.58552,
+          0.9682,
+          3.76916,
+          47.67475,
+          0.30572,
+          0.89118
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "c8": {
+        "probe_sha256": "8b441ef401ca0a177ba79efcc027a39252efa72a81f4fdb051992a2e4ac170b0",
+        "median_ms": [
+          13.07455,
+          4.43944,
+          37.56855,
+          11.86635,
+          2.68382,
+          0.98838,
+          3.90686,
+          49.17885,
+          0.30748,
+          0.92458
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "p4": {
+        "probe_sha256": "68563a2e3b57ee5c378ede8c1b64647c9a3d469fcd4672edbcac456937be0721",
+        "median_ms": [
+          13.5785,
+          4.52444,
+          30.7121,
+          9.88408,
+          2.68768,
+          1.01166,
+          4.18352,
+          43.38375,
+          0.32438,
+          0.90054
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "pc42": {
+        "probe_sha256": "e2331de2a37a0bf07353044ac81121bca82b692325560c1b88ac9be57de9fab0",
+        "median_ms": [
+          12.99965,
+          4.43722,
+          38.11895,
+          9.30642,
+          2.65256,
+          0.97114,
+          3.69726,
+          46.0535,
+          0.31126,
+          0.88252
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "pc8": {
+        "probe_sha256": "fb8c6473055cfeb76e9f1f2d816e7351b8948b90deaa6bd890d477b84eea1b1a",
+        "median_ms": [
+          13.36635,
+          4.46342,
+          37.15825,
+          10.07223,
+          2.7413,
+          1.00412,
+          5.34672,
+          45.3807,
+          0.31036,
+          0.89068
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "pr24": {
+        "probe_sha256": "9bbe97bbf6bd22731212c2cb5a8313d0e132dc81b302ec132d4d1582e369baba",
+        "median_ms": [
+          13.064,
+          4.38974,
+          38.5095,
+          9.35858,
+          2.64718,
+          0.9675,
+          4.40274,
+          45.8915,
+          0.3115,
+          0.9024
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "pr8": {
+        "probe_sha256": "3d721b8f21d825a0b9578fbd783042dd6046a3e11910d0be02a27d0a3db61e26",
+        "median_ms": [
+          13.4886,
+          4.49796,
+          38.2435,
+          10.2099,
+          2.74534,
+          1.01268,
+          5.06094,
+          46.05575,
+          0.31748,
+          0.91872
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "pv": {
+        "probe_sha256": "e654e02b7f318d140b900af0176b3698818d59f457808e2f3c19aed8bcf49f20",
+        "median_ms": [
+          13.61335,
+          4.5644,
+          32.36185,
+          9.42104,
+          2.72054,
+          0.99878,
+          4.28432,
+          43.2243,
+          0.32618,
+          0.91204
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "r24": {
+        "probe_sha256": "c663f31e46edf901ec28ea0f3b1bb1c48f06648964591325cae52f6f0229b039",
+        "median_ms": [
+          13.18605,
+          4.48524,
+          37.39785,
+          11.9938,
+          2.59072,
+          0.97736,
+          3.67522,
+          47.66325,
+          0.30342,
+          0.9125
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "r8": {
+        "probe_sha256": "ccacf2fe498581f60398711f62ff64438ea496ca44defd5c81bbcfb49f5000d0",
+        "median_ms": [
+          13.11295,
+          4.46694,
+          37.2565,
+          11.27005,
+          2.72962,
+          1.00128,
+          3.99438,
+          48.7275,
+          0.31208,
+          0.92204
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      }
+    },
+    "g4": {
+      "a128": {
+        "probe_sha256": "af04e3b8b084c6e5035ca205d7069f046d738ff4cfe6f1187a16bd0612201c8a",
+        "median_ms": [
+          13.21895,
+          4.47878,
+          29.8809,
+          8.02624,
+          2.63212,
+          1.0187,
+          3.3476,
+          36.9192,
+          0.30974,
+          0.91094
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "a32": {
+        "probe_sha256": "28ce272b25a2131474a972185ae7fa6a591b940ac5c74444bcf3a82f884870b2",
+        "median_ms": [
+          13.11765,
+          4.48456,
+          22.97075,
+          8.59538,
+          2.66432,
+          1.00342,
+          4.00774,
+          36.02495,
+          0.30568,
+          0.93798
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "b128": {
+        "probe_sha256": "5ebcb5faad74fbedd9316cb5f45ad37510ec19bfc8899448fd4e6948396813c2",
+        "median_ms": [
+          13.125,
+          4.37362,
+          25.85095,
+          5.67946,
+          2.62412,
+          1.02666,
+          3.11274,
+          28.45405,
+          0.32006,
+          0.91116
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "b32": {
+        "probe_sha256": "8eb18bcc73a4b366b1a83f1fffd827ac218d75fce7eb90a380186f05b3075213",
+        "median_ms": [
+          13.1807,
+          4.37812,
+          14.07725,
+          5.29968,
+          2.67268,
+          1.00634,
+          3.24262,
+          18.83665,
+          0.30138,
+          0.95136
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "i128": {
+        "probe_sha256": "d5a5c97bd1b81be2e51bbc31276ce4e4070e367e4ecee65708d5af6af50aa197",
+        "median_ms": [
+          13.5409,
+          4.47906,
+          12.8449,
+          4.53978,
+          2.8389,
+          1.06962,
+          3.094,
+          12.96055,
+          0.31184,
+          0.94536
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "i256": {
+        "probe_sha256": "327011e3c3dda9f3bb0c94e0cd0c10fa07e150381222ee24cf91e4ac4437d47a",
+        "median_ms": [
+          13.6283,
+          4.56536,
+          12.9151,
+          4.579,
+          2.82044,
+          1.08096,
+          3.0769,
+          13.07255,
+          0.31488,
+          0.94366
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "i32": {
+        "probe_sha256": "cd9036f47870e583ab19cd12528d1b3e1666f347ab97fde9d7cdee6939ddda2c",
+        "median_ms": [
+          13.345,
+          4.47432,
+          13.16065,
+          5.01876,
+          2.74698,
+          1.0354,
+          3.38506,
+          13.997,
+          0.31244,
+          0.92622
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "i32all": {
+        "probe_sha256": "2916ecac810b722779c483a79049d22448925523ac20c11796d7e94f01aeed02",
+        "median_ms": [
+          12.76065,
+          4.42154,
+          13.0928,
+          4.91998,
+          2.73714,
+          1.05928,
+          3.38292,
+          14.08355,
+          0.29048,
+          0.81892
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "i512": {
+        "probe_sha256": "c71c0c7f59bcd86ca984f77ca091168c30fd5451e4421c773b142d36b78d2a33",
+        "median_ms": [
+          13.52745,
+          4.51576,
+          13.59905,
+          4.86144,
+          2.79704,
+          1.07012,
+          3.27572,
+          13.29925,
+          0.3149,
+          0.9433
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "i64": {
+        "probe_sha256": "9799efad5d1f4edc05f75977230395ce435dc38f27eb044861c523b7bc2dc56b",
+        "median_ms": [
+          13.4948,
+          4.4741,
+          12.7951,
+          4.60802,
+          2.8317,
+          1.06956,
+          3.11734,
+          13.05155,
+          0.31094,
+          0.9601
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "iBase": {
+        "probe_sha256": "4bc82f9b201c9ddc8468200475ec0249cfda59176c42f3f73820c3fc9bc31a63",
+        "median_ms": [
+          15.4275,
+          5.21384,
+          19.017,
+          6.19004,
+          3.3473,
+          1.2325,
+          4.82278,
+          19.8313,
+          0.34878,
+          1.31564
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      }
+    },
+    "g5": {
+      "base": {
+        "probe_sha256": "5e9e4ab2bb14abba56296abbd33188a6ce61536b61ae8c0c0832964d8a6af879",
+        "median_ms": [
+          13.56315,
+          4.48328,
+          12.8549,
+          4.60698,
+          2.8049,
+          1.0701,
+          3.06664,
+          12.95375,
+          0.30654,
+          0.96274
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "flat": {
+        "probe_sha256": "84bc2a52c9ab1c16b61aac06665c37e78522d686d94903e7c61804e5ff587a40",
+        "median_ms": [
+          13.5655,
+          4.52358,
+          12.93255,
+          4.61788,
+          2.83072,
+          1.07088,
+          3.06146,
+          12.9873,
+          0.30648,
+          0.98416
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "flat2": {
+        "probe_sha256": "13544d7a4dcc0b7ff5f9454b2f63655d93686fecb505ac1882303c44791cd1a1",
+        "median_ms": [
+          15.7309,
+          5.19924,
+          13.0115,
+          4.56696,
+          2.82372,
+          1.08266,
+          3.07766,
+          12.9205,
+          0.30404,
+          0.94844
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "flat64": {
+        "probe_sha256": "df3cc60b4610d3a926bd5ed8541517b90ab10a06d6399ea5c170b331f126b9f5",
+        "median_ms": [
+          13.56665,
+          4.46008,
+          12.8224,
+          4.60572,
+          2.79072,
+          1.06672,
+          3.1458,
+          13.036,
+          0.30718,
+          0.98524
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "flat8": {
+        "probe_sha256": "5da8bc03d7467c90662940124d301d6102cad39d2c2efeb2243ae141d6a5dc25",
+        "median_ms": [
+          13.4604,
+          4.45822,
+          12.92695,
+          4.5795,
+          3.00692,
+          1.10808,
+          3.09904,
+          13.08705,
+          0.31034,
+          0.93304
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "mask": {
+        "probe_sha256": "45da1bab1fd3897ad20b53931d8ba7c617060409b5101de8ce047240bbd748db",
+        "median_ms": [
+          13.62175,
+          4.46798,
+          12.94105,
+          4.6768,
+          2.8246,
+          1.08574,
+          3.05774,
+          13.0273,
+          0.30448,
+          0.98098
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "vec": {
+        "probe_sha256": "31c2bef35e133eed340e9daddc0e6e73c10f78affbef9a39770fcac380c3f8d8",
+        "median_ms": [
+          13.57035,
+          4.5232,
+          12.9866,
+          4.59614,
+          2.82778,
+          1.08882,
+          3.06048,
+          12.9524,
+          0.30506,
+          0.94878
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "wide": {
+        "probe_sha256": "368f130a2f0b764215770f0b1aa5969c4ccf1d65123392dc2221af89b662049b",
+        "median_ms": [
+          13.6285,
+          4.45008,
+          12.94285,
+          4.6256,
+          2.81984,
+          1.09234,
+          3.0471,
+          13.03675,
+          0.31124,
+          0.96236
+        ],
+        "rounds_including_first": 5,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      }
+    },
+    "a1": {
+      "d10": {
+        "probe_sha256": "216a2ecfb564207b8c76e3a10faca12cae74dde56d5095d5a1d0abe8deec9ff0",
+        "median_ms": [
+          17.0221,
+          54.3938,
+          14.7951
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "d11": {
+        "probe_sha256": "738a84e3148cbc06ef411f1167ce665a429b8119b54ca8360cac6b06630bc555",
+        "median_ms": [
+          16.645,
+          54.0278,
+          14.7738
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "d12": {
+        "probe_sha256": "6b0be33d8a7a15ec8bcc3f871950139be19831d98fc98666d7be3968bab4288a",
+        "median_ms": [
+          16.6451,
+          28.7257,
+          15.8634
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "d20": {
+        "probe_sha256": "4b953362d4c883573e2d6f03d012c62f2a7d1ec1b214c771a54e8d3b5584703b",
+        "failed": "attention mismatch"
+      },
+      "d21": {
+        "probe_sha256": "d2859e83d553d5b37098eeae280f3659059eab787fc0f14af9deea37af967ee2",
+        "failed": "attention mismatch"
+      },
+      "d22": {
+        "probe_sha256": "8891d8b06fdb31bcacb8264544d8b9b71e0eaa043188039d679ca15525de9407",
+        "median_ms": [
+          16.6975,
+          29.5019,
+          15.5616
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      }
+    },
+    "a2": {
+      "bar": {
+        "probe_sha256": "d91556c599b6b062287619223f3b99125405e2b527aa1df76faca33fd80f0d05",
+        "median_ms": [
+          16.5449,
+          43.3752,
+          14.8886
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "base": {
+        "probe_sha256": "217c2c452916a2667ec0d538821124cbb7599fd4b15466c1ad758a8e795a5a0f",
+        "median_ms": [
+          16.6668,
+          23.9178,
+          19.6777
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "direct": {
+        "probe_sha256": "7ac5d7523516d40804c388d94d896209cdb990f20f08eea89ca34e4c4b6d38e4",
+        "median_ms": [
+          16.8101,
+          43.1104,
+          15.1371
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "order": {
+        "probe_sha256": "748a109a99eab978a81ca6ffec25aa979a48b7324d4f4c488f6acd97a56aada2",
+        "median_ms": [
+          16.307,
+          58.7146,
+          15.163
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "split": {
+        "probe_sha256": "a9bedde6e495fa9556b41a7b07e048ec51990f1ebe0d64d150f6516b0c71f5fa",
+        "median_ms": [
+          16.4816,
+          36.345,
+          15.7394
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "tiled": {
+        "probe_sha256": "a0b5d68630a97de03c0a3f9972e87290e2e1bb69392ecb39eae562e6a7746b39",
+        "median_ms": [
+          16.6709,
+          35.8848,
+          15.9797
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      }
+    },
+    "a3": {
+      "opt": {
+        "probe_sha256": "0f99b01e103e405532d342c1a6cf0fd1ef3068c3759f45f58bd9730ef1e76bdd",
+        "median_ms": [
+          16.5506,
+          23.1941,
+          19.7513
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "opt2": {
+        "probe_sha256": "68f2bfdcceb84fb479c8dfeb54899c5886c6f93595f0d40d5fd2adf0c4cc86ad",
+        "median_ms": [
+          16.5726,
+          24.0484,
+          19.4133
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "row0": {
+        "probe_sha256": "674d1ffb92fb15db2e6f76645b9a4b35c22da9b5c96a2b8975054e294fb7587d",
+        "median_ms": [
+          16.9277,
+          31.0018,
+          15.8051
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "row1": {
+        "probe_sha256": "78fe376121f08c573cf2f2b935b0c4456c4bfe889fe36390ef00c01f21ebd573",
+        "median_ms": [
+          16.5838,
+          30.6221,
+          15.8297
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "split0": {
+        "probe_sha256": "92bee4b156988c38e4dd5979c92a66858f63678f5b345c6479655a3488a5aaf2",
+        "median_ms": [
+          16.9321,
+          28.8533,
+          16.2787
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "split1": {
+        "probe_sha256": "66297e5afb2bc84c75f5188a1b9073457773a0ca36f8ed4a4b3b4b41bf65f824",
+        "median_ms": [
+          16.9148,
+          30.8115,
+          15.8622
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "trans": {
+        "probe_sha256": "a99601bbd21358177e1efa6ae6a0eab0a63eb8cdf18c2313778a1d0b6a372ab9",
+        "median_ms": [
+          16.7857,
+          22.9218,
+          19.3474
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      }
+    },
+    "a4": {
+      "base": {
+        "probe_sha256": "0ae498ed8b91122a776e8890328830cc36284aee82372e435ebbd6788c445b26",
+        "failed": "attention mismatch"
+      },
+      "rd": {
+        "probe_sha256": "24b3ae57a348ef29671f8bb6c459383da5347eae3b4c37755f1b987876b7752b",
+        "failed": "attention mismatch"
+      },
+      "row": {
+        "probe_sha256": "1e35a9d56ad8fd13a58feec088a5581cf5fe91682f4490de07e4d01abc9583fa",
+        "failed": "attention mismatch"
+      },
+      "tile": {
+        "probe_sha256": "d87e82fb25bdb5672dc0ec95ac38e0c79753b4010e691e17535fc98e39b04a3d",
+        "failed": "attention mismatch"
+      }
+    },
+    "a5": {
+      "base": {
+        "probe_sha256": "707e253456e7f2eef5a74e7c84ed0f23c5fc8de5a882ba9588dcfbb9d83b58c2",
+        "median_ms": [
+          16.6683,
+          29.0664,
+          19.4099
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "dirsim": {
+        "probe_sha256": "f1206af44374a73c26f405314ddc2cbd220c91dba08726f916ee9e7f12afbc74",
+        "median_ms": [
+          26.6234,
+          21.7427,
+          12.4798
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "exact": {
+        "probe_sha256": "65851d535227748d98963a55f284bfc25614319250453a54b7e2a88d376e8c4e",
+        "median_ms": [
+          16.6968,
+          21.5256,
+          16.7302
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "exsim": {
+        "probe_sha256": "73fd6a3222b4c068ec28bab2e6763194398beb2ca9ed963b198fa3cb2c2d2609",
+        "median_ms": [
+          16.6492,
+          21.9392,
+          18.1356
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "rd": {
+        "probe_sha256": "5eac33b678bd612fac4d5875dca28535d5feee183a626d2d5f236a5e530df975",
+        "median_ms": [
+          16.7342,
+          34.2298,
+          19.8936
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "row": {
+        "probe_sha256": "23339eea17720574c78bcb61646249af6408e9b4680885a43984a5a0b4653c98",
+        "median_ms": [
+          16.7709,
+          32.6608,
+          19.7312
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "sim": {
+        "probe_sha256": "d9995d27300b497213855c919a46c1aea8f94d7c542e8e7981b5ebf4f352b6bc",
+        "median_ms": [
+          16.6987,
+          22.4662,
+          8.42232
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      },
+      "tile": {
+        "probe_sha256": "a84316e63225cee68f98113beeb5e9ad364f132206b0db16a5b23e6903e723e3",
+        "median_ms": [
+          16.6928,
+          35.8594,
+          19.6392
+        ],
+        "rounds_including_first": 4,
+        "max_abs": [
+          6.42091e-05,
+          0.000149548,
+          8.51303e-05
+        ]
+      }
+    }
+  },
+  "max_abs_order": [
+    "self",
+    "cross",
+    "refine"
+  ]
+}
