@@ -195,8 +195,8 @@ int main(int argc, char** argv) {
                 [e setBytes:&G length:4 atIndex:8];
                 [e setBytes:&hb length:4 atIndex:9];
                 [e setBytes:&act length:4 atIndex:10];
-                [e dispatchThreadgroups:MTLSizeMake((n + 63) / 64, (m + 31) / 32, 1)
-                   threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+                [e dispatchThreadgroups:MTLSizeMake((n + 63) / 64, (m + 63) / 64, 1)
+                   threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
                 [e endEncoding];
             }
             [cmd commit];

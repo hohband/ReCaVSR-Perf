@@ -229,3 +229,124 @@ kernel void fdec_temporal_add_lr_late(
     float v = float(tp[m * (4 * FD) + tf * FD + d]) + float(ll[m * FD + d]);
     rh[(tf * M + m) * FD + d] = half(v);
 }
+
+// FlashDecoder-S local 24x24 windowed GQA attention (head_dim=64, 4 Q-heads per KV-head, T<=4).
+// Matches PyTorch flashdecoder_wan22.py _local_attention:
+//   dy in [-win_h/2, win_h/2), dx in [-win_w/2, win_w/2), clamped to [0, H) x [0, W).
+// 1 threadgroup = 128 threads (4 simdgroups = 4 Q-heads sharing 1 KV-head) x all T frames,
+// cooperatively caching 8 K/V keys in threadgroup memory (up to 16x K/V DRAM bandwidth reduction).
+kernel void fdec_local_gqa_attn_f16(
+    device const half* Q            [[buffer(0)]],
+    device const half* K            [[buffer(1)]],
+    device const half* V            [[buffer(2)]],
+    device half*       O            [[buffer(3)]],
+    constant uint32_t& T            [[buffer(4)]],
+    constant uint32_t& H            [[buffer(5)]],
+    constant uint32_t& W            [[buffer(6)]],
+    constant uint32_t& num_heads    [[buffer(7)]],
+    constant uint32_t& num_kv_heads [[buffer(8)]],
+    constant uint32_t& win_h        [[buffer(9)]],
+    constant uint32_t& win_w        [[buffer(10)]],
+    constant float&    scale        [[buffer(11)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint tid  [[thread_index_in_threadgroup]],
+    uint sgid [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]]
+) {
+    uint32_t HW = H * W;
+    uint32_t q_sp = tgid % HW;
+    uint32_t kvh = tgid / HW;
+    if (kvh >= num_kv_heads) return;
+
+    uint32_t gqa_ratio = num_heads / num_kv_heads; // 4 for FlashDecoder-S
+    uint32_t h = kvh * gqa_ratio + sgid;
+    bool active_head = (sgid < gqa_ratio && h < num_heads);
+
+    uint32_t qy = q_sp / W;
+    uint32_t qx = q_sp % W;
+
+    int y0 = max(0, int(qy) - int(win_h >> 1));
+    int y1 = min(int(H), int(qy) + int(win_h >> 1));
+    int x0 = max(0, int(qx) - int(win_w >> 1));
+    int x1 = min(int(W), int(qx) + int(win_w >> 1));
+    uint32_t wy = uint32_t(max(0, y1 - y0));
+    uint32_t wx = uint32_t(max(0, x1 - x0));
+    uint32_t sp_keys = wy * wx;
+    uint32_t total_keys = T * sp_keys;
+
+    float q0[4], q1[4], acc0[4], acc1[4], rmax[4], l_run[4];
+    for (uint32_t qt = 0; qt < T; ++qt) {
+        if (active_head) {
+            device const half* qp = Q + ((qt * HW + q_sp) * num_heads + h) * 64;
+            q0[qt] = float(qp[lane]);
+            q1[qt] = float(qp[lane + 32]);
+        } else {
+            q0[qt] = 0.0f;
+            q1[qt] = 0.0f;
+        }
+        acc0[qt] = 0.0f;
+        acc1[qt] = 0.0f;
+        rmax[qt] = -INFINITY;
+        l_run[qt] = 0.0f;
+    }
+
+    threadgroup half sh_k[8 * 64];
+    threadgroup half sh_v[8 * 64];
+    const float scale_log2 = scale * 1.4426950408889634f;
+
+    const uint32_t j_load = tid >> 4;         // 0..7
+    const uint32_t d4_load = (tid & 15u) << 2; // 0, 4, ..., 60
+
+    for (uint32_t base = 0; base < total_keys; base += 8) {
+        uint32_t n_k = min(8u, total_keys - base);
+        if (j_load < n_k) {
+            uint32_t idx = base + j_load;
+            uint32_t kt = idx / sp_keys;
+            uint32_t rem = idx % sp_keys;
+            uint32_t ky = uint32_t(y0) + rem / wx;
+            uint32_t kx = uint32_t(x0) + rem % wx;
+            uint32_t k_tok = kt * HW + ky * W + kx;
+            uint32_t kv_off = (k_tok * num_kv_heads + kvh) * 64 + d4_load;
+            *reinterpret_cast<threadgroup half4*>(sh_k + j_load * 64 + d4_load) =
+                *reinterpret_cast<device const half4*>(K + kv_off);
+            *reinterpret_cast<threadgroup half4*>(sh_v + j_load * 64 + d4_load) =
+                *reinterpret_cast<device const half4*>(V + kv_off);
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        if (active_head) {
+            for (uint32_t j = 0; j < n_k; ++j) {
+                float k0 = float(sh_k[j * 64 + lane]);
+                float k1 = float(sh_k[j * 64 + lane + 32]);
+                float v0 = float(sh_v[j * 64 + lane]);
+                float v1 = float(sh_v[j * 64 + lane + 32]);
+                for (uint32_t qt = 0; qt < T; ++qt) {
+                    float dot = simd_sum(q0[qt] * k0 + q1[qt] * k1);
+                    float s_log2 = dot * scale_log2;
+                    if (s_log2 > rmax[qt]) {
+                        float new_rmax = s_log2 + 32.0f;
+                        float alpha = (rmax[qt] == -INFINITY) ? 0.0f : exp2(rmax[qt] - new_rmax);
+                        l_run[qt] *= alpha;
+                        acc0[qt] *= alpha;
+                        acc1[qt] *= alpha;
+                        rmax[qt] = new_rmax;
+                    }
+                    float p = exp2(s_log2 - rmax[qt]);
+                    l_run[qt] += p;
+                    acc0[qt] += p * v0;
+                    acc1[qt] += p * v1;
+                }
+            }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+
+    if (active_head) {
+        for (uint32_t qt = 0; qt < T; ++qt) {
+            float inv_l = (l_run[qt] > 0.0f) ? (1.0f / l_run[qt]) : 0.0f;
+            device half* op = O + ((qt * HW + q_sp) * num_heads + h) * 64;
+            op[lane]      = half(acc0[qt] * inv_l);
+            op[lane + 32] = half(acc1[qt] * inv_l);
+        }
+    }
+}

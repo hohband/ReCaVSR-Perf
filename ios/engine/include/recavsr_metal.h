@@ -94,6 +94,20 @@ RecaVSRStatus recavsr_process_video_block(
     void* user_data
 );
 
+// Layer-major multi-tile batch inference:
+// Streams each of the 30 DiT layers ONCE across all tile_count tiles, cutting SSD I/O
+// and weight DRAM traffic by tile_count x while keeping activation memory bounded.
+RecaVSRStatus recavsr_process_tiles_batch(
+    RecaVSRContext* ctx,
+    const uint8_t* const* rgb_in_tiles,
+    uint32_t tile_count,
+    uint32_t padded_h,
+    uint32_t padded_w,
+    uint8_t* const* rgb_out_tiles,
+    RecaVSRProgressCallback cb,
+    void* user_data
+);
+
 // Internal smoke-test hook for validating Metal shaders & W4A16 dequant math.
 RecaVSRStatus recavsr_run_metal_smoke_test(
     const char* metallib_path,

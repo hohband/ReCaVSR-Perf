@@ -180,16 +180,16 @@ final class InferenceSession: ObservableObject {
                         guard let userData else { return }
                         let b = Unmanaged<ProgressBox>.fromOpaque(userData).takeUnretainedValue()
                         let stageStr = stageC.map { String(cString: $0) } ?? "DiT"
-                        let overallFrac = (Double(b.tileIdx) + Double(frac)) / Double(max(1, b.tileTotal))
+                        let overallFrac = Double(frac)
                         let elapsed = Date().timeIntervalSince(b.start)
                         let eta = (overallFrac > 0.05) ? elapsed * (1.0 - overallFrac) / overallFrac : nil
-                        let tNum = b.tileIdx + 1, tTot = b.tileTotal
+                        let tTot = b.tileTotal
                         let s = Int(step), tot = Int(total)
                         Task { @MainActor in
                             b.session?.progress = SRJobProgress(
-                                stage: "分片 \(tNum)/\(tTot) · \(stageStr) \(s)/\(tot)",
-                                currentStep: b.tileIdx * tot + s,
-                                totalSteps: tTot * tot,
+                                stage: "批处理 \(tTot) 分片 · \(stageStr) \(s)/\(tot)",
+                                currentStep: s,
+                                totalSteps: tot,
                                 fraction: overallFrac,
                                 elapsedSeconds: elapsed,
                                 estimatedRemainingSeconds: eta
@@ -197,34 +197,54 @@ final class InferenceSession: ObservableObject {
                         }
                     }
 
-                    for (ti, spec) in activeTiles.enumerated() {
-                        box.tileIdx = ti
-                        let tileIn = Self.cropTileRGB24(
+                    // Phase 2: Layer-major multi-tile batch execution (streams each DiT layer ONCE across all tiles).
+                    let tileBytes = tileSize * tileSize * 3
+                    var inTiles: [[UInt8]] = activeTiles.map { spec in
+                        Self.cropTileRGB24(
                             paddedRGB,
                             fullW: plan.padW,
                             originX: spec.originX,
                             originY: spec.originY,
                             tile: spec.size
                         )
-                        var tileOut = [UInt8](repeating: 0, count: spec.size * spec.size * 3)
-                        _ = recavsr_reset_stream(handle, UInt32(spec.size), UInt32(spec.size), seed)
-                        let rSt = tileIn.withUnsafeBufferPointer { inPtr in
-                            tileOut.withUnsafeMutableBufferPointer { outPtr in
-                                recavsr_process_video_block(
-                                    handle,
-                                    inPtr.baseAddress,
-                                    1,
-                                    UInt32(spec.size),
-                                    UInt32(spec.size),
-                                    1,
-                                    outPtr.baseAddress,
-                                    cb,
-                                    boxPtr
-                                )
+                    }
+                    var outFlat = [UInt8](repeating: 0, count: tileCount * tileBytes)
+                    _ = recavsr_reset_stream(handle, UInt32(tileSize), UInt32(tileSize), seed)
+
+                    // Flatten inputs for stable pointer array
+                    var inFlat = [UInt8]()
+                    inFlat.reserveCapacity(tileCount * tileBytes)
+                    for t in inTiles { inFlat.append(contentsOf: t) }
+                    inTiles.removeAll()
+
+                    let rSt: RecaVSRStatus = inFlat.withUnsafeBufferPointer { inBuf in
+                        outFlat.withUnsafeMutableBufferPointer { outBuf in
+                            var inPtrs: [UnsafePointer<UInt8>?] = (0..<tileCount).map { i in
+                                inBuf.baseAddress?.advanced(by: i * tileBytes)
+                            }
+                            var outPtrs: [UnsafeMutablePointer<UInt8>?] = (0..<tileCount).map { i in
+                                outBuf.baseAddress?.advanced(by: i * tileBytes)
+                            }
+                            return inPtrs.withUnsafeBufferPointer { inArr in
+                                outPtrs.withUnsafeBufferPointer { outArr in
+                                    recavsr_process_tiles_batch(
+                                        handle,
+                                        inArr.baseAddress,
+                                        UInt32(tileCount),
+                                        UInt32(tileSize),
+                                        UInt32(tileSize),
+                                        outArr.baseAddress,
+                                        cb,
+                                        boxPtr
+                                    )
+                                }
                             }
                         }
-                        if rSt != RECAVSR_OK { return rSt.rawValue }
-                        outputs.append((spec: spec, rgb: tileOut))
+                    }
+                    if rSt != RECAVSR_OK { return rSt.rawValue }
+                    for (ti, spec) in activeTiles.enumerated() {
+                        let start = ti * tileBytes
+                        outputs.append((spec: spec, rgb: Array(outFlat[start..<(start + tileBytes)])))
                     }
                     return RECAVSR_OK.rawValue
                 }

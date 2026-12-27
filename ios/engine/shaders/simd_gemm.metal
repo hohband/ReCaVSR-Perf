@@ -122,6 +122,8 @@ kernel void gemm_f16_simd(
 }
 
 // Fused W8A16-G128 dequant + tiled simdgroup_matrix GEMM (eliminates 84 MiB FP16 scratch):
+//   Tile: 64x64 output per threadgroup (8 simdgroups = 256 threads, arranged 4x2, each covers 16x32).
+//   2x higher weight reuse vs 32x64 tile, with 16 KB total threadgroup memory for high occupancy.
 //   X:      [M, K] half
 //   W_i8:   [N, K] int8
 //   scales: [N, ceil(K / group_size)] half
@@ -144,7 +146,7 @@ kernel void gemm_w8a16_simd(
     uint  sgid [[simdgroup_index_in_threadgroup]],
     uint  tid  [[thread_index_in_threadgroup]]
 ) {
-    constexpr uint BM = 32;
+    constexpr uint BM = 64;
     constexpr uint BN = 64;
     constexpr uint BK = 32;
 
@@ -152,57 +154,52 @@ kernel void gemm_w8a16_simd(
     uint n0 = tgid.x * BN;
     if (m0 >= M || n0 >= N) return;
 
-    uint sg_m = (sgid / 2) * 16;
-    uint sg_n = (sgid % 2) * 32;
+    uint sg_m = (sgid >> 1) * 16;   // 0, 16, 32, 48
+    uint sg_n = (sgid & 1u) * 32;   // 0, 32
     uint num_groups = (K + group_size - 1) / group_size;
 
-    threadgroup half sh_x[BM * BK];
-    threadgroup half sh_w[BN * BK];
+    threadgroup half sh_x[BM * BK]; // 4 KB
+    threadgroup half sh_w[BN * BK]; // 4 KB
 
     simdgroup_float8x8 acc00(0.0f), acc01(0.0f), acc02(0.0f), acc03(0.0f);
     simdgroup_float8x8 acc10(0.0f), acc11(0.0f), acc12(0.0f), acc13(0.0f);
 
-    const uint xr = tid >> 2;         // 0..31
-    const uint xc = (tid & 3) << 3;   // 0, 8, 16, 24
-    const uint wr = tid >> 1;         // 0..63
-    const uint wc = (tid & 1) << 4;   // 0, 16
+    // 256 threads = 64 rows x 4 chunks of 8 cols
+    const uint r_ld = tid >> 2;         // 0..63
+    const uint c_ld = (tid & 3u) << 3;  // 0, 8, 16, 24
 
     for (uint k0 = 0; k0 < K; k0 += BK) {
-        // Load X [32, 32]
-        uint gm = m0 + xr;
-        uint gkx = k0 + xc;
-        if (gm < M && gkx + 7 < K && ((K & 3u) == 0u)) {
-            device const half4* xp = reinterpret_cast<device const half4*>(X + gm * K + gkx);
-            threadgroup half4* sxp = reinterpret_cast<threadgroup half4*>(sh_x + xr * BK + xc);
+        // Load X [64, 32] (8 halves per thread)
+        uint gm = m0 + r_ld;
+        uint gk = k0 + c_ld;
+        if (gm < M && gk + 7 < K && ((K & 3u) == 0u)) {
+            device const half4* xp = reinterpret_cast<device const half4*>(X + gm * K + gk);
+            threadgroup half4* sxp = reinterpret_cast<threadgroup half4*>(sh_x + r_ld * BK + c_ld);
             sxp[0] = xp[0];
             sxp[1] = xp[1];
         } else {
             for (uint c = 0; c < 8; ++c) {
-                uint gk = gkx + c;
-                sh_x[xr * BK + xc + c] = (gm < M && gk < K) ? X[gm * K + gk] : half(0.0h);
+                uint gk_i = gk + c;
+                sh_x[r_ld * BK + c_ld + c] = (gm < M && gk_i < K) ? X[gm * K + gk_i] : half(0.0h);
             }
         }
 
-        // Load & dequantize W_i8 [64, 32] directly into threadgroup half sh_w.
-        // group_size (128) is a multiple of BK (32), so all 16 weights loaded by this thread share 1 scale.
-        uint gn = n0 + wr;
-        uint gkw = k0 + wc;
-        if (gn < N && gkw + 15 < K && ((K & 3u) == 0u)) {
-            half s = scales[gn * num_groups + (gkw / group_size)];
-            device const char4* wp = reinterpret_cast<device const char4*>(W_i8 + gn * K + gkw);
-            threadgroup half4* swp = reinterpret_cast<threadgroup half4*>(sh_w + wr * BK + wc);
+        // Load & dequantize W_i8 [64, 32] directly into threadgroup half sh_w (8 int8 per thread)
+        uint gn = n0 + r_ld;
+        if (gn < N && gk + 7 < K && ((K & 3u) == 0u)) {
+            half s = scales[gn * num_groups + (gk / group_size)];
+            device const char4* wp = reinterpret_cast<device const char4*>(W_i8 + gn * K + gk);
+            threadgroup half4* swp = reinterpret_cast<threadgroup half4*>(sh_w + r_ld * BK + c_ld);
             swp[0] = half4(wp[0]) * s;
             swp[1] = half4(wp[1]) * s;
-            swp[2] = half4(wp[2]) * s;
-            swp[3] = half4(wp[3]) * s;
         } else {
-            for (uint c = 0; c < 16; ++c) {
-                uint gk = gkw + c;
-                if (gn < N && gk < K) {
-                    half s = scales[gn * num_groups + (gk / group_size)];
-                    sh_w[wr * BK + wc + c] = half(W_i8[gn * K + gk]) * s;
+            for (uint c = 0; c < 8; ++c) {
+                uint gk_i = gk + c;
+                if (gn < N && gk_i < K) {
+                    half s = scales[gn * num_groups + (gk_i / group_size)];
+                    sh_w[r_ld * BK + c_ld + c] = half(W_i8[gn * K + gk_i]) * s;
                 } else {
-                    sh_w[wr * BK + wc + c] = half(0.0h);
+                    sh_w[r_ld * BK + c_ld + c] = half(0.0h);
                 }
             }
         }
@@ -228,33 +225,41 @@ kernel void gemm_w8a16_simd(
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
 
-    threadgroup float sh_out[BM * BN];
-    simdgroup_store(acc00, sh_out + (sg_m + 0) * BN + (sg_n + 0),  BN);
-    simdgroup_store(acc01, sh_out + (sg_m + 0) * BN + (sg_n + 8),  BN);
-    simdgroup_store(acc02, sh_out + (sg_m + 0) * BN + (sg_n + 16), BN);
-    simdgroup_store(acc03, sh_out + (sg_m + 0) * BN + (sg_n + 24), BN);
-    simdgroup_store(acc10, sh_out + (sg_m + 8) * BN + (sg_n + 0),  BN);
-    simdgroup_store(acc11, sh_out + (sg_m + 8) * BN + (sg_n + 8),  BN);
-    simdgroup_store(acc12, sh_out + (sg_m + 8) * BN + (sg_n + 16), BN);
-    simdgroup_store(acc13, sh_out + (sg_m + 8) * BN + (sg_n + 24), BN);
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-
-    for (uint idx = tid; idx < BM * BN; idx += 128) {
-        uint r = idx / BN;
-        uint c = idx % BN;
-        uint gm = m0 + r;
-        uint gn = n0 + c;
-        if (gm < M && gn < N) {
-            float v = sh_out[idx];
-            if (has_bias != 0) v += float(bias[gn]);
-            if (act_mode == 1) {
-                float inner = clamp(0.7978845608f * (v + 0.044715f * v * v * v), -15.0f, 15.0f);
-                v = 0.5f * v * (1.0f + tanh(inner));
-            } else if (act_mode == 2) {
-                v = v / (1.0f + exp(-v));
-            }
-            Y[gm * N + gn] = half(v);
+    // Two-pass store through compact 8 KB sh_out[32 * 64] (keeps total TG mem at 16 KB)
+    threadgroup float sh_out[32 * BN];
+    for (uint half_idx = 0; half_idx < 2; ++half_idx) {
+        uint row_base = half_idx * 32;
+        if (sg_m >= row_base && sg_m < row_base + 32) {
+            uint lm = sg_m - row_base;
+            simdgroup_store(acc00, sh_out + (lm + 0) * BN + (sg_n + 0),  BN);
+            simdgroup_store(acc01, sh_out + (lm + 0) * BN + (sg_n + 8),  BN);
+            simdgroup_store(acc02, sh_out + (lm + 0) * BN + (sg_n + 16), BN);
+            simdgroup_store(acc03, sh_out + (lm + 0) * BN + (sg_n + 24), BN);
+            simdgroup_store(acc10, sh_out + (lm + 8) * BN + (sg_n + 0),  BN);
+            simdgroup_store(acc11, sh_out + (lm + 8) * BN + (sg_n + 8),  BN);
+            simdgroup_store(acc12, sh_out + (lm + 8) * BN + (sg_n + 16), BN);
+            simdgroup_store(acc13, sh_out + (lm + 8) * BN + (sg_n + 24), BN);
         }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        for (uint idx = tid; idx < 32 * BN; idx += 256) {
+            uint r = idx / BN;
+            uint c = idx % BN;
+            uint gm = m0 + row_base + r;
+            uint gn = n0 + c;
+            if (gm < M && gn < N) {
+                float v = sh_out[idx];
+                if (has_bias != 0) v += float(bias[gn]);
+                if (act_mode == 1) {
+                    float inner = clamp(0.7978845608f * (v + 0.044715f * v * v * v), -15.0f, 15.0f);
+                    v = 0.5f * v * (1.0f + tanh(inner));
+                } else if (act_mode == 2) {
+                    v = v / (1.0f + exp(-v));
+                }
+                Y[gm * N + gn] = half(v);
+            }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
     }
 }
 
