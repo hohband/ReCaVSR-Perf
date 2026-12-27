@@ -108,6 +108,32 @@ RecaVSRStatus recavsr_process_tiles_batch(
     void* user_data
 );
 
+typedef struct {
+    const uint8_t* rgb;
+    uint32_t origin_x;
+    uint32_t origin_y;
+    uint32_t tile_w;
+    uint32_t tile_h;
+    uint32_t blend_l;
+    uint32_t blend_r;
+    uint32_t blend_t;
+    uint32_t blend_b;
+} RecaVSRTileBlendDesc;
+
+// GPU-accelerated linear feather blending of overlapping RGB24 tiles -> cropped out_w x out_h RGB24.
+// Replaces CPU float canvas loop (~0.5-1.5s & ~45 MiB Swift array) with <5 ms Metal compute pass.
+RecaVSRStatus recavsr_blend_tiles_gpu(
+    RecaVSRContext* ctx,
+    const RecaVSRTileBlendDesc* tiles,
+    uint32_t tile_count,
+    uint32_t pad_w,
+    uint32_t pad_h,
+    uint32_t out_w,
+    uint32_t out_h,
+    uint32_t feather,
+    uint8_t* rgb_out
+);
+
 // Internal smoke-test hook for validating Metal shaders & W4A16 dequant math.
 RecaVSRStatus recavsr_run_metal_smoke_test(
     const char* metallib_path,

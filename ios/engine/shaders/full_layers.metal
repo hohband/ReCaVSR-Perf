@@ -306,6 +306,128 @@ kernel void paired_local_attn_f16(
     }
 }
 
+// Tiled multi-Q DiT local spatial self-attention (head_dim=128, 4 adjacent Q-tokens per threadgroup).
+// Supports both single-frame (T_q=T_kv=1) and streaming video KV-cache (T_kv >= T_q)!
+// Cooperatively caches 4 K/V tokens in threadgroup memory -> 4x fewer K/V DRAM reads.
+kernel void paired_local_attn_tiled_d128_f16(
+    device const half* Q         [[buffer(0)]], // [T_q * H * W, num_heads, 128]
+    device const half* K         [[buffer(1)]], // [T_kv * H * W, num_heads, 128]
+    device const half* V         [[buffer(2)]], // [T_kv * H * W, num_heads, 128]
+    device half*       O         [[buffer(3)]], // [T_q * H * W, num_heads, 128]
+    constant uint32_t& T_q       [[buffer(4)]],
+    constant uint32_t& T_kv      [[buffer(5)]],
+    constant uint32_t& H         [[buffer(6)]],
+    constant uint32_t& W         [[buffer(7)]],
+    constant uint32_t& num_heads [[buffer(8)]],
+    constant uint32_t& win_h     [[buffer(9)]],
+    constant uint32_t& win_w     [[buffer(10)]],
+    constant float&    scale     [[buffer(11)]],
+    uint3 tgid [[threadgroup_position_in_grid]], // (qx_block_of_4, qy + qt*H, head)
+    uint  tid  [[thread_index_in_threadgroup]],
+    uint  sgid [[simdgroup_index_in_threadgroup]],
+    uint  lane [[thread_index_in_simdgroup]]
+) {
+    uint32_t h = tgid.z;
+    uint32_t qy_all = tgid.y;
+    uint32_t qt = qy_all / H;
+    uint32_t qy = qy_all % H;
+    uint32_t qx0 = tgid.x * 4u;
+    uint32_t qx = qx0 + sgid;
+    if (h >= num_heads || qt >= T_q) return;
+
+    uint32_t HW = H * W;
+    bool active = (qx < W);
+    uint32_t q_tok = qt * HW + qy * W + qx;
+
+    uint32_t wh = min(win_h, H);
+    uint32_t ww = min(win_w, W);
+    uint32_t top = uint32_t(min(max(int(qy) - int(wh >> 1), 0), int(H - wh)));
+    // Per-lane window left bound, plus union [left_min, right_max) across the 4 Q-tokens
+    uint32_t left_lane = uint32_t(min(max(int(qx) - int(ww >> 1), 0), int(W - ww)));
+    uint32_t left_min  = uint32_t(min(max(int(qx0) - int(ww >> 1), 0), int(W - ww)));
+    uint32_t qx_last   = min(qx0 + 3u, W - 1u);
+    uint32_t right_max = uint32_t(min(max(int(qx_last) - int(ww >> 1), 0), int(W - ww))) + ww;
+    uint32_t wx_union  = right_max - left_min;
+    uint32_t sp_keys   = wh * wx_union;
+    uint32_t total_keys = T_kv * sp_keys;
+
+    float q0 = 0.0f, q1 = 0.0f, q2 = 0.0f, q3 = 0.0f;
+    if (active) {
+        device const half* qp = Q + (q_tok * num_heads + h) * 128u;
+        q0 = float(qp[lane]);
+        q1 = float(qp[lane + 32u]);
+        q2 = float(qp[lane + 64u]);
+        q3 = float(qp[lane + 96u]);
+    }
+
+    float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+    float rmax = -INFINITY;
+    float l_run = 0.0f;
+    const float scale_log2 = scale * 1.4426950408889634f;
+
+    threadgroup half sh_k[4 * 128];
+    threadgroup half sh_v[4 * 128];
+    threadgroup uint32_t sh_kx[4];
+    const uint32_t j_ld = tid >> 5;          // 0..3
+    const uint32_t d4_ld = (tid & 31u) << 2; // 0, 4, ..., 124
+
+    for (uint32_t base = 0; base < total_keys; base += 4u) {
+        uint32_t nk = min(4u, total_keys - base);
+        if (j_ld < nk) {
+            uint32_t idx = base + j_ld;
+            uint32_t kt = idx / sp_keys;
+            uint32_t rem = idx % sp_keys;
+            uint32_t ky = top + rem / wx_union;
+            uint32_t kx = left_min + rem % wx_union;
+            if (d4_ld == 0u) sh_kx[j_ld] = kx;
+            uint32_t k_tok = kt * HW + ky * W + kx;
+            uint32_t kv_off = (k_tok * num_heads + h) * 128u + d4_ld;
+            *reinterpret_cast<threadgroup half4*>(sh_k + j_ld * 128u + d4_ld) =
+                *reinterpret_cast<device const half4*>(K + kv_off);
+            *reinterpret_cast<threadgroup half4*>(sh_v + j_ld * 128u + d4_ld) =
+                *reinterpret_cast<device const half4*>(V + kv_off);
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        if (active) {
+            for (uint32_t j = 0; j < nk; ++j) {
+                uint32_t kx = sh_kx[j];
+                if (kx < left_lane || kx >= left_lane + ww) continue;
+                threadgroup const half* kp = sh_k + j * 128u;
+                float partial = q0 * float(kp[lane])
+                              + q1 * float(kp[lane + 32u])
+                              + q2 * float(kp[lane + 64u])
+                              + q3 * float(kp[lane + 96u]);
+                float s_log2 = simd_sum(partial) * scale_log2;
+                if (s_log2 > rmax) {
+                    float new_rmax = s_log2 + 32.0f;
+                    float alpha = (rmax == -INFINITY) ? 0.0f : exp2(rmax - new_rmax);
+                    l_run *= alpha;
+                    a0 *= alpha; a1 *= alpha; a2 *= alpha; a3 *= alpha;
+                    rmax = new_rmax;
+                }
+                float p = exp2(s_log2 - rmax);
+                l_run += p;
+                threadgroup const half* vp = sh_v + j * 128u;
+                a0 += p * float(vp[lane]);
+                a1 += p * float(vp[lane + 32u]);
+                a2 += p * float(vp[lane + 64u]);
+                a3 += p * float(vp[lane + 96u]);
+            }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+
+    if (active) {
+        float inv_l = (l_run > 0.0f) ? (1.0f / l_run) : 0.0f;
+        device half* op = O + (q_tok * num_heads + h) * 128u;
+        op[lane]       = half(a0 * inv_l);
+        op[lane + 32u] = half(a1 * inv_l);
+        op[lane + 64u] = half(a2 * inv_l);
+        op[lane + 96u] = half(a3 * inv_l);
+    }
+}
+
 // Affine LayerNorm (used by DiT norm2 before cross-attention)
 kernel void layernorm_affine_f16(
     device const half* x      [[buffer(0)]],

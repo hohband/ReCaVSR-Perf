@@ -102,7 +102,7 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showSettings) {
-                SettingsSheet(colorFix: $config.colorFix, previewOnly: $config.previewOnly)
+                SettingsSheet(colorFix: $config.colorFix)
             }
             .fileImporter(
                 isPresented: $showFileImporter,
@@ -138,29 +138,6 @@ struct ContentView: View {
                 controlsCard
 
                 primaryActionButton
-
-                if let demoLR = UIImage(named: "demo_b0_lr"),
-                   let demoSR = UIImage(named: "demo_b0_sr") {
-                    Button {
-                        result = EnhancedResult(
-                            mediaKind: .image,
-                            beforeImage: demoLR,
-                            afterImage: demoSR,
-                            originalSizeText: "160×120",
-                            enhancedSizeText: "640×480",
-                            scaleLabel: "4×",
-                            elapsedSeconds: 7.96,
-                            videoURL: nil,
-                            modeNote: "真实 ReCaVSR Metal 引擎输出（B0 golden latent + FlashDecoder-S 12+2 层解码，7.96s @ Apple M5）。拖动滑块对比斜带锯齿与文字锐度！"
-                        )
-                    } label: {
-                        Label("查看 ReCaVSR 4× 真实解码样张对比", systemImage: "sparkles.rectangle.stack")
-                            .font(.subheadline.weight(.medium))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                }
 
                 if let toastMessage {
                     Label(toastMessage, systemImage: "checkmark.circle.fill")
@@ -266,7 +243,7 @@ struct ContentView: View {
                 VStack(spacing: 6) {
                     Text("让照片与视频更清晰")
                         .font(.title3.weight(.bold))
-                    Text("从相册或文件夹选择素材，支持 2× / 4× 超分辨率增强与前后对比")
+                    Text("从相册或文件夹选择素材，支持 1× / 2× / 4× 增强与前后对比")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -336,7 +313,7 @@ struct ContentView: View {
                         VStack(spacing: 2) {
                             Text(s.label)
                                 .font(.headline.weight(.bold))
-                            Text(s == .x2 ? "快速均衡" : "极致清晰")
+                            Text(s.subtitle)
                                 .font(.caption2)
                                 .opacity(active ? 0.9 : 0.7)
                         }
@@ -363,33 +340,6 @@ struct ContentView: View {
                     }
                 }
                 .labelsHidden()
-            }
-
-            Divider()
-
-            HStack {
-                Label("分片尺寸", systemImage: "square.grid.2x2")
-                    .font(.subheadline)
-                Spacer()
-                Picker("分片尺寸", selection: $config.tileSize) {
-                    Text("512").tag(512)
-                    Text("768").tag(768)
-                    Text("1024").tag(1024)
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 210)
-            }
-
-            Divider()
-
-            Toggle(isOn: $config.previewOnly) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("仅处理中心分片（快速预览）")
-                        .font(.subheadline)
-                    Text("关闭则自动分片（\(config.tileSize)×\(config.tileSize)）并 96px 羽化无缝拼接")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
             }
         }
         .padding(16)
@@ -575,7 +525,7 @@ struct ContentView: View {
         toastMessage = nil
 
         guard let pkgURL = modelManager.packageURL else {
-            saveError = "请先在右上角「设置」中导入 recavsr_ios_v2_hybrid.bin 模型包后再运行真实推理。"
+            saveError = "请先在右上角「设置」中导入 recavsr_ios_v3_sub3g.bin 模型包后再运行真实推理。"
             return
         }
 
@@ -601,9 +551,8 @@ struct ContentView: View {
             kind = .video
         }
 
-        // Use overlapping 512/768/1024 tiles + 96 px feather blending (matching sr_image_tiled.py).
-        // Toggle "快速预览模式" in Settings to run only the center tile for fast verification.
-        let tileSize = config.tileSize
+        // Automatically pick the largest safe tile size based on available memory.
+        let tileSize = session.selectMaxSafeTileSize()
         let srcW = max(1, Int((inputImage.size.width * inputImage.scale).rounded()))
         let srcH = max(1, Int((inputImage.size.height * inputImage.scale).rounded()))
         let plan = ImageTilePipeline.buildPlan(
@@ -613,8 +562,7 @@ struct ContentView: View {
             tileSize: tileSize,
             minOverlap: SRConstants.defaultMinOverlap
         )
-        let previewSingle = config.previewOnly
-        let plannedTiles = previewSingle ? 1 : plan.tiles.count
+        let plannedTiles = plan.tiles.count
         isProcessing = true
         processingText = "正在启动分片推理（共 \(plannedTiles) 片）…"
 
@@ -626,7 +574,7 @@ struct ContentView: View {
                 tileSize: tileSize,
                 minOverlap: SRConstants.defaultMinOverlap,
                 feather: SRConstants.defaultFeather,
-                previewSingleTile: previewSingle,
+                previewSingleTile: false,
                 seed: config.seed
             )
             isProcessing = false
@@ -640,8 +588,7 @@ struct ContentView: View {
                 elapsedSeconds: out.elapsed,
                 videoURL: videoURL,
                 modeNote: String(
-                    format: "真实 ReCaVSR 45 层分片推理完成（%@%d 个 %d×%d 分片 + 96px 羽化拼接，耗时 %.1fs）。",
-                    previewSingle ? "中心单分片预览 · " : "",
+                    format: "真实 ReCaVSR 45 层分片推理完成（%d 个 %d×%d 自动分片 + 96px 羽化拼接，耗时 %.1fs）。",
                     out.tileCount,
                     tileSize,
                     tileSize,

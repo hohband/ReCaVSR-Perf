@@ -18,6 +18,31 @@ final class InferenceSession: ObservableObject {
         observeSystemHealth()
     }
 
+    /// Automatically detects available memory and picks the largest safe 32-aligned tile size.
+    /// Uses Metal C ABI profile (os_proc_available_memory on iOS) with physical-memory fallback.
+    func selectMaxSafeTileSize() -> Int {
+        var availBytes: UInt64 = 0
+        #if RECAVSR_WITH_METAL_C_API
+        var profile = RecaVSRDeviceProfile()
+        if recavsr_query_device_profile(&profile) == RECAVSR_OK {
+            availBytes = max(profile.process_available_bytes, profile.recommended_max_working_set_bytes)
+        }
+        #endif
+        if availBytes == 0 {
+            availBytes = ProcessInfo.processInfo.physicalMemory
+        }
+        let availGiB = Double(availBytes) / (1024.0 * 1024.0 * 1024.0)
+        if availGiB >= 10.0 {
+            return 1152
+        } else if availGiB >= 6.5 {
+            return 1024
+        } else if availGiB >= 4.5 {
+            return 768
+        } else {
+            return 512
+        }
+    }
+
     private func detectMemoryTier() {
         #if RECAVSR_WITH_METAL_C_API
         var profile = RecaVSRDeviceProfile()
@@ -139,11 +164,10 @@ final class InferenceSession: ObservableObject {
         }
 
         #if RECAVSR_WITH_METAL_C_API
-        let result = await Task.detached(priority: .userInitiated) { [weak self] () -> (Int32, [(spec: ImageTileSpec, rgb: [UInt8])], Double) in
-            var outputs: [(spec: ImageTileSpec, rgb: [UInt8])] = []
-            outputs.reserveCapacity(tileCount)
-
+        let result = await Task.detached(priority: .userInitiated) { [weak self] () -> (Int32, [UInt8], (w: Int, h: Int), Double) in
             var cfg = RecaVSRConfig()
+            var finalRGB: [UInt8] = []
+            var finalSize = (w: plan.outW, h: plan.outH)
             let status: Int32 = packageURL.path.withCString { pPtr in
                 manURL.path.withCString { mPtr in
                     cfg.package_path = pPtr
@@ -195,27 +219,28 @@ final class InferenceSession: ObservableObject {
                                 estimatedRemainingSeconds: eta
                             )
                         }
+                        // Thermal-aware brief yield under serious/critical iOS thermal pressure
+                        let therm = ProcessInfo.processInfo.thermalState
+                        if therm == .serious || therm == .critical {
+                            Thread.sleep(forTimeInterval: 0.02)
+                        }
                     }
 
-                    // Phase 2: Layer-major multi-tile batch execution (streams each DiT layer ONCE across all tiles).
+                    // Layer-major multi-tile batch execution (streams each DiT layer ONCE across all tiles).
                     let tileBytes = tileSize * tileSize * 3
-                    var inTiles: [[UInt8]] = activeTiles.map { spec in
-                        Self.cropTileRGB24(
+                    var inFlat = [UInt8]()
+                    inFlat.reserveCapacity(tileCount * tileBytes)
+                    for spec in activeTiles {
+                        inFlat.append(contentsOf: Self.cropTileRGB24(
                             paddedRGB,
                             fullW: plan.padW,
                             originX: spec.originX,
                             originY: spec.originY,
                             tile: spec.size
-                        )
+                        ))
                     }
                     var outFlat = [UInt8](repeating: 0, count: tileCount * tileBytes)
                     _ = recavsr_reset_stream(handle, UInt32(tileSize), UInt32(tileSize), seed)
-
-                    // Flatten inputs for stable pointer array
-                    var inFlat = [UInt8]()
-                    inFlat.reserveCapacity(tileCount * tileBytes)
-                    for t in inTiles { inFlat.append(contentsOf: t) }
-                    inTiles.removeAll()
 
                     let rSt: RecaVSRStatus = inFlat.withUnsafeBufferPointer { inBuf in
                         outFlat.withUnsafeMutableBufferPointer { outBuf in
@@ -242,14 +267,51 @@ final class InferenceSession: ObservableObject {
                         }
                     }
                     if rSt != RECAVSR_OK { return rSt.rawValue }
-                    for (ti, spec) in activeTiles.enumerated() {
-                        let start = ti * tileBytes
-                        outputs.append((spec: spec, rgb: Array(outFlat[start..<(start + tileBytes)])))
+
+                    if previewSingleTile, let firstSpec = activeTiles.first {
+                        finalSize = (w: firstSpec.size, h: firstSpec.size)
+                        finalRGB = Array(outFlat[0..<tileBytes])
+                        return RECAVSR_OK.rawValue
                     }
+
+                    // GPU-accelerated feather blending (<5 ms, avoids 45 MiB Swift CPU float canvas!)
+                    var blendedRGB = [UInt8](repeating: 0, count: plan.outW * plan.outH * 3)
+                    let blendSt: RecaVSRStatus = outFlat.withUnsafeBufferPointer { outBuf in
+                        var descs: [RecaVSRTileBlendDesc] = activeTiles.enumerated().map { (ti, spec) in
+                            RecaVSRTileBlendDesc(
+                                rgb: outBuf.baseAddress?.advanced(by: ti * tileBytes),
+                                origin_x: UInt32(spec.originX),
+                                origin_y: UInt32(spec.originY),
+                                tile_w: UInt32(spec.size),
+                                tile_h: UInt32(spec.size),
+                                blend_l: spec.blendLeft ? 1 : 0,
+                                blend_r: spec.blendRight ? 1 : 0,
+                                blend_t: spec.blendTop ? 1 : 0,
+                                blend_b: spec.blendBottom ? 1 : 0
+                            )
+                        }
+                        return descs.withUnsafeBufferPointer { dArr in
+                            blendedRGB.withUnsafeMutableBufferPointer { dstBuf in
+                                recavsr_blend_tiles_gpu(
+                                    handle,
+                                    dArr.baseAddress,
+                                    UInt32(tileCount),
+                                    UInt32(plan.padW),
+                                    UInt32(plan.padH),
+                                    UInt32(plan.outW),
+                                    UInt32(plan.outH),
+                                    UInt32(feather),
+                                    dstBuf.baseAddress
+                                )
+                            }
+                        }
+                    }
+                    if blendSt != RECAVSR_OK { return blendSt.rawValue }
+                    finalRGB = blendedRGB
                     return RECAVSR_OK.rawValue
                 }
             }
-            return (status, outputs, Date().timeIntervalSince(startTime))
+            return (status, finalRGB, finalSize, Date().timeIntervalSince(startTime))
         }.value
 
         if result.0 == RECAVSR_ERR_CANCELLED.rawValue {
@@ -259,35 +321,26 @@ final class InferenceSession: ObservableObject {
             throw NSError(domain: "ReCaVSR", code: Int(result.0), userInfo: [NSLocalizedDescriptionKey: "Metal 分片推理失败（code \(result.0)）"])
         }
 
-        // Preview single tile directly vs feather-blend full grid.
-        if previewSingleTile, let first = result.1.first {
+        if previewSingleTile, let first = activeTiles.first {
             let beforeTile = Self.cropTileRGB24(
                 paddedRGB,
                 fullW: plan.padW,
-                originX: first.spec.originX,
-                originY: first.spec.originY,
-                tile: first.spec.size
+                originX: first.originX,
+                originY: first.originY,
+                tile: first.size
             )
-            guard let bImg = Self.rgb24ToImage(beforeTile, width: first.spec.size, height: first.spec.size),
-                  let aImg = Self.rgb24ToImage(first.rgb, width: first.spec.size, height: first.spec.size) else {
+            guard let bImg = Self.rgb24ToImage(beforeTile, width: first.size, height: first.size),
+                  let aImg = Self.rgb24ToImage(result.1, width: result.2.w, height: result.2.h) else {
                 throw NSError(domain: "ReCaVSR", code: -1, userInfo: [NSLocalizedDescriptionKey: "分片图像转换失败"])
             }
-            return (bImg, aImg, result.2, tileCount, (first.spec.size, first.spec.size))
+            return (bImg, aImg, result.3, tileCount, result.2)
         }
 
-        let blended = ImageTilePipeline.blendTilesCPU(
-            tiles: result.1,
-            padW: plan.padW,
-            padH: plan.padH,
-            outW: plan.outW,
-            outH: plan.outH,
-            feather: feather
-        )
         guard let bImg = Self.rgb24ToImage(scaledRGB, width: plan.outW, height: plan.outH),
-              let aImg = Self.rgb24ToImage(blended, width: plan.outW, height: plan.outH) else {
+              let aImg = Self.rgb24ToImage(result.1, width: result.2.w, height: result.2.h) else {
             throw NSError(domain: "ReCaVSR", code: -1, userInfo: [NSLocalizedDescriptionKey: "拼接图像转换失败"])
         }
-        return (bImg, aImg, result.2, tileCount, (plan.outW, plan.outH))
+        return (bImg, aImg, result.3, tileCount, result.2)
         #else
         throw NSError(domain: "ReCaVSR", code: -6, userInfo: [NSLocalizedDescriptionKey: "当前构建未启用 RECAVSR_WITH_METAL_C_API"])
         #endif

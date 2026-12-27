@@ -197,3 +197,27 @@ kernel void feather_accumulate_rgb(
     canvas[dst_idx + 2] += float(tile_rgb[src_idx + 2]) * w;
     weight_buf[dst_px]  += w;
 }
+
+// Finalize accumulated feather canvas -> cropped RGB24 uint8 output [out_h, out_w, 3]
+kernel void normalize_canvas_to_rgb_u8(
+    device const float* canvas     [[buffer(0)]],
+    device const float* weight_buf [[buffer(1)]],
+    device uchar*       rgb_out    [[buffer(2)]],
+    constant uint32_t&  canvas_w   [[buffer(3)]],
+    constant uint32_t&  out_w      [[buffer(4)]],
+    constant uint32_t&  out_h      [[buffer(5)]],
+    uint2 gid [[thread_position_in_grid]]
+) {
+    uint32_t x = gid.x;
+    uint32_t y = gid.y;
+    if (x >= out_w || y >= out_h) return;
+
+    uint32_t src_px = y * canvas_w + x;
+    float w = weight_buf[src_px];
+    float inv = (w > 0.0f) ? (1.0f / w) : 0.0f;
+    uint32_t src_idx = src_px * 3;
+    uint32_t dst_idx = (y * out_w + x) * 3;
+    rgb_out[dst_idx + 0] = uchar(clamp(round(canvas[src_idx + 0] * inv), 0.0f, 255.0f));
+    rgb_out[dst_idx + 1] = uchar(clamp(round(canvas[src_idx + 1] * inv), 0.0f, 255.0f));
+    rgb_out[dst_idx + 2] = uchar(clamp(round(canvas[src_idx + 2] * inv), 0.0f, 255.0f));
+}

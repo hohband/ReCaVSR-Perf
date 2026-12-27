@@ -35,6 +35,7 @@ final class ModelManager: ObservableObject {
 
         let candidates = [
             dir.appendingPathComponent(SRConstants.expectedPackageName),
+            dir.appendingPathComponent(SRConstants.legacyV2PackageName),
             dir.appendingPathComponent(SRConstants.legacyV1PackageName),
         ]
         for binURL in candidates {
@@ -59,14 +60,20 @@ final class ModelManager: ObservableObject {
         return 0
     }
 
-    /// Import a user-provided recavsr_ios_v2_hybrid.bin (or legacy v1) from Files app / AirDrop / Finder.
+    /// Import a user-provided recavsr_ios_v3_sub3g.bin (or legacy v2_hybrid / v1) from Files app / AirDrop / Finder.
     func importLocalFile(from sourceURL: URL) async {
         let accessing = sourceURL.startAccessingSecurityScopedResource()
         defer { if accessing { sourceURL.stopAccessingSecurityScopedResource() } }
 
-        let targetName = (sourceURL.lastPathComponent == SRConstants.legacyV1PackageName)
-            ? SRConstants.legacyV1PackageName
-            : SRConstants.expectedPackageName
+        let targetName: String
+        switch sourceURL.lastPathComponent {
+        case SRConstants.legacyV2PackageName:
+            targetName = SRConstants.legacyV2PackageName
+        case SRConstants.legacyV1PackageName:
+            targetName = SRConstants.legacyV1PackageName
+        default:
+            targetName = SRConstants.expectedPackageName
+        }
         let dstURL = modelsDirectory.appendingPathComponent(targetName)
         do {
             try fm.createDirectory(at: modelsDirectory, withIntermediateDirectories: true)

@@ -6,7 +6,6 @@ struct SettingsSheet: View {
     @EnvironmentObject private var session: InferenceSession
 
     @Binding var colorFix: SRColorFix
-    @Binding var previewOnly: Bool
     @State private var showFileImporter = false
 
     var body: some View {
@@ -22,7 +21,7 @@ struct SettingsSheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("未导入 ReCaVSR 模型")
                                     .font(.subheadline.weight(.semibold))
-                                Text("可从「文件」App 导入 recavsr_ios_v2_hybrid.bin（3.73 GiB，兼容 v1）")
+                                Text("可从「文件」App 导入 recavsr_ios_v3_sub3g.bin（3.00 GiB，兼容 v2 / v1）")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -70,7 +69,7 @@ struct SettingsSheet: View {
                             Text(c.label).tag(c)
                         }
                     }
-                    Toggle("快速预览模式（视频仅处理前段）", isOn: $previewOnly)
+                    LabeledContent("自动分片", value: "\(session.selectMaxSafeTileSize())×\(session.selectMaxSafeTileSize())")
                     LabeledContent("设备档位", value: session.memoryTier.displayName)
                 }
 
