@@ -364,6 +364,33 @@ struct ContentView: View {
                 }
                 .labelsHidden()
             }
+
+            Divider()
+
+            HStack {
+                Label("分片尺寸", systemImage: "square.grid.2x2")
+                    .font(.subheadline)
+                Spacer()
+                Picker("分片尺寸", selection: $config.tileSize) {
+                    Text("512").tag(512)
+                    Text("768").tag(768)
+                    Text("1024").tag(1024)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 210)
+            }
+
+            Divider()
+
+            Toggle(isOn: $config.previewOnly) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("仅处理中心分片（快速预览）")
+                        .font(.subheadline)
+                    Text("关闭则自动分片（\(config.tileSize)×\(config.tileSize)）并 96px 羽化无缝拼接")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -574,22 +601,32 @@ struct ContentView: View {
             kind = .video
         }
 
-        // Preserve input aspect ratio and snap both sides to multiples of 32 (max edge 512 for simulator responsiveness).
-        let rawW = max(1.0, inputImage.size.width * inputImage.scale)
-        let rawH = max(1.0, inputImage.size.height * inputImage.scale)
-        let maxEdge = 512.0
-        let fitScale = min(1.0, maxEdge / max(rawW, rawH))
-        let targetW = max(64, ImageTilePipeline.alignUp(Int((rawW * fitScale).rounded())))
-        let targetH = max(64, ImageTilePipeline.alignUp(Int((rawH * fitScale).rounded())))
+        // Use overlapping 512/768/1024 tiles + 96 px feather blending (matching sr_image_tiled.py).
+        // Toggle "快速预览模式" in Settings to run only the center tile for fast verification.
+        let tileSize = config.tileSize
+        let srcW = max(1, Int((inputImage.size.width * inputImage.scale).rounded()))
+        let srcH = max(1, Int((inputImage.size.height * inputImage.scale).rounded()))
+        let plan = ImageTilePipeline.buildPlan(
+            inputWidth: srcW,
+            inputHeight: srcH,
+            scale: config.scale,
+            tileSize: tileSize,
+            minOverlap: SRConstants.defaultMinOverlap
+        )
+        let previewSingle = config.previewOnly
+        let plannedTiles = previewSingle ? 1 : plan.tiles.count
         isProcessing = true
-        processingText = "正在启动真实 ReCaVSR 推理…"
+        processingText = "正在启动分片推理（共 \(plannedTiles) 片）…"
 
         do {
-            let out = try await session.runRealSuperResolution(
+            let out = try await session.runTiledSuperResolution(
                 packageURL: pkgURL,
                 inputImage: inputImage,
-                targetWidth: targetW,
-                targetHeight: targetH,
+                scale: config.scale,
+                tileSize: tileSize,
+                minOverlap: SRConstants.defaultMinOverlap,
+                feather: SRConstants.defaultFeather,
+                previewSingleTile: previewSingle,
                 seed: config.seed
             )
             isProcessing = false
@@ -597,12 +634,19 @@ struct ContentView: View {
                 mediaKind: kind,
                 beforeImage: out.before,
                 afterImage: out.after,
-                originalSizeText: "\(origSizeText) (输入 \(targetW)×\(targetH))",
-                enhancedSizeText: "\(targetW)×\(targetH)",
+                originalSizeText: origSizeText,
+                enhancedSizeText: "\(out.outSize.w)×\(out.outSize.h)",
                 scaleLabel: config.scale.label,
                 elapsedSeconds: out.elapsed,
                 videoURL: videoURL,
-                modeNote: String(format: "真实 ReCaVSR 45 层 Metal 推理完成（LQ4xProj + DiT 30L W8A16-G128 + FlashDecoder-S 12+2L，耗时 %.1fs）。", out.elapsed)
+                modeNote: String(
+                    format: "真实 ReCaVSR 45 层分片推理完成（%@%d 个 %d×%d 分片 + 96px 羽化拼接，耗时 %.1fs）。",
+                    previewSingle ? "中心单分片预览 · " : "",
+                    out.tileCount,
+                    tileSize,
+                    tileSize,
+                    out.elapsed
+                )
             )
         } catch {
             isProcessing = false

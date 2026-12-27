@@ -36,7 +36,7 @@ enum SRMemoryTier: String, Codable {
 
     var displayName: String {
         switch self {
-        case .lowMem8GB: return "低内存流式 (8 GB)"
+        case .lowMem8GB: return "低内存流式 (6–8 GB)"
         case .balanced12GB: return "均衡模式 (12 GB)"
         case .desktopMac: return "桌面高性能"
         }
@@ -44,16 +44,16 @@ enum SRMemoryTier: String, Codable {
 
     var defaultTileSize: Int {
         switch self {
-        case .lowMem8GB: return 512
-        case .balanced12GB: return 768
-        case .desktopMac: return 1152
+        case .lowMem8GB: return 768
+        case .balanced12GB: return 1024
+        case .desktopMac: return 1024
         }
     }
 
     var defaultResidentLayers: Int {
         switch self {
         case .lowMem8GB: return 0
-        case .balanced12GB: return 12
+        case .balanced12GB: return 0
         case .desktopMac: return 30
         }
     }
@@ -62,7 +62,7 @@ enum SRMemoryTier: String, Codable {
 struct SRTaskConfig: Equatable {
     var scale: SRScale = .x4
     var colorFix: SRColorFix = .none
-    var tileSize: Int = 512
+    var tileSize: Int = 768
     var seed: UInt32 = 42
     var previewOnly: Bool = false // Single tile for image, first 21 frames for video
 }

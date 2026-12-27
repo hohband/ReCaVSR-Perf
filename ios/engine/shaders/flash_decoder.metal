@@ -192,3 +192,40 @@ kernel void fill_randn_f32(
     out[i0] = r * cos(theta);
     if (i0 + 1 < count) out[i0 + 1] = r * sin(theta);
 }
+
+// Convert FP32 buffer to FP16 on GPU (avoids CPU roundtrip for noise buffer)
+kernel void f32_to_f16(
+    device const float* src   [[buffer(0)]],
+    device half*        dst   [[buffer(1)]],
+    constant uint32_t&  count [[buffer(2)]],
+    uint gid [[thread_position_in_grid]]
+) {
+    if (gid >= count) return;
+    dst[gid] = half(src[gid]);
+}
+
+// Repeat [M, 48] half 4x along channel -> [M, 192] half for FlashDecoder lr_early_projection
+kernel void fdec_repeat_lr48_to_192(
+    device const half* src [[buffer(0)]],
+    device half*       dst [[buffer(1)]],
+    constant uint32_t& M   [[buffer(2)]],
+    uint2 gid [[thread_position_in_grid]] // (c192, m)
+) {
+    if (gid.x >= 192 || gid.y >= M) return;
+    dst[gid.y * 192 + gid.x] = src[gid.y * 48 + (gid.x % 48)];
+}
+
+// Combine temporal_projection [M, 4*FD] + lr_late [M, FD] -> rh [4*M, FD]
+kernel void fdec_temporal_add_lr_late(
+    device const half* tp [[buffer(0)]],
+    device const half* ll [[buffer(1)]],
+    device half*       rh [[buffer(2)]],
+    constant uint32_t& M  [[buffer(3)]],
+    constant uint32_t& FD [[buffer(4)]],
+    uint3 gid [[thread_position_in_grid]] // (d, m, tf)
+) {
+    if (gid.x >= FD || gid.y >= M || gid.z >= 4) return;
+    uint32_t d = gid.x, m = gid.y, tf = gid.z;
+    float v = float(tp[m * (4 * FD) + tf * FD + d]) + float(ll[m * FD + d]);
+    rh[(tf * M + m) * FD + d] = half(v);
+}

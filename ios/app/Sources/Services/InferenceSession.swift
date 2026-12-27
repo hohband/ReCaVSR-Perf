@@ -73,6 +73,234 @@ final class InferenceSession: ObservableObject {
         #endif
     }
 
+    /// Runs REAL 45-layer ReCaVSR Metal inference using overlapping 32-aligned tiles
+    /// and 96 px linear feather blending (matching benchmarks/scripts/sr_image_tiled.py).
+    /// Reuses a single RecaVSRContext across all tiles to avoid repeated mmap/init overhead.
+    func runTiledSuperResolution(
+        packageURL: URL,
+        inputImage: UIImage,
+        scale: SRScale,
+        tileSize: Int = 512,
+        minOverlap: Int = 128,
+        feather: Int = 96,
+        previewSingleTile: Bool = false,
+        seed: UInt32 = 42
+    ) async throws -> (before: UIImage, after: UIImage, elapsed: Double, tileCount: Int, outSize: (w: Int, h: Int)) {
+        let manURL = packageURL.deletingLastPathComponent().appendingPathComponent(SRConstants.expectedManifestName)
+        guard FileManager.default.fileExists(atPath: manURL.path) else {
+            throw NSError(domain: "ReCaVSR", code: -2, userInfo: [NSLocalizedDescriptionKey: "未找到 manifest.json"])
+        }
+
+        let srcW = max(1, Int((inputImage.size.width * inputImage.scale).rounded()))
+        let srcH = max(1, Int((inputImage.size.height * inputImage.scale).rounded()))
+        let plan = ImageTilePipeline.buildPlan(
+            inputWidth: srcW,
+            inputHeight: srcH,
+            scale: scale,
+            tileSize: tileSize,
+            minOverlap: minOverlap
+        )
+
+        // Pre-scale source image right-side-up to target resolution and pad to stride 32.
+        guard let scaledRGB = Self.imageToRGB24(inputImage, width: plan.outW, height: plan.outH) else {
+            throw NSError(domain: "ReCaVSR", code: -1, userInfo: [NSLocalizedDescriptionKey: "图像预缩放失败"])
+        }
+        let paddedRGB = Self.reflectPadRGB24(scaledRGB, width: plan.outW, height: plan.outH, padW: plan.padW, padH: plan.padH)
+
+        // Select tiles: full grid, or the center tile for fast preview verification.
+        let activeTiles: [ImageTileSpec]
+        if previewSingleTile, !plan.tiles.isEmpty {
+            let centerTile = plan.tiles[plan.tiles.count / 2]
+            activeTiles = [centerTile]
+        } else {
+            activeTiles = plan.tiles
+        }
+
+        cancelled = false
+        isRunning = true
+        lastError = nil
+        lastStatus = nil
+        let startTime = Date()
+        let resident = UInt32(memoryTier.defaultResidentLayers)
+        let tileCount = activeTiles.count
+
+        progress = SRJobProgress(
+            stage: "正在加载模型（共 \(tileCount) 个分片）…",
+            currentStep: 0,
+            totalSteps: tileCount * 32,
+            fraction: 0.01,
+            elapsedSeconds: 0,
+            estimatedRemainingSeconds: nil
+        )
+
+        defer {
+            isRunning = false
+            activeContext = nil
+        }
+
+        #if RECAVSR_WITH_METAL_C_API
+        let result = await Task.detached(priority: .userInitiated) { [weak self] () -> (Int32, [(spec: ImageTileSpec, rgb: [UInt8])], Double) in
+            var outputs: [(spec: ImageTileSpec, rgb: [UInt8])] = []
+            outputs.reserveCapacity(tileCount)
+
+            var cfg = RecaVSRConfig()
+            let status: Int32 = packageURL.path.withCString { pPtr in
+                manURL.path.withCString { mPtr in
+                    cfg.package_path = pPtr
+                    cfg.manifest_path = mPtr
+                    cfg.resident_layers = resident
+                    cfg.spatial_window_h = 22
+                    cfg.spatial_window_w = 40
+                    cfg.seed = seed
+
+                    var ctx: OpaquePointer?
+                    let st = recavsr_create(&cfg, &ctx)
+                    if st != RECAVSR_OK || ctx == nil { return st.rawValue }
+                    let handle = ctx!
+                    defer { recavsr_destroy(handle) }
+
+                    Task { @MainActor in self?.activeContext = handle }
+
+                    final class ProgressBox {
+                        weak var session: InferenceSession?
+                        let start: Date
+                        var tileIdx: Int = 0
+                        let tileTotal: Int
+                        init(session: InferenceSession?, start: Date, tileTotal: Int) {
+                            self.session = session
+                            self.start = start
+                            self.tileTotal = tileTotal
+                        }
+                    }
+                    let box = ProgressBox(session: self, start: startTime, tileTotal: tileCount)
+                    let boxPtr = Unmanaged.passRetained(box).toOpaque()
+                    defer { Unmanaged<ProgressBox>.fromOpaque(boxPtr).release() }
+
+                    let cb: RecaVSRProgressCallback = { userData, step, total, stageC, frac in
+                        guard let userData else { return }
+                        let b = Unmanaged<ProgressBox>.fromOpaque(userData).takeUnretainedValue()
+                        let stageStr = stageC.map { String(cString: $0) } ?? "DiT"
+                        let overallFrac = (Double(b.tileIdx) + Double(frac)) / Double(max(1, b.tileTotal))
+                        let elapsed = Date().timeIntervalSince(b.start)
+                        let eta = (overallFrac > 0.05) ? elapsed * (1.0 - overallFrac) / overallFrac : nil
+                        let tNum = b.tileIdx + 1, tTot = b.tileTotal
+                        let s = Int(step), tot = Int(total)
+                        Task { @MainActor in
+                            b.session?.progress = SRJobProgress(
+                                stage: "分片 \(tNum)/\(tTot) · \(stageStr) \(s)/\(tot)",
+                                currentStep: b.tileIdx * tot + s,
+                                totalSteps: tTot * tot,
+                                fraction: overallFrac,
+                                elapsedSeconds: elapsed,
+                                estimatedRemainingSeconds: eta
+                            )
+                        }
+                    }
+
+                    for (ti, spec) in activeTiles.enumerated() {
+                        box.tileIdx = ti
+                        let tileIn = Self.cropTileRGB24(
+                            paddedRGB,
+                            fullW: plan.padW,
+                            originX: spec.originX,
+                            originY: spec.originY,
+                            tile: spec.size
+                        )
+                        var tileOut = [UInt8](repeating: 0, count: spec.size * spec.size * 3)
+                        _ = recavsr_reset_stream(handle, UInt32(spec.size), UInt32(spec.size), seed)
+                        let rSt = tileIn.withUnsafeBufferPointer { inPtr in
+                            tileOut.withUnsafeMutableBufferPointer { outPtr in
+                                recavsr_process_video_block(
+                                    handle,
+                                    inPtr.baseAddress,
+                                    1,
+                                    UInt32(spec.size),
+                                    UInt32(spec.size),
+                                    1,
+                                    outPtr.baseAddress,
+                                    cb,
+                                    boxPtr
+                                )
+                            }
+                        }
+                        if rSt != RECAVSR_OK { return rSt.rawValue }
+                        outputs.append((spec: spec, rgb: tileOut))
+                    }
+                    return RECAVSR_OK.rawValue
+                }
+            }
+            return (status, outputs, Date().timeIntervalSince(startTime))
+        }.value
+
+        if result.0 == RECAVSR_ERR_CANCELLED.rawValue {
+            throw NSError(domain: "ReCaVSR", code: -5, userInfo: [NSLocalizedDescriptionKey: "已取消推理"])
+        }
+        guard result.0 == 0, !result.1.isEmpty else {
+            throw NSError(domain: "ReCaVSR", code: Int(result.0), userInfo: [NSLocalizedDescriptionKey: "Metal 分片推理失败（code \(result.0)）"])
+        }
+
+        // Preview single tile directly vs feather-blend full grid.
+        if previewSingleTile, let first = result.1.first {
+            let beforeTile = Self.cropTileRGB24(
+                paddedRGB,
+                fullW: plan.padW,
+                originX: first.spec.originX,
+                originY: first.spec.originY,
+                tile: first.spec.size
+            )
+            guard let bImg = Self.rgb24ToImage(beforeTile, width: first.spec.size, height: first.spec.size),
+                  let aImg = Self.rgb24ToImage(first.rgb, width: first.spec.size, height: first.spec.size) else {
+                throw NSError(domain: "ReCaVSR", code: -1, userInfo: [NSLocalizedDescriptionKey: "分片图像转换失败"])
+            }
+            return (bImg, aImg, result.2, tileCount, (first.spec.size, first.spec.size))
+        }
+
+        let blended = ImageTilePipeline.blendTilesCPU(
+            tiles: result.1,
+            padW: plan.padW,
+            padH: plan.padH,
+            outW: plan.outW,
+            outH: plan.outH,
+            feather: feather
+        )
+        guard let bImg = Self.rgb24ToImage(scaledRGB, width: plan.outW, height: plan.outH),
+              let aImg = Self.rgb24ToImage(blended, width: plan.outW, height: plan.outH) else {
+            throw NSError(domain: "ReCaVSR", code: -1, userInfo: [NSLocalizedDescriptionKey: "拼接图像转换失败"])
+        }
+        return (bImg, aImg, result.2, tileCount, (plan.outW, plan.outH))
+        #else
+        throw NSError(domain: "ReCaVSR", code: -6, userInfo: [NSLocalizedDescriptionKey: "当前构建未启用 RECAVSR_WITH_METAL_C_API"])
+        #endif
+    }
+
+    nonisolated static func reflectPadRGB24(_ src: [UInt8], width: Int, height: Int, padW: Int, padH: Int) -> [UInt8] {
+        if padW == width && padH == height { return src }
+        var dst = [UInt8](repeating: 0, count: padW * padH * 3)
+        for y in 0..<padH {
+            let sy = (y < height) ? y : max(0, 2 * height - 2 - y)
+            for x in 0..<padW {
+                let sx = (x < width) ? x : max(0, 2 * width - 2 - x)
+                let si = (sy * width + sx) * 3
+                let di = (y * padW + x) * 3
+                dst[di + 0] = src[si + 0]
+                dst[di + 1] = src[si + 1]
+                dst[di + 2] = src[si + 2]
+            }
+        }
+        return dst
+    }
+
+    nonisolated static func cropTileRGB24(_ src: [UInt8], fullW: Int, originX: Int, originY: Int, tile: Int) -> [UInt8] {
+        var dst = [UInt8](repeating: 0, count: tile * tile * 3)
+        let rowBytes = tile * 3
+        for y in 0..<tile {
+            let srcStart = ((originY + y) * fullW + originX) * 3
+            let dstStart = y * rowBytes
+            dst[dstStart..<(dstStart + rowBytes)] = src[srcStart..<(srcStart + rowBytes)]
+        }
+        return dst
+    }
+
     /// Runs REAL 45-layer ReCaVSR Metal inference (LQ4xProj -> DiT 30L W8A16-G128 -> FlashDecoder-S 12+2L)
     /// on an input UIImage and returns (beforeResizedUIImage, realModelOutputUIImage, elapsedSeconds).
     func runRealSuperResolution(

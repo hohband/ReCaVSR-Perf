@@ -35,17 +35,17 @@ RecaVSRStatus recavsr_query_device_profile(RecaVSRDeviceProfile* out_profile) {
     if (working_set >= 14ULL * kGiB) {
         out_profile->tier = RECAVSR_TIER_DESKTOP_MAC;
         out_profile->default_resident_layers = 30;
-        out_profile->default_image_tile = 1152;
+        out_profile->default_image_tile = 1024;
         out_profile->max_video_output_pixels = 1920 * 1080;
     } else if (avail >= 7ULL * kGiB || working_set >= 8ULL * kGiB) {
         out_profile->tier = RECAVSR_TIER_BALANCED_12GB;
-        out_profile->default_resident_layers = 12;
-        out_profile->default_image_tile = 768;
+        out_profile->default_resident_layers = 0;
+        out_profile->default_image_tile = 1024;
         out_profile->max_video_output_pixels = 1440 * 1080;
     } else {
         out_profile->tier = RECAVSR_TIER_LOW_MEM_8GB;
         out_profile->default_resident_layers = 0;
-        out_profile->default_image_tile = 512;
+        out_profile->default_image_tile = 768;
         out_profile->max_video_output_pixels = 1280 * 960;
     }
     return RECAVSR_OK;

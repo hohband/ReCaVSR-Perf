@@ -10,6 +10,10 @@ add_library(recavsr_metal STATIC
     src/recavsr_pipeline.mm
 )
 
+target_compile_options(recavsr_metal PRIVATE
+    $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>
+)
+
 target_include_directories(recavsr_metal
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src

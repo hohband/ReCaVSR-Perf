@@ -142,9 +142,78 @@ kernel void unpatchify_noise_sub_f32(
     out_latent[lat_idx] = noise[lat_idx] - float(pred_tokens[tok * feat_dim + feat]);
 }
 
+// Chunked im2col for Causal Conv3d (kernel = 4x3x3, pad_h = 1, pad_w = 1):
+// Input  x:   [Cin, Tin, Hin, Win] half
+// Output col: [m_count, Cin * 36] half (for output spatial-temporal tokens [m_offset, m_offset + m_count))
+kernel void im2col_causal_k4x3x3_f16(
+    device const half* x        [[buffer(0)]],
+    device half*       col      [[buffer(1)]],
+    constant uint32_t& Cin      [[buffer(2)]],
+    constant uint32_t& Tin      [[buffer(3)]],
+    constant uint32_t& Hin      [[buffer(4)]],
+    constant uint32_t& Win      [[buffer(5)]],
+    constant uint32_t& Tout     [[buffer(6)]],
+    constant uint32_t& Hout     [[buffer(7)]],
+    constant uint32_t& Wout     [[buffer(8)]],
+    constant uint32_t& t_stride [[buffer(9)]],
+    constant uint32_t& s_stride [[buffer(10)]],
+    constant uint32_t& m_offset [[buffer(11)]],
+    constant uint32_t& m_count  [[buffer(12)]],
+    uint2 gid [[thread_position_in_grid]] // (k_idx, m_local)
+) {
+    uint32_t K = Cin * 36;
+    uint32_t k_idx = gid.x;
+    uint32_t m_local = gid.y;
+    if (k_idx >= K || m_local >= m_count) return;
+
+    uint32_t m = m_offset + m_local;
+    uint32_t HWout = Hout * Wout;
+    uint32_t ow = m % Wout;
+    uint32_t oh = (m / Wout) % Hout;
+    uint32_t ot = m / HWout;
+    if (ot >= Tout) {
+        col[m_local * K + k_idx] = half(0.0h);
+        return;
+    }
+
+    uint32_t ic = k_idx / 36;
+    uint32_t rem = k_idx % 36;
+    uint32_t kt = rem / 9;
+    uint32_t rem2 = rem % 9;
+    uint32_t kh = rem2 / 3;
+    uint32_t kw = rem2 % 3;
+
+    int it = int(ot * t_stride) + int(kt) - 3;
+    if (it < 0) it = 0; // Wan causal replicate frame 0
+    int ih = int(oh * s_stride + kh) - 1;
+    int iw = int(ow * s_stride + kw) - 1;
+
+    half val = half(0.0h);
+    if (it < int(Tin) && ih >= 0 && ih < int(Hin) && iw >= 0 && iw < int(Win)) {
+        uint32_t idx = ((ic * Tin + uint32_t(it)) * Hin + uint32_t(ih)) * Win + uint32_t(iw);
+        val = x[idx];
+    }
+    col[m_local * K + k_idx] = val;
+}
+
+// Scatter chunked [m_count, C] half -> [C, M_total] half at columns [m_offset, m_offset + m_count)
+kernel void scatter_mc_to_cm_f16(
+    device const half* in       [[buffer(0)]],
+    device half*       out      [[buffer(1)]],
+    constant uint32_t& C        [[buffer(2)]],
+    constant uint32_t& M_total  [[buffer(3)]],
+    constant uint32_t& m_offset [[buffer(4)]],
+    constant uint32_t& m_count  [[buffer(5)]],
+    uint2 gid [[thread_position_in_grid]] // (c, m_local)
+) {
+    if (gid.x >= C || gid.y >= m_count) return;
+    out[gid.x * M_total + (m_offset + gid.y)] = in[gid.y * C + gid.x];
+}
+
 // ReCaVSR paired local spatial self-attention (supports 22x40 window + current bidirectional planes).
+// Optimized with Q register preload, simd_sum reduction, and rmax + 32 lazy online softmax.
 // Q, K, V, O: [T * H * W, num_heads, head_dim] half (contiguous token-major)
-// One threadgroup per (token, head).
+// One threadgroup per (token, head). Recommended threadsPerThreadgroup = 32 (1 simdgroup).
 kernel void paired_local_attn_f16(
     device const half* Q         [[buffer(0)]],
     device const half* K         [[buffer(1)]],
@@ -160,7 +229,9 @@ kernel void paired_local_attn_f16(
     constant float&    scale     [[buffer(11)]],
     uint tgid [[threadgroup_position_in_grid]],
     uint tid  [[thread_index_in_threadgroup]],
-    uint tcnt [[threads_per_threadgroup]]
+    uint tcnt [[threads_per_threadgroup]],
+    uint sgid [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]]
 ) {
     uint32_t HW = H * W;
     uint32_t tokens = T * HW;
@@ -177,10 +248,17 @@ kernel void paired_local_attn_f16(
     uint32_t left = min(max(int(qx) - int(ww / 2), 0), int(W - ww));
 
     device const half* q_ptr = Q + (q_tok * num_heads + h) * head_dim;
+    float q_reg[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    uint32_t n_slots = 0;
+    for (uint32_t d = tid; d < head_dim; d += tcnt) {
+        q_reg[n_slots++] = float(q_ptr[d]);
+    }
+
     float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    float m_run = -INFINITY;
+    float rmax = -INFINITY;
     float l_run = 0.0f;
-    threadgroup float dot_part[128];
+    const float scale_log2 = scale * 1.4426950408889634f;
+    threadgroup float sg_part[4];
 
     for (uint32_t kt = 0; kt < T; ++kt) {
         for (uint32_t ky = top; ky < top + wh; ++ky) {
@@ -188,39 +266,43 @@ kernel void paired_local_attn_f16(
                 uint32_t k_tok = kt * HW + ky * W + kx;
                 device const half* k_ptr = K + (k_tok * num_heads + h) * head_dim;
                 float partial = 0.0f;
-                for (uint32_t d = tid; d < head_dim; d += tcnt) {
-                    partial += float(q_ptr[d]) * float(k_ptr[d]);
+                for (uint32_t s = 0, d = tid; d < head_dim; d += tcnt, ++s) {
+                    partial += q_reg[s] * float(k_ptr[d]);
                 }
-                dot_part[tid] = partial;
-                threadgroup_barrier(mem_flags::mem_threadgroup);
-                for (uint stride = tcnt >> 1; stride > 0; stride >>= 1) {
-                    if (tid < stride) dot_part[tid] += dot_part[tid + stride];
+
+                float dot = simd_sum(partial);
+                if (tcnt > 32) {
+                    if (lane == 0) sg_part[sgid] = dot;
                     threadgroup_barrier(mem_flags::mem_threadgroup);
+                    uint n_sg = tcnt >> 5;
+                    float total = 0.0f;
+                    for (uint g = 0; g < n_sg; ++g) total += sg_part[g];
+                    dot = total;
                 }
-                float score = dot_part[0] * scale;
-                float m_new = max(m_run, score);
-                float alpha = (m_run == -INFINITY) ? 0.0f : exp(m_run - m_new);
-                float p = exp(score - m_new);
-                l_run = l_run * alpha + p;
-                m_run = m_new;
+
+                float s_log2 = dot * scale_log2;
+                if (s_log2 > rmax) {
+                    float new_rmax = s_log2 + 32.0f;
+                    float alpha = (rmax == -INFINITY) ? 0.0f : exp2(rmax - new_rmax);
+                    l_run *= alpha;
+                    for (uint32_t s = 0; s < n_slots; ++s) acc[s] *= alpha;
+                    rmax = new_rmax;
+                }
+                float p = exp2(s_log2 - rmax);
+                l_run += p;
 
                 device const half* v_ptr = V + (k_tok * num_heads + h) * head_dim;
-                uint32_t slot = 0;
-                for (uint32_t d = tid; d < head_dim; d += tcnt) {
-                    acc[slot] = acc[slot] * alpha + p * float(v_ptr[d]);
-                    slot++;
+                for (uint32_t s = 0, d = tid; d < head_dim; d += tcnt, ++s) {
+                    acc[s] += p * float(v_ptr[d]);
                 }
-                threadgroup_barrier(mem_flags::mem_threadgroup);
             }
         }
     }
 
     float inv_l = (l_run > 0.0f) ? (1.0f / l_run) : 0.0f;
     device half* o_ptr = O + (q_tok * num_heads + h) * head_dim;
-    uint32_t slot = 0;
-    for (uint32_t d = tid; d < head_dim; d += tcnt) {
-        o_ptr[d] = half(acc[slot] * inv_l);
-        slot++;
+    for (uint32_t s = 0, d = tid; d < head_dim; d += tcnt, ++s) {
+        o_ptr[d] = half(acc[s] * inv_l);
     }
 }
 

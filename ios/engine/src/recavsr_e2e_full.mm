@@ -112,6 +112,9 @@ int main(int argc, char** argv) {
 
         auto p_dq     = pso_of(dev, lib, "dequant_w8a16_to_f16");
         auto p_gemm   = pso_of(dev, lib, "gemm_f16_simd");
+        auto p_gemmw8 = pso_of(dev, lib, "gemm_w8a16_simd");
+        auto p_im2col = pso_of(dev, lib, "im2col_causal_k4x3x3_f16");
+        auto p_scat   = pso_of(dev, lib, "scatter_mc_to_cm_f16");
         auto p_rms    = pso_of(dev, lib, "rmsnorm_f16");
         auto p_ch_rms = pso_of(dev, lib, "channel_rmsnorm_f16");
         auto p_adaln  = pso_of(dev, lib, "adaln_layernorm_f16");
@@ -161,12 +164,11 @@ int main(int argc, char** argv) {
             [e endEncoding];
         };
 
-        // Shared scratch for W8A16 dequantized weights
+        // Shared staging for W8A16 fused dequant-GEMM (no 84 MiB FP16 scratch!)
         const size_t max_w_elems = size_t(FFN) * D;
         id<MTLBuffer> b_wi8 = [dev newBufferWithLength:max_w_elems options:MTLResourceStorageModeShared];
         id<MTLBuffer> b_sc  = [dev newBufferWithLength:2ULL * 1024 * 1024 options:MTLResourceStorageModeShared];
         id<MTLBuffer> b_bs  = [dev newBufferWithLength:64ULL * 1024 options:MTLResourceStorageModeShared];
-        id<MTLBuffer> b_wf  = [dev newBufferWithLength:max_w_elems * sizeof(__fp16) options:MTLResourceStorageModeShared];
 
         auto run_w8_lin = [&](const recavsr::LayerManifest& lm, const std::string& name,
                               id<MTLBuffer> X, id<MTLBuffer> Y, uint32_t m) {
@@ -176,22 +178,27 @@ int main(int argc, char** argv) {
             uint32_t n = (uint32_t)tw->shape[0], k = (uint32_t)tw->shape[1];
             std::memcpy(b_wi8.contents, wf.ptr(tw->abs_offset), tw->bytes);
             std::memcpy(b_sc.contents, wf.ptr(ts->abs_offset), ts->bytes);
-            uint32_t hb = 0;
+            uint32_t hb = 0, act = 0;
             if (tb) { std::memcpy(b_bs.contents, wf.ptr(tb->abs_offset), tb->bytes); hb = 1; }
             id<MTLCommandBuffer> cmd = [queue commandBuffer];
             {
                 id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
-                [e setComputePipelineState:p_dq];
-                [e setBuffer:b_wi8 offset:0 atIndex:0];
-                [e setBuffer:b_sc offset:0 atIndex:1];
-                [e setBuffer:b_wf offset:0 atIndex:2];
-                [e setBytes:&n length:4 atIndex:3];
-                [e setBytes:&k length:4 atIndex:4];
-                [e setBytes:&G length:4 atIndex:5];
-                [e dispatchThreads:MTLSizeMake(k, n, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+                [e setComputePipelineState:p_gemmw8];
+                [e setBuffer:X offset:0 atIndex:0];
+                [e setBuffer:b_wi8 offset:0 atIndex:1];
+                [e setBuffer:b_sc offset:0 atIndex:2];
+                [e setBuffer:(hb ? b_bs : X) offset:0 atIndex:3];
+                [e setBuffer:Y offset:0 atIndex:4];
+                [e setBytes:&m length:4 atIndex:5];
+                [e setBytes:&n length:4 atIndex:6];
+                [e setBytes:&k length:4 atIndex:7];
+                [e setBytes:&G length:4 atIndex:8];
+                [e setBytes:&hb length:4 atIndex:9];
+                [e setBytes:&act length:4 atIndex:10];
+                [e dispatchThreadgroups:MTLSizeMake((n + 63) / 64, (m + 31) / 32, 1)
+                   threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
                 [e endEncoding];
             }
-            enc_lin(cmd, X, b_wf, hb ? b_bs : nil, Y, m, n, k);
             [cmd commit];
             [cmd waitUntilCompleted];
         };
@@ -221,98 +228,82 @@ int main(int argc, char** argv) {
                 [e dispatchThreads:MTLSizeMake(Wlat, Hlat, 1) threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
                 [e endEncoding];
             }
+            uint32_t sp1 = Hlat * Wlat, K1 = C1 * 36, zero = 0;
+            id<MTLBuffer> b_col1 = [dev newBufferWithLength:size_t(sp1) * K1 * sizeof(__fp16) options:MTLResourceStorageModeShared];
+            id<MTLBuffer> b_c1mc = [dev newBufferWithLength:size_t(sp1) * C2 * sizeof(__fp16) options:MTLResourceStorageModeShared];
             {
                 id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
-                [e setComputePipelineState:p_conv3d];
-                [e setBuffer:b_lq_u offset:0 atIndex:0];
-                [e setBuffer:make_sec(man.static_assets, "lq_proj.conv1.weight") offset:0 atIndex:1];
-                [e setBuffer:make_sec(man.static_assets, "lq_proj.conv1.bias") offset:0 atIndex:2];
-                [e setBuffer:b_c1 offset:0 atIndex:3];
-                [e setBytes:&C1 length:4 atIndex:4];
-                [e setBytes:&T1 length:4 atIndex:5];
-                [e setBytes:&Hlat length:4 atIndex:6];
-                [e setBytes:&Wlat length:4 atIndex:7];
-                [e setBytes:&C2 length:4 atIndex:8];
-                [e setBytes:&T1 length:4 atIndex:9];
-                [e setBytes:&Hlat length:4 atIndex:10];
-                [e setBytes:&Wlat length:4 atIndex:11];
-                [e setBytes:&ts2 length:4 atIndex:12];
-                [e setBytes:&ss1 length:4 atIndex:13];
-                [e dispatchThreads:MTLSizeMake(Wlat, Hlat, C2) threadsPerThreadgroup:MTLSizeMake(4, 4, 16)];
+                [e setComputePipelineState:p_im2col];
+                [e setBuffer:b_lq_u offset:0 atIndex:0]; [e setBuffer:b_col1 offset:0 atIndex:1];
+                [e setBytes:&C1 length:4 atIndex:2]; [e setBytes:&T1 length:4 atIndex:3]; [e setBytes:&Hlat length:4 atIndex:4]; [e setBytes:&Wlat length:4 atIndex:5];
+                [e setBytes:&T1 length:4 atIndex:6]; [e setBytes:&Hlat length:4 atIndex:7]; [e setBytes:&Wlat length:4 atIndex:8];
+                [e setBytes:&ts2 length:4 atIndex:9]; [e setBytes:&ss1 length:4 atIndex:10];
+                [e setBytes:&zero length:4 atIndex:11]; [e setBytes:&sp1 length:4 atIndex:12];
+                [e dispatchThreads:MTLSizeMake(K1, sp1, 1) threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];
                 [e endEncoding];
             }
-            uint32_t sp1 = Hlat * Wlat;
+            enc_lin(cmd, b_col1, make_sec(man.static_assets, "lq_proj.conv1.weight"),
+                    make_sec(man.static_assets, "lq_proj.conv1.bias"), b_c1mc, sp1, C2, K1);
             {
                 id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
-                [e setComputePipelineState:p_ch_rms];
-                [e setBuffer:b_c1 offset:0 atIndex:0];
+                [e setComputePipelineState:p_rms];
+                [e setBuffer:b_c1mc offset:0 atIndex:0];
                 [e setBuffer:make_sec(man.static_assets, "lq_proj.norm1.weight") offset:0 atIndex:1];
-                [e setBuffer:b_c1 offset:0 atIndex:2];
-                [e setBytes:&C2 length:4 atIndex:3];
-                [e setBytes:&sp1 length:4 atIndex:4];
-                [e setBytes:&eps length:4 atIndex:5];
-                [e dispatchThreads:MTLSizeMake(sp1, 1, 1) threadsPerThreadgroup:MTLSizeMake(32, 1, 1)];
+                [e setBuffer:b_c1mc offset:0 atIndex:2];
+                [e setBytes:&C2 length:4 atIndex:3]; [e setBytes:&eps length:4 atIndex:4];
+                [e dispatchThreadgroups:MTLSizeMake(sp1, 1, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
                 [e endEncoding];
             }
             {
                 uint32_t cnt = C2 * sp1;
                 id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
                 [e setComputePipelineState:p_silu];
-                [e setBuffer:b_c1 offset:0 atIndex:0];
+                [e setBuffer:b_c1mc offset:0 atIndex:0];
                 [e setBytes:&cnt length:4 atIndex:1];
                 [e dispatchThreads:MTLSizeMake(cnt, 1, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
                 [e endEncoding];
             }
             {
                 id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
-                [e setComputePipelineState:p_conv3d];
-                [e setBuffer:b_c1 offset:0 atIndex:0];
-                [e setBuffer:make_sec(man.static_assets, "lq_proj.conv2.weight") offset:0 atIndex:1];
-                [e setBuffer:make_sec(man.static_assets, "lq_proj.conv2.bias") offset:0 atIndex:2];
-                [e setBuffer:b_c2 offset:0 atIndex:3];
-                [e setBytes:&C2 length:4 atIndex:4];
-                [e setBytes:&T1 length:4 atIndex:5];
-                [e setBytes:&Hlat length:4 atIndex:6];
-                [e setBytes:&Wlat length:4 atIndex:7];
-                [e setBytes:&C3 length:4 atIndex:8];
-                [e setBytes:&T1 length:4 atIndex:9];
-                [e setBytes:&Hp length:4 atIndex:10];
-                [e setBytes:&Wp length:4 atIndex:11];
-                [e setBytes:&ts2 length:4 atIndex:12];
-                [e setBytes:&ss2 length:4 atIndex:13];
-                [e dispatchThreads:MTLSizeMake(Wp, Hp, C3) threadsPerThreadgroup:MTLSizeMake(4, 4, 16)];
+                [e setComputePipelineState:p_scat];
+                [e setBuffer:b_c1mc offset:0 atIndex:0]; [e setBuffer:b_c1 offset:0 atIndex:1];
+                [e setBytes:&C2 length:4 atIndex:2]; [e setBytes:&sp1 length:4 atIndex:3];
+                [e setBytes:&zero length:4 atIndex:4]; [e setBytes:&sp1 length:4 atIndex:5];
+                [e dispatchThreads:MTLSizeMake(C2, sp1, 1) threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];
                 [e endEncoding];
             }
-            uint32_t sp2 = Hp * Wp;
+            uint32_t sp2 = Hp * Wp, K2 = C2 * 36;
+            id<MTLBuffer> b_col2 = [dev newBufferWithLength:size_t(sp2) * K2 * sizeof(__fp16) options:MTLResourceStorageModeShared];
             {
                 id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
-                [e setComputePipelineState:p_ch_rms];
-                [e setBuffer:b_c2 offset:0 atIndex:0];
+                [e setComputePipelineState:p_im2col];
+                [e setBuffer:b_c1 offset:0 atIndex:0]; [e setBuffer:b_col2 offset:0 atIndex:1];
+                [e setBytes:&C2 length:4 atIndex:2]; [e setBytes:&T1 length:4 atIndex:3]; [e setBytes:&Hlat length:4 atIndex:4]; [e setBytes:&Wlat length:4 atIndex:5];
+                [e setBytes:&T1 length:4 atIndex:6]; [e setBytes:&Hp length:4 atIndex:7]; [e setBytes:&Wp length:4 atIndex:8];
+                [e setBytes:&ts2 length:4 atIndex:9]; [e setBytes:&ss2 length:4 atIndex:10];
+                [e setBytes:&zero length:4 atIndex:11]; [e setBytes:&sp2 length:4 atIndex:12];
+                [e dispatchThreads:MTLSizeMake(K2, sp2, 1) threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];
+                [e endEncoding];
+            }
+            enc_lin(cmd, b_col2, make_sec(man.static_assets, "lq_proj.conv2.weight"),
+                    make_sec(man.static_assets, "lq_proj.conv2.bias"), b_c2t, sp2, C3, K2);
+            {
+                id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
+                [e setComputePipelineState:p_rms];
+                [e setBuffer:b_c2t offset:0 atIndex:0];
                 [e setBuffer:make_sec(man.static_assets, "lq_proj.norm2.weight") offset:0 atIndex:1];
-                [e setBuffer:b_c2 offset:0 atIndex:2];
-                [e setBytes:&C3 length:4 atIndex:3];
-                [e setBytes:&sp2 length:4 atIndex:4];
-                [e setBytes:&eps length:4 atIndex:5];
-                [e dispatchThreads:MTLSizeMake(sp2, 1, 1) threadsPerThreadgroup:MTLSizeMake(16, 1, 1)];
+                [e setBuffer:b_c2t offset:0 atIndex:2];
+                [e setBytes:&C3 length:4 atIndex:3]; [e setBytes:&eps length:4 atIndex:4];
+                [e dispatchThreadgroups:MTLSizeMake(sp2, 1, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
                 [e endEncoding];
             }
             {
                 uint32_t cnt = C3 * sp2;
                 id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
                 [e setComputePipelineState:p_silu];
-                [e setBuffer:b_c2 offset:0 atIndex:0];
+                [e setBuffer:b_c2t offset:0 atIndex:0];
                 [e setBytes:&cnt length:4 atIndex:1];
                 [e dispatchThreads:MTLSizeMake(cnt, 1, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
-                [e endEncoding];
-            }
-            {
-                id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
-                [e setComputePipelineState:p_ct2tc];
-                [e setBuffer:b_c2 offset:0 atIndex:0];
-                [e setBuffer:b_c2t offset:0 atIndex:1];
-                [e setBytes:&C3 length:4 atIndex:2];
-                [e setBytes:&sp2 length:4 atIndex:3];
-                [e dispatchThreads:MTLSizeMake(C3, sp2, 1) threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];
                 [e endEncoding];
             }
             enc_lin(cmd, b_c2t, make_sec(man.static_assets, "lq_proj.out_proj.weight"),
