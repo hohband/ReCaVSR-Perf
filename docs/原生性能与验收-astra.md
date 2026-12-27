@@ -35,7 +35,7 @@
 | TRT FP16 | 7.273 / 5.017 / 0.100 | 3.939 / 8.475 | 11.6974、11.2709、11.6994 | 11.6974 [11.2709,11.6994] | 15714 / 596 |
 | TRT FP32 流式 | 22.074 / 21.383 / 0.341 | 7.753 / 14.273 | 21.1243、20.6824、20.6882 | 20.6882 [20.6824,21.1243] | 15344 / 966 |
 
-PyTorch 和 ORT FP32 按完整循环实测，PyTorch 两轮预热，其余一轮。另三行加载按 prefix / body / decoder 列出，首次按 prefix / body 含全部 decoder 列出。它们串行加载两张 DiT 图，prefix 独立重复，后续复用 prefix 状态，原始脚本以 prefix 中位数加每轮 body 墙钟（扣除恢复状态）合成三轮估计。计时轮不导出 RGB，单独再运行 capture，故不能把一个 capture 算作三次相同输出。PyTorch 与 ORT FP32 各自三轮输出哈希相同。
+PyTorch 和 ORT FP32 按完整循环实测，PyTorch 两轮预热，其余一轮。另三行加载按 prefix / body / decoder 列出，首次按 prefix / body 含全部 decoder 列出。它们串行加载两张 DiT 图，prefix 独立重复，后续复用 prefix 状态，原始脚本以 prefix 中位数加每轮 body 墙钟（扣除恢复状态）合成三轮估计。计时轮不导出 RGB，单独再运行 capture。为验证确定性，复用本次构建的图与引擎，另起两个进程各执行一次原脚本，参数只换新输出目录及 `--warmups 1 --runs 1`。三条路径各自的三份独立 capture 哈希相同，均为 61 帧 RGB8。[补测摘要](../benchmarks/evidence/astra/capture_repeat.json)中的耗时不并入原三轮。PyTorch 与 ORT FP32 各自三轮输出哈希相同。
 
 - PyTorch 的 DiT / decoder 为 8.589 / 1.414。PyTorch 和 ORT FP32 的 torch 分配 / 保留峰值分别为 12.538 / 13.771 和 6.195 / 6.436 GiB。基线外部采样来自脚本的 mem_get_info，包含框架以外占用。其他三条脚本没有暴露独立的后端分配器峰值，未用外部峰值代替。
 - ORT FP16 前缀 4.075，body 合计 9.629，其中 5 步 DiT 5.419、16 次 decoder 3.925。ORT FP32 严格禁用 TF32，注意力 FP32，图输入流式。主机权重约 19 GiB，加载 14.587，conditioning 3.164，session 3.298。预处理 0.463，front 3.776，层 56.448（含权重复制 13.529），back 0.009，decoder 16.026。
@@ -55,11 +55,11 @@ PyTorch 和 ORT FP32 按完整循环实测，PyTorch 两轮预热，其余一轮
 | TRT FP32 | 43.216426 / 37.332102 (14) | 0.99370827 / 0.98264464 (26) | 42.817444 / 37.109549 (14) | SSIM 未过 |
 | CUDA 入选配置 | 45.562142 / 38.489626 (14) | 0.99688844 / 0.98832813 (26) | 45.125999 / 38.273170 (14) | 通过 |
 
-[CUDA 逐帧结果](../benchmarks/evidence/astra/cuda_per_frame.json)按相同 RGB 哈希共享。相对 BF16，转换到 FP16 后 RGB 平均绝对偏差为 0.8492 个灰度级。原始 checkpoint 完整保留。打包使用 CPU 固化固定条件下的 cross K/V 和 modulation，矩阵与向量按 FP16 保存，RoPE 和冻结噪声保留 FP32，点积和 softmax 用 FP32 累加。没有输出 latent 或参考图像参与原生推理。固定 4 倍插值的整数公式与 OpenCV 在本片 61 帧的逐字节检查无差异，30 层 × 6 轮的缓存索引按 baseline_state.py 对齐。
+[CUDA 逐帧结果](../benchmarks/evidence/astra/cuda_per_frame.json)按相同 RGB 哈希共享。相对 BF16，转换到 FP16 后 RGB 平均绝对偏差为 0.8492 个灰度级。原始 checkpoint 完整保留。[独立重新打包](../benchmarks/evidence/astra/repack.json)耗时 57.456 秒，含 CPU 加载、固定条件计算、格式转换和写盘，不计入推理。最初的测试包先导出了放大输入，另从原片解码 LR 并独立记录哈希。最终脚本一起导出两者。重新打包的模型、索引、解码 LR 和放大 RGB 四项哈希全部复现，磁盘回读模型哈希一致。打包使用 CPU 固化固定条件下的 cross K/V 和 modulation，矩阵与向量按 FP16 保存，RoPE 和冻结噪声保留 FP32，点积和 softmax 用 FP32 累加。没有输出 latent 或参考图像参与原生推理。固定 4 倍插值的整数公式与 OpenCV 在本片 61 帧的逐字节检查无差异，30 层 × 6 轮的缓存索引按 baseline_state.py 对齐。
 
 ## CUDA 性能与显存
 
-warp11 为 resident=32、ASTRA_GEMM=1，fast 为 resident=32，mixed 为 resident=10 双缓冲，low 为 resident=0 单缓冲，dual 为 resident=0 双缓冲，offload 在 dual 上将 DiT KV 放进页锁定主存。标签尾数表示构建轮次。8 对应 `c0e5955`，10 对应 `0601a66`。下列各行在同一进程内预热 2 次、正式 3 次，逐份评分或用 SHA-256 确认与已评分内容完全一致。每轮都重新执行前缀和全部后续步骤。各列的精确值和两次预热在链接 JSON 中。
+warp11 为 resident=32、ASTRA_GEMM=1，fast 为 resident=32，mixed 为 resident=10 双缓冲，low 为 resident=0 单缓冲，dual 为 resident=0 双缓冲，offload 在 dual 上将 DiT KV 放进页锁定主存。标签尾数表示构建轮次。8 对应 `c0e5955`，10 对应 `0601a66`，11 对应 `d787dcb`。下列各行在同一进程内预热 2 次、正式 3 次，逐份评分或用 SHA-256 确认与已评分内容完全一致。每轮都重新执行前缀和全部后续步骤。各列的精确值和两次预热在链接 JSON 中。
 
 | 标签 | 三轮原值 s | 中位数 [范围] s | fps | 分配 / 外部峰值 / 轮末最少可用 MiB | 页锁定 / 峰值工作集 / 提交峰值 GiB |
 |---|---|---|---|---|---|
@@ -139,6 +139,8 @@ resident=0 时初始化 0.152、加载 15.124、首次 11.056。稳态 prep 0.01
 三轮 30.8211 / 31.2363 / 31.2242 秒，中位 31.2242 [30.8211,31.2363]，**未达到速度目标**。初始化 0.163，加载 14.952，预热 31.280。稳态预处理 0.005，LQ 3.673，DiT 块和输出 24.063，decoder 3.340，流式等待 0.094，回读 0.036。设备分配 2563 MiB，heap 峰值和结束均为 2601 MiB，预算 15282 MiB，余量 12681 MiB，外部峰值 2669 MiB。主机可见 9437 MiB，峰值工作集 18.25 GiB。三个 RGB 哈希均为 `96776e1348df4bd46ce4062adf4c524359aa849f7ff723a31721f4faeae9ecc4`。PSNR-Y 均值 45.571076、最低 38.441753（14），SSIM-Y 均值 0.99689483、最低 0.98841184（26），RGB-PSNR 均值 45.133336、最低 38.228500（14），质量通过。
 
 ## 构建、审计和校验
+
+本地交付包 `build/astra-b1-win64.zip` 含 cu10、cu11、vk18、六份 SPIR-V、run.ps1、使用示例和 SHA256SUMS，SHA-256 为 `e35805aa112ae4faf22388c5eaf9b1dc9c8d7bb7e77557f10a486e18171818e3`。交付包在 Git 忽略的构建目录，未含权重和视频。二进制摘要用于核对实测文件，不要求不同编译环境的 PE 时间戳和哈希相同。
 
 - 原生构建、打包、还原原精度、运行、评分、端到端命令见 [native/README.md](../native/README.md)。每次用新目录。cu10、cu11、vk18 是证据标签，实际二进制均命名为 b1.exe。LLWIN 的 cu10 和 cu11，WIN9600XT 的 spv18。vk18 的六个 SPIR-V 哈希见 vulkan_synthetic.json。
 - `dumpbin /dependents` 检查两份 MSVC /MT 构建均仅直接导入 KERNEL32.dll。程序退出前通过 Toolhelp 枚举自身模块，完整列表随每项证据保留。CUDA 加载 Windows、nvcuda.dll、nvcuda64.dll、nvapi64.dll 及驱动组件，AMD Vulkan 加载系统 vulkan-1.dll、amdvlk64.dll 及 AMD 驱动组件。NVIDIA 交叉验证的 Vulkan 进程还映射了 Intel 核显相关 DLL 和 nvspcap64.dll，详见 nv_vk18.json。检查未发现 cuBLAS、cuDNN、动态 cudart、ORT、TensorRT、PyTorch 或 Triton。快照无法证明已卸载的瞬态模块从未加载。CUDA 用 `--cudart static` 和仅 sm_120 的机器码，Vulkan 通过系统目录加载。视频适配器、离线打包及外部评分的依赖不进入 EXE。
