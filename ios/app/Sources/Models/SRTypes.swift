@@ -83,9 +83,13 @@ struct SRConstants {
     static let defaultMinOverlap = 128
     static let defaultFeather = 96
 
-    /// Exact W8A16-G128 package produced by ios/tools/pack_ios_weights.py
-    static let expectedPackageName = "recavsr_ios_v1.bin"
+    /// Default recommended Hybrid W4-Asym-G64 (FFN) + W8A16-G128 (Attn/LQ) package (3.73 GiB)
+    /// produced by ios/tools/pack_v2_hybrid_from_v1.py; engine also stays compatible with v1 (4.96 GiB).
+    static let expectedPackageName = "recavsr_ios_v2_hybrid.bin"
+    static let legacyV1PackageName = "recavsr_ios_v1.bin"
     static let expectedManifestName = "manifest.json"
-    static let expectedPackageBytes: Int64 = 5_323_866_112
-    static let expectedPackageSHA256 = "dda19005b5f8651902780e301cfefa36332f23027088720fd7d9a6427348f048"
+    static let expectedPackageBytes: Int64 = 4_007_477_248
+    static let expectedPackageSHA256 = "26e2ac1319dfa98ebda05b12bdcd62be9365434d9d82a34305dee2d1cc5804f2"
+    static let legacyV1PackageSHA256 = "dda19005b5f8651902780e301cfefa36332f23027088720fd7d9a6427348f048"
+    static let supportedPackageSHA256s: Set<String> = [expectedPackageSHA256, legacyV1PackageSHA256]
 }

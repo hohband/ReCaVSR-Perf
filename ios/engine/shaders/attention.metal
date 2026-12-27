@@ -86,3 +86,92 @@ kernel void sdpa_online_f16(
         o_ptr[d] = half(acc[s] * inv_l);
     }
 }
+
+// Tiled multi-Q cross-attention kernel for DiT (head_dim=128, 4 Q-tokens per threadgroup):
+//   128 threads = 4 simdgroups (each simdgroup handles 1 Q-token of head h).
+//   Cooperatively caches 4 K/V tokens in threadgroup memory -> 4x fewer K/V DRAM reads!
+kernel void sdpa_cross_tiled_d128_f16(
+    device const half* Q            [[buffer(0)]],
+    device const half* K            [[buffer(1)]],
+    device const half* V            [[buffer(2)]],
+    device half*       O            [[buffer(3)]],
+    constant uint32_t& q_len        [[buffer(4)]],
+    constant uint32_t& k_len        [[buffer(5)]],
+    constant uint32_t& num_heads    [[buffer(6)]],
+    constant float&    scale        [[buffer(7)]],
+    uint2 tgid [[threadgroup_position_in_grid]], // (q_block_of_4, head)
+    uint  tid  [[thread_index_in_threadgroup]],
+    uint  sgid [[simdgroup_index_in_threadgroup]],
+    uint  lane [[thread_index_in_simdgroup]]
+) {
+    uint32_t h = tgid.y;
+    uint32_t q_idx = tgid.x * 4u + sgid;
+    if (h >= num_heads) return;
+    bool active = (q_idx < q_len);
+
+    float q0 = 0.0f, q1 = 0.0f, q2 = 0.0f, q3 = 0.0f;
+    if (active) {
+        device const half* qp = Q + (q_idx * num_heads + h) * 128u;
+        q0 = float(qp[lane]);
+        q1 = float(qp[lane + 32u]);
+        q2 = float(qp[lane + 64u]);
+        q3 = float(qp[lane + 96u]);
+    }
+
+    float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+    float rmax = -INFINITY;
+    float l_run = 0.0f;
+    const float scale_log2 = scale * 1.4426950408889634f;
+
+    threadgroup half sh_k[4 * 128];
+    threadgroup half sh_v[4 * 128];
+    const uint32_t j_ld = tid >> 5;          // 0..3
+    const uint32_t d4_ld = (tid & 31u) << 2; // 0, 4, ..., 124
+
+    for (uint32_t base = 0; base < k_len; base += 4u) {
+        uint32_t nk = min(4u, k_len - base);
+        if (j_ld < nk) {
+            uint32_t kv_off = ((base + j_ld) * num_heads + h) * 128u + d4_ld;
+            *reinterpret_cast<threadgroup half4*>(sh_k + j_ld * 128u + d4_ld) =
+                *reinterpret_cast<device const half4*>(K + kv_off);
+            *reinterpret_cast<threadgroup half4*>(sh_v + j_ld * 128u + d4_ld) =
+                *reinterpret_cast<device const half4*>(V + kv_off);
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        if (active) {
+            for (uint32_t j = 0; j < nk; ++j) {
+                threadgroup const half* kp = sh_k + j * 128u;
+                float partial = q0 * float(kp[lane])
+                              + q1 * float(kp[lane + 32u])
+                              + q2 * float(kp[lane + 64u])
+                              + q3 * float(kp[lane + 96u]);
+                float s_log2 = simd_sum(partial) * scale_log2;
+                if (s_log2 > rmax) {
+                    float new_rmax = s_log2 + 32.0f;
+                    float alpha = (rmax == -INFINITY) ? 0.0f : exp2(rmax - new_rmax);
+                    l_run *= alpha;
+                    a0 *= alpha; a1 *= alpha; a2 *= alpha; a3 *= alpha;
+                    rmax = new_rmax;
+                }
+                float p = exp2(s_log2 - rmax);
+                l_run += p;
+                threadgroup const half* vp = sh_v + j * 128u;
+                a0 += p * float(vp[lane]);
+                a1 += p * float(vp[lane + 32u]);
+                a2 += p * float(vp[lane + 64u]);
+                a3 += p * float(vp[lane + 96u]);
+            }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+
+    if (active) {
+        float inv_l = (l_run > 0.0f) ? (1.0f / l_run) : 0.0f;
+        device half* op = O + (q_idx * num_heads + h) * 128u;
+        op[lane]       = half(a0 * inv_l);
+        op[lane + 32u] = half(a1 * inv_l);
+        op[lane + 64u] = half(a2 * inv_l);
+        op[lane + 96u] = half(a3 * inv_l);
+    }
+}

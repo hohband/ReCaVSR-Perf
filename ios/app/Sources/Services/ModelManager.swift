@@ -33,17 +33,21 @@ final class ModelManager: ObservableObject {
         var mutableDir = dir
         try? mutableDir.setResourceValues(rv)
 
-        let binURL = dir.appendingPathComponent(SRConstants.expectedPackageName)
-        guard fm.fileExists(atPath: binURL.path),
-              let attrs = try? fm.attributesOfItem(atPath: binURL.path),
-              let size = attrs[.size] as? Int64 else {
-            state = .missing
-            packageURL = nil
-            return
+        let candidates = [
+            dir.appendingPathComponent(SRConstants.expectedPackageName),
+            dir.appendingPathComponent(SRConstants.legacyV1PackageName),
+        ]
+        for binURL in candidates {
+            if fm.fileExists(atPath: binURL.path),
+               let attrs = try? fm.attributesOfItem(atPath: binURL.path),
+               let size = attrs[.size] as? Int64 {
+                packageURL = binURL
+                state = .ready(bytes: size)
+                return
+            }
         }
-
-        packageURL = binURL
-        state = .ready(bytes: size)
+        state = .missing
+        packageURL = nil
     }
 
     func availableDiskBytes() -> Int64 {
@@ -55,12 +59,15 @@ final class ModelManager: ObservableObject {
         return 0
     }
 
-    /// Import a user-provided recavsr_ios_v1.bin from Files app / AirDrop / Finder.
+    /// Import a user-provided recavsr_ios_v2_hybrid.bin (or legacy v1) from Files app / AirDrop / Finder.
     func importLocalFile(from sourceURL: URL) async {
         let accessing = sourceURL.startAccessingSecurityScopedResource()
         defer { if accessing { sourceURL.stopAccessingSecurityScopedResource() } }
 
-        let dstURL = modelsDirectory.appendingPathComponent(SRConstants.expectedPackageName)
+        let targetName = (sourceURL.lastPathComponent == SRConstants.legacyV1PackageName)
+            ? SRConstants.legacyV1PackageName
+            : SRConstants.expectedPackageName
+        let dstURL = modelsDirectory.appendingPathComponent(targetName)
         do {
             try fm.createDirectory(at: modelsDirectory, withIntermediateDirectories: true)
             if fm.fileExists(atPath: dstURL.path) {
@@ -92,7 +99,7 @@ final class ModelManager: ObservableObject {
                 return hasher.finalize().map { String(format: "%02x", $0) }.joined()
             }.value
 
-            if hash == SRConstants.expectedPackageSHA256 {
+            if SRConstants.supportedPackageSHA256s.contains(hash) {
                 let attrs = try fm.attributesOfItem(atPath: url.path)
                 let size = (attrs[.size] as? Int64) ?? SRConstants.expectedPackageBytes
                 packageURL = url
@@ -106,8 +113,10 @@ final class ModelManager: ObservableObject {
     }
 
     func deletePackage() {
-        let binURL = modelsDirectory.appendingPathComponent(SRConstants.expectedPackageName)
-        try? fm.removeItem(at: binURL)
+        for name in [SRConstants.expectedPackageName, SRConstants.legacyV1PackageName] {
+            let binURL = modelsDirectory.appendingPathComponent(name)
+            try? fm.removeItem(at: binURL)
+        }
         packageURL = nil
         state = .missing
     }

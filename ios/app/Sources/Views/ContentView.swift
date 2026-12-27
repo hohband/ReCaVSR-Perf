@@ -575,7 +575,7 @@ struct ContentView: View {
         toastMessage = nil
 
         guard let pkgURL = modelManager.packageURL else {
-            saveError = "请先在右上角「设置」中导入 recavsr_ios_v1.bin 模型包后再运行真实推理。"
+            saveError = "请先在右上角「设置」中导入 recavsr_ios_v2_hybrid.bin 模型包后再运行真实推理。"
             return
         }
 

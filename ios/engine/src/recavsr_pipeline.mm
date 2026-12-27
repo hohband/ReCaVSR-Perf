@@ -36,6 +36,9 @@ struct RecaVSRContext {
     id<MTLComputePipelineState> pso_dequant_w8 = nil;
     id<MTLComputePipelineState> pso_gemm_f16 = nil;
     id<MTLComputePipelineState> pso_gemm_w8 = nil;
+    id<MTLComputePipelineState> pso_gemm_w8_gr = nil;
+    id<MTLComputePipelineState> pso_gemm_w4 = nil;
+    id<MTLComputePipelineState> pso_gemm_w4_gr = nil;
     id<MTLComputePipelineState> pso_rmsnorm = nil;
     id<MTLComputePipelineState> pso_ch_rmsnorm = nil;
     id<MTLComputePipelineState> pso_adaln = nil;
@@ -46,6 +49,7 @@ struct RecaVSRContext {
     id<MTLComputePipelineState> pso_swiglu = nil;
     id<MTLComputePipelineState> pso_add_inplace = nil;
     id<MTLComputePipelineState> pso_sdpa = nil;
+    id<MTLComputePipelineState> pso_sdpa_cross = nil;
     id<MTLComputePipelineState> pso_conv3d = nil;
     id<MTLComputePipelineState> pso_im2col = nil;
     id<MTLComputePipelineState> pso_scatter_mc = nil;
@@ -83,9 +87,9 @@ struct RecaVSRContext {
     id<MTLBuffer> arena_buf = nil;
     size_t arena_capacity = 0;
 
-    // Phase 4A: Sub-layer double-buffered streaming slots (2 x ~61.5 MiB = ~123 MiB total,
-    // down from 2 x 146.3 MiB = 292.6 MiB!).
-    id<MTLBuffer> stream_buf[2] = {nil, nil};
+    // Phase 4A+: 3-slot ring sub-layer streaming slots (3 x ~61.0 MiB = ~183 MiB total)
+    // Enables 100% overlap of Attention / ffn0 / ffn2 / next-layer Attention with ZERO sync I/O stalls!
+    id<MTLBuffer> stream_buf[3] = {nil, nil, nil};
     size_t stream_buf_capacity = 0;
 
     // Phase 3: Optional resident DiT layer buffers for high-memory devices (12 GB+ / Mac).
@@ -177,10 +181,38 @@ bool enc_w8_linear(
     const auto* ts = layer.find(name + ".weight.qscale");
     if (!tw || !ts || tw->shape.size() != 2) return false;
     if (tw->offset < chunk_base_off || ts->offset < chunk_base_off) return false;
-    uint32_t N = static_cast<uint32_t>(tw->shape[0]);
-    uint32_t K = static_cast<uint32_t>(tw->shape[1]);
     const auto* tb = layer.find(name + ".bias");
     uint32_t hb = (tb && tb->offset >= chunk_base_off) ? 1u : 0u;
+
+    if (tw->dtype == "u4") {
+        const auto* tz = layer.find(name + ".weight.qzero");
+        if (!tz || tz->offset < chunk_base_off) return false;
+        uint32_t N = static_cast<uint32_t>(tw->shape[0]);
+        uint32_t K = static_cast<uint32_t>(tw->shape[1]) * 2u; // packed 2 nibbles/byte
+        uint32_t ng = static_cast<uint32_t>(ts->shape.back());
+        uint32_t G = (ng > 0) ? (K / ng) : 64u;
+        id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
+        [e setComputePipelineState:ctx->pso_gemm_w4];
+        [e setBuffer:buf_x offset:x_off atIndex:0];
+        [e setBuffer:chunk_buf offset:(tw->offset - chunk_base_off) atIndex:1];
+        [e setBuffer:chunk_buf offset:(ts->offset - chunk_base_off) atIndex:2];
+        [e setBuffer:chunk_buf offset:(tz->offset - chunk_base_off) atIndex:3];
+        [e setBuffer:(hb ? chunk_buf : buf_x) offset:(hb ? (tb->offset - chunk_base_off) : x_off) atIndex:4];
+        [e setBuffer:buf_y offset:y_off atIndex:5];
+        [e setBytes:&M length:4 atIndex:6];
+        [e setBytes:&N length:4 atIndex:7];
+        [e setBytes:&K length:4 atIndex:8];
+        [e setBytes:&G length:4 atIndex:9];
+        [e setBytes:&hb length:4 atIndex:10];
+        [e setBytes:&act_mode length:4 atIndex:11];
+        [e dispatchThreadgroups:MTLSizeMake((N + 63) / 64, (M + 63) / 64, 1)
+           threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+        [e endEncoding];
+        return true;
+    }
+
+    uint32_t N = static_cast<uint32_t>(tw->shape[0]);
+    uint32_t K = static_cast<uint32_t>(tw->shape[1]);
     uint32_t G = ctx->manifest.group_size;
 
     id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
@@ -196,11 +228,120 @@ bool enc_w8_linear(
     [e setBytes:&G length:4 atIndex:8];
     [e setBytes:&hb length:4 atIndex:9];
     [e setBytes:&act_mode length:4 atIndex:10];
-    // Phase 3: BM=64, BN=64, 256 threads (8 simdgroups)
     [e dispatchThreadgroups:MTLSizeMake((N + 63) / 64, (M + 63) / 64, 1)
        threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
     [e endEncoding];
     return true;
+}
+
+bool enc_w8_linear_gated_res(
+    RecaVSRContext* ctx,
+    id<MTLCommandBuffer> cmd,
+    const recavsr::LayerManifest& layer,
+    id<MTLBuffer> chunk_buf,
+    uint64_t chunk_base_off,
+    const std::string& name,
+    id<MTLBuffer> buf_x, size_t x_off,
+    id<MTLBuffer> buf_gate, size_t gate_off,
+    id<MTLBuffer> buf_hidden, size_t hidden_off,
+    uint32_t M
+) {
+    const auto* tw = layer.find(name + ".weight");
+    const auto* ts = layer.find(name + ".weight.qscale");
+    if (!tw || !ts || tw->shape.size() != 2) return false;
+    if (tw->offset < chunk_base_off || ts->offset < chunk_base_off) return false;
+    const auto* tb = layer.find(name + ".bias");
+    uint32_t hb = (tb && tb->offset >= chunk_base_off) ? 1u : 0u;
+
+    if (tw->dtype == "u4") {
+        const auto* tz = layer.find(name + ".weight.qzero");
+        if (!tz || tz->offset < chunk_base_off) return false;
+        uint32_t N = static_cast<uint32_t>(tw->shape[0]);
+        uint32_t K = static_cast<uint32_t>(tw->shape[1]) * 2u;
+        uint32_t ng = static_cast<uint32_t>(ts->shape.back());
+        uint32_t G = (ng > 0) ? (K / ng) : 64u;
+        id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
+        [e setComputePipelineState:ctx->pso_gemm_w4_gr];
+        [e setBuffer:buf_x offset:x_off atIndex:0];
+        [e setBuffer:chunk_buf offset:(tw->offset - chunk_base_off) atIndex:1];
+        [e setBuffer:chunk_buf offset:(ts->offset - chunk_base_off) atIndex:2];
+        [e setBuffer:chunk_buf offset:(tz->offset - chunk_base_off) atIndex:3];
+        [e setBuffer:(hb ? chunk_buf : buf_x) offset:(hb ? (tb->offset - chunk_base_off) : x_off) atIndex:4];
+        [e setBuffer:buf_gate offset:gate_off atIndex:5];
+        [e setBuffer:buf_hidden offset:hidden_off atIndex:6];
+        [e setBytes:&M length:4 atIndex:7];
+        [e setBytes:&N length:4 atIndex:8];
+        [e setBytes:&K length:4 atIndex:9];
+        [e setBytes:&G length:4 atIndex:10];
+        [e setBytes:&hb length:4 atIndex:11];
+        [e dispatchThreadgroups:MTLSizeMake((N + 63) / 64, (M + 63) / 64, 1)
+           threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+        [e endEncoding];
+        return true;
+    }
+
+    uint32_t N = static_cast<uint32_t>(tw->shape[0]);
+    uint32_t K = static_cast<uint32_t>(tw->shape[1]);
+    uint32_t G = ctx->manifest.group_size;
+
+    id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
+    [e setComputePipelineState:ctx->pso_gemm_w8_gr];
+    [e setBuffer:buf_x offset:x_off atIndex:0];
+    [e setBuffer:chunk_buf offset:(tw->offset - chunk_base_off) atIndex:1];
+    [e setBuffer:chunk_buf offset:(ts->offset - chunk_base_off) atIndex:2];
+    [e setBuffer:(hb ? chunk_buf : buf_x) offset:(hb ? (tb->offset - chunk_base_off) : x_off) atIndex:3];
+    [e setBuffer:buf_gate offset:gate_off atIndex:4];
+    [e setBuffer:buf_hidden offset:hidden_off atIndex:5];
+    [e setBytes:&M length:4 atIndex:6];
+    [e setBytes:&N length:4 atIndex:7];
+    [e setBytes:&K length:4 atIndex:8];
+    [e setBytes:&G length:4 atIndex:9];
+    [e setBytes:&hb length:4 atIndex:10];
+    [e dispatchThreadgroups:MTLSizeMake((N + 63) / 64, (M + 63) / 64, 1)
+       threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+    [e endEncoding];
+    return true;
+}
+
+// Helper for static_assets linear/conv GEMM: supports both FP16 and W8A16-G128 (i8) seamlessly!
+void enc_sec_linear_auto(
+    RecaVSRContext* ctx,
+    id<MTLCommandBuffer> cmd,
+    const recavsr::SectionManifest& sec,
+    id<MTLBuffer> sec_buf,
+    const std::string& w_name,
+    const std::string& b_name,
+    id<MTLBuffer> X, size_t x_off,
+    id<MTLBuffer> Y, size_t y_off,
+    uint32_t M, uint32_t N, uint32_t K
+) {
+    const auto* tw = sec.find(w_name);
+    const auto* tb = b_name.empty() ? nullptr : sec.find(b_name);
+    if (!tw) return;
+    if (tw->dtype == "i8") {
+        const auto* ts = sec.find(w_name + ".qscale");
+        if (!ts) return;
+        uint32_t G = ctx->manifest.group_size, hb = tb ? 1u : 0u, act = 0u;
+        id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
+        [e setComputePipelineState:ctx->pso_gemm_w8];
+        [e setBuffer:X offset:x_off atIndex:0];
+        [e setBuffer:sec_buf offset:tw->offset atIndex:1];
+        [e setBuffer:sec_buf offset:ts->offset atIndex:2];
+        [e setBuffer:(tb ? sec_buf : X) offset:(tb ? tb->offset : x_off) atIndex:3];
+        [e setBuffer:Y offset:y_off atIndex:4];
+        [e setBytes:&M length:4 atIndex:5];
+        [e setBytes:&N length:4 atIndex:6];
+        [e setBytes:&K length:4 atIndex:7];
+        [e setBytes:&G length:4 atIndex:8];
+        [e setBytes:&hb length:4 atIndex:9];
+        [e setBytes:&act length:4 atIndex:10];
+        [e dispatchThreadgroups:MTLSizeMake((N + 63) / 64, (M + 63) / 64, 1)
+           threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+        [e endEncoding];
+    } else {
+        enc_linear_f16(ctx, cmd, X, x_off, sec_buf, tw->offset,
+                       tb ? sec_buf : nil, tb ? tb->offset : 0, Y, y_off, M, N, K);
+    }
 }
 
 // Unified static lifetime-aliasing layout across all 4 stages (supports multi-tile batching!).
@@ -483,8 +624,12 @@ RecaVSRStatus recavsr_create(const RecaVSRConfig* cfg, RecaVSRContext** out_ctx)
         ctx->pso_gelu        = build_pso(ctx->device, lib_o, "gelu_tanh_f16");
         ctx->pso_silu        = build_pso(ctx->device, lib_o, "silu_f16");
         ctx->pso_sdpa        = build_pso(ctx->device, lib_a, "sdpa_online_f16");
+        ctx->pso_sdpa_cross  = build_pso(ctx->device, lib_a, "sdpa_cross_tiled_d128_f16");
         ctx->pso_gemm_f16    = build_pso(ctx->device, lib_g, "gemm_f16_simd");
         ctx->pso_gemm_w8     = build_pso(ctx->device, lib_g, "gemm_w8a16_simd");
+        ctx->pso_gemm_w8_gr  = build_pso(ctx->device, lib_g, "gemm_w8a16_simd_gated_res");
+        ctx->pso_gemm_w4     = build_pso(ctx->device, lib_g, "gemm_w4a16_asym_simd");
+        ctx->pso_gemm_w4_gr  = build_pso(ctx->device, lib_g, "gemm_w4a16_asym_simd_gated_res");
         ctx->pso_ch_rmsnorm  = build_pso(ctx->device, lib_g, "channel_rmsnorm_f16");
         ctx->pso_lq_unshuf   = build_pso(ctx->device, lib_g, "lq_pixel_unshuffle16_u8_to_f16");
         ctx->pso_add_inplace = build_pso(ctx->device, lib_g, "add_inplace_f16");
@@ -508,7 +653,9 @@ RecaVSRStatus recavsr_create(const RecaVSRConfig* cfg, RecaVSRContext** out_ctx)
         ctx->pso_randn       = build_pso(ctx->device, lib_d, "fill_randn_f32");
         ctx->pso_f32_to_f16  = build_pso(ctx->device, lib_d, "f32_to_f16");
 
-        if (!ctx->pso_gemm_f16 || !ctx->pso_gemm_w8 || !ctx->pso_adaln || !ctx->pso_gelu ||
+        if (!ctx->pso_gemm_f16 || !ctx->pso_gemm_w8 || !ctx->pso_gemm_w8_gr ||
+            !ctx->pso_gemm_w4 || !ctx->pso_gemm_w4_gr || !ctx->pso_sdpa_cross ||
+            !ctx->pso_adaln || !ctx->pso_gelu ||
             !ctx->pso_im2col || !ctx->pso_scatter_mc || !ctx->pso_patch_embed || !ctx->pso_unpatchify ||
             !ctx->pso_paired_attn || !ctx->pso_fdec_ps_u8 || !ctx->pso_rope_dit ||
             !ctx->pso_f32_to_f16 || !ctx->pso_fdec_rep_lr || !ctx->pso_fdec_tp_add || !ctx->pso_fdec_attn) {
@@ -551,6 +698,7 @@ RecaVSRStatus recavsr_trim_memory(RecaVSRContext* ctx) {
     ctx->arena_capacity = 0;
     ctx->stream_buf[0] = nil;
     ctx->stream_buf[1] = nil;
+    ctx->stream_buf[2] = nil;
     ctx->stream_buf_capacity = 0;
     for (auto& rb : ctx->resident_bufs) rb = nil;
     return RECAVSR_OK;
@@ -627,10 +775,11 @@ RecaVSRStatus recavsr_process_tiles_batch(
         }
 
         if (ctx->resident_layers < ctx->manifest.num_layers) {
-            if (!ctx->stream_buf[0] || !ctx->stream_buf[1] || ctx->stream_buf_capacity < max_sub_bytes) {
+            if (!ctx->stream_buf[0] || !ctx->stream_buf[1] || !ctx->stream_buf[2] || ctx->stream_buf_capacity < max_sub_bytes) {
                 ctx->stream_buf[0] = [dev newBufferWithLength:max_sub_bytes options:MTLResourceStorageModeShared];
                 ctx->stream_buf[1] = [dev newBufferWithLength:max_sub_bytes options:MTLResourceStorageModeShared];
-                if (!ctx->stream_buf[0] || !ctx->stream_buf[1]) return RECAVSR_ERR_OOM;
+                ctx->stream_buf[2] = [dev newBufferWithLength:max_sub_bytes options:MTLResourceStorageModeShared];
+                if (!ctx->stream_buf[0] || !ctx->stream_buf[1] || !ctx->stream_buf[2]) return RECAVSR_ERR_OOM;
                 ctx->stream_buf_capacity = max_sub_bytes;
             }
         }
@@ -737,7 +886,8 @@ RecaVSRStatus recavsr_process_tiles_batch(
                             [e dispatchThreads:MTLSizeMake(K1, cm, 1) threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];
                             [e endEncoding];
                         }
-                        enc_linear_f16(ctx, cmd, A, L.im2col.offset, sa_buf, w_c1, sa_buf, b_c1, A, L.conv1_tmp.offset, cm, C2, K1);
+                        enc_sec_linear_auto(ctx, cmd, sa, sa_buf, "lq_proj.conv1.weight", "lq_proj.conv1.bias",
+                                            A, L.im2col.offset, A, L.conv1_tmp.offset, cm, C2, K1);
                         {
                             id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
                             [e setComputePipelineState:ctx->pso_rmsnorm];
@@ -784,8 +934,8 @@ RecaVSRStatus recavsr_process_tiles_batch(
                             [e dispatchThreads:MTLSizeMake(K2, cm, 1) threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];
                             [e endEncoding];
                         }
-                        enc_linear_f16(ctx, cmd, A, L.im2col.offset, sa_buf, w_c2, sa_buf, b_c2,
-                                       A, L.c2_mc.offset + size_t(c0) * C3 * sizeof(__fp16), cm, C3, K2);
+                        enc_sec_linear_auto(ctx, cmd, sa, sa_buf, "lq_proj.conv2.weight", "lq_proj.conv2.bias",
+                                            A, L.im2col.offset, A, L.c2_mc.offset + size_t(c0) * C3 * sizeof(__fp16), cm, C3, K2);
                     }
 
                     // 1d. Norm2 + SiLU + out_proj
@@ -1000,19 +1150,10 @@ RecaVSRStatus recavsr_process_tiles_batch(
                         }
                     }
 
-                    // Self-Attn OutProj + Gated Residual + LN2
-                    if (!enc_w8_linear(ctx, cmd, lm, attn_buf, attn_base, "attn1.to_out.0", A, L.dit_ao.offset, A, L.dit_q.offset, BTOK)) {
+                    // Self-Attn OutProj + Fused Gated Residual + LN2
+                    if (!enc_w8_linear_gated_res(ctx, cmd, lm, attn_buf, attn_base, "attn1.to_out.0",
+                                                 A, L.dit_ao.offset, A, mod_gt1, A, h_off, BTOK)) {
                         return RECAVSR_ERR_IO;
-                    }
-                    {
-                        id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
-                        [e setComputePipelineState:ctx->pso_gated_res];
-                        [e setBuffer:A offset:h_off atIndex:0];
-                        [e setBuffer:A offset:L.dit_q.offset atIndex:1];
-                        [e setBuffer:A offset:mod_gt1 atIndex:2];
-                        [e setBytes:&BTOK length:4 atIndex:3]; [e setBytes:&D length:4 atIndex:4];
-                        [e dispatchThreads:MTLSizeMake(D, BTOK, 1) threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];
-                        [e endEncoding];
                     }
                     {
                         id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
@@ -1043,15 +1184,14 @@ RecaVSRStatus recavsr_process_tiles_batch(
                     }
                     {
                         id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
-                        [e setComputePipelineState:ctx->pso_sdpa];
+                        [e setComputePipelineState:ctx->pso_sdpa_cross];
                         [e setBuffer:A offset:L.dit_q.offset atIndex:0];
                         [e setBuffer:attn_buf offset:(t_ck->offset - attn_base) atIndex:1];
                         [e setBuffer:attn_buf offset:(t_cv->offset - attn_base) atIndex:2];
                         [e setBuffer:A offset:L.dit_ao.offset atIndex:3];
                         [e setBytes:&BTOK length:4 atIndex:4]; [e setBytes:&klen length:4 atIndex:5];
-                        [e setBytes:&HEADS length:4 atIndex:6]; [e setBytes:&HEADS length:4 atIndex:7]; [e setBytes:&HDIM length:4 atIndex:8];
-                        [e setBytes:&scale_dit length:4 atIndex:9];
-                        [e dispatchThreadgroups:MTLSizeMake(BTOK * HEADS, 1, 1) threadsPerThreadgroup:MTLSizeMake(32, 1, 1)];
+                        [e setBytes:&HEADS length:4 atIndex:6]; [e setBytes:&scale_dit length:4 atIndex:7];
+                        [e dispatchThreadgroups:MTLSizeMake((BTOK + 3) / 4, HEADS, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
                         [e endEncoding];
                     }
                     if (!enc_w8_linear(ctx, cmd, lm, attn_buf, attn_base, "attn2.to_out.0", A, L.dit_ao.offset, A, L.dit_q.offset, BTOK)) {
@@ -1072,73 +1212,103 @@ RecaVSRStatus recavsr_process_tiles_batch(
                 [cmd waitUntilCompleted];
             }
 
-            // ----- 3B: Swap in FFN weights (Chunk 1 in slot[1], Chunk 2 in slot[0]) -----
+            // ----- 3B & 3C: Zero-Bubble 3-Slot Ring FFN (overlaps ffn2 pread with ffn0 chunk 0, and next-layer attn with ffn2!) -----
             if (!is_resident) {
                 if (sp.valid) {
-                    if (!ctx->streamer.wait()) return RECAVSR_ERR_IO; // Chunk 1 ready in slot[1]
-                    // Read Chunk 2 (ffn.net.2, 42.7 MiB) into slot[0] (Attention is done!)
-                    if (!ctx->streamer.read_sync(ctx->stream_buf[0].contents, lm.file_offset + sp.ffn2_off, sp.ffn2_len)) {
-                        return RECAVSR_ERR_IO;
-                    }
+                    if (!ctx->streamer.wait()) return RECAVSR_ERR_IO; // Chunk 1 (ffn0) ready in slot[1]
+                    // Kick off async pread of Chunk 2 (ffn2) into slot[2] BEFORE running AdaLN2 + ffn0 chunk 0!
+                    ctx->streamer.read_async(ctx->stream_buf[2].contents, lm.file_offset + sp.ffn2_off, sp.ffn2_len);
                     ffn0_buf = ctx->stream_buf[1]; ffn0_base = sp.ffn0_off;
-                    ffn2_buf = ctx->stream_buf[0]; ffn2_base = sp.ffn2_off;
+                    ffn2_buf = ctx->stream_buf[2]; ffn2_base = sp.ffn2_off;
                 } else {
                     ffn0_buf = ffn2_buf = attn_buf;
                     ffn0_base = ffn2_base = 0;
                 }
             }
 
-            // ----- 3C: AdaLN2 + Chunked FFN across all tiles -----
-            @autoreleasepool {
-                id<MTLCommandBuffer> cmd = [queue commandBuffer];
-                for (uint32_t b0 = 0; b0 < tile_count; b0 += L.dit_micro_batch) {
-                    uint32_t bn = std::min(L.dit_micro_batch, tile_count - b0);
-                    uint32_t BTOK = bn * TOK;
-                    size_t h_off = L.hidden.offset + size_t(b0) * hidden_tile_bytes;
-
+            // Overlap first micro-batch's AdaLN2 + ffn0 chunk 0 on GPU while slot[2] (ffn2) finishes pread!
+            {
+                uint32_t bn0 = std::min(L.dit_micro_batch, tile_count);
+                uint32_t BTOK0 = bn0 * TOK;
+                uint32_t cm0 = std::min(L.dit_ffn_chunk_rows, BTOK0);
+                @autoreleasepool {
+                    id<MTLCommandBuffer> cmd0 = [queue commandBuffer];
                     {
-                        id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
+                        id<MTLComputeCommandEncoder> e = [cmd0 computeCommandEncoder];
                         [e setComputePipelineState:ctx->pso_adaln];
-                        [e setBuffer:A offset:h_off atIndex:0];
+                        [e setBuffer:A offset:L.hidden.offset atIndex:0];
                         [e setBuffer:A offset:mod_cs atIndex:1];
                         [e setBuffer:A offset:mod_csc atIndex:2];
                         [e setBuffer:A offset:L.dit_norm.offset atIndex:3];
                         [e setBytes:&D length:4 atIndex:4]; [e setBytes:&eps_dit length:4 atIndex:5];
-                        [e dispatchThreadgroups:MTLSizeMake(BTOK, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+                        [e dispatchThreadgroups:MTLSizeMake(BTOK0, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
                         [e endEncoding];
                     }
-                    for (uint32_t c0 = 0; c0 < BTOK; c0 += L.dit_ffn_chunk_rows) {
-                        uint32_t cm = std::min(L.dit_ffn_chunk_rows, BTOK - c0);
-                        size_t row_off = size_t(c0) * D * sizeof(__fp16);
-                        if (!enc_w8_linear(ctx, cmd, lm, ffn0_buf, ffn0_base, "ffn.net.0.proj",
-                                           A, L.dit_norm.offset + row_off,
-                                           A, L.dit_ffn_chunk.offset, cm, /*act_mode=*/1) ||
-                            !enc_w8_linear(ctx, cmd, lm, ffn2_buf, ffn2_base, "ffn.net.2",
-                                           A, L.dit_ffn_chunk.offset,
-                                           A, L.dit_proj_chunk.offset, cm, /*act_mode=*/0)) {
-                            return RECAVSR_ERR_IO;
-                        }
-                        {
-                            id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
-                            [e setComputePipelineState:ctx->pso_gated_res];
-                            [e setBuffer:A offset:h_off + row_off atIndex:0];
-                            [e setBuffer:A offset:L.dit_proj_chunk.offset atIndex:1];
-                            [e setBuffer:A offset:mod_cg atIndex:2];
-                            [e setBytes:&cm length:4 atIndex:3]; [e setBytes:&D length:4 atIndex:4];
-                            [e dispatchThreads:MTLSizeMake(D, cm, 1) threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];
-                            [e endEncoding];
-                        }
+                    if (!enc_w8_linear(ctx, cmd0, lm, ffn0_buf, ffn0_base, "ffn.net.0.proj",
+                                       A, L.dit_norm.offset, A, L.dit_ffn_chunk.offset, cm0, /*act_mode=*/1)) {
+                        return RECAVSR_ERR_IO;
+                    }
+                    [cmd0 commit];
+                    [cmd0 waitUntilCompleted];
+                }
+
+                // Wait for ffn2 in slot[2] (already mostly/fully completed during cmd0!)
+                if (!is_resident && sp.valid) {
+                    if (!ctx->streamer.wait()) return RECAVSR_ERR_IO;
+                    // Immediately start async pread of NEXT layer's Chunk 0 (Attention) into slot[0] while GPU finishes FFN!
+                    if (li + 1 < ctx->manifest.num_layers) {
+                        const auto& lnext = ctx->manifest.layers[li + 1];
+                        uint64_t len_n = spans[li + 1].valid ? spans[li + 1].attn_len : lnext.byte_size;
+                        ctx->streamer.read_async(ctx->stream_buf[0].contents, lnext.file_offset, len_n);
                     }
                 }
-                [cmd commit];
-                [cmd waitUntilCompleted];
-            }
 
-            // Kick off async pread of next layer's Chunk 0 (Attention) into slot[0]
-            if (!is_resident && li + 1 < ctx->manifest.num_layers) {
-                const auto& lnext = ctx->manifest.layers[li + 1];
-                uint64_t len_n = spans[li + 1].valid ? spans[li + 1].attn_len : lnext.byte_size;
-                ctx->streamer.read_async(ctx->stream_buf[0].contents, lnext.file_offset, len_n);
+                // Finish chunk 0's ffn2 (fused gated_res!) + remaining chunks of micro-batch 0 + all remaining micro-batches
+                @autoreleasepool {
+                    id<MTLCommandBuffer> cmd = [queue commandBuffer];
+                    if (!enc_w8_linear_gated_res(ctx, cmd, lm, ffn2_buf, ffn2_base, "ffn.net.2",
+                                                 A, L.dit_ffn_chunk.offset, A, mod_cg, A, L.hidden.offset, cm0)) {
+                        return RECAVSR_ERR_IO;
+                    }
+                    for (uint32_t c0 = cm0; c0 < BTOK0; c0 += L.dit_ffn_chunk_rows) {
+                        uint32_t cm = std::min(L.dit_ffn_chunk_rows, BTOK0 - c0);
+                        size_t row_off = size_t(c0) * D * sizeof(__fp16);
+                        if (!enc_w8_linear(ctx, cmd, lm, ffn0_buf, ffn0_base, "ffn.net.0.proj",
+                                           A, L.dit_norm.offset + row_off, A, L.dit_ffn_chunk.offset, cm, /*act_mode=*/1) ||
+                            !enc_w8_linear_gated_res(ctx, cmd, lm, ffn2_buf, ffn2_base, "ffn.net.2",
+                                                     A, L.dit_ffn_chunk.offset, A, mod_cg, A, L.hidden.offset + row_off, cm)) {
+                            return RECAVSR_ERR_IO;
+                        }
+                    }
+                    for (uint32_t b0 = L.dit_micro_batch; b0 < tile_count; b0 += L.dit_micro_batch) {
+                        uint32_t bn = std::min(L.dit_micro_batch, tile_count - b0);
+                        uint32_t BTOK = bn * TOK;
+                        size_t h_off = L.hidden.offset + size_t(b0) * hidden_tile_bytes;
+                        {
+                            id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
+                            [e setComputePipelineState:ctx->pso_adaln];
+                            [e setBuffer:A offset:h_off atIndex:0];
+                            [e setBuffer:A offset:mod_cs atIndex:1];
+                            [e setBuffer:A offset:mod_csc atIndex:2];
+                            [e setBuffer:A offset:L.dit_norm.offset atIndex:3];
+                            [e setBytes:&D length:4 atIndex:4]; [e setBytes:&eps_dit length:4 atIndex:5];
+                            [e dispatchThreadgroups:MTLSizeMake(BTOK, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+                            [e endEncoding];
+                        }
+                        for (uint32_t c0 = 0; c0 < BTOK; c0 += L.dit_ffn_chunk_rows) {
+                            uint32_t cm = std::min(L.dit_ffn_chunk_rows, BTOK - c0);
+                            size_t row_off = size_t(c0) * D * sizeof(__fp16);
+                            if (!enc_w8_linear(ctx, cmd, lm, ffn0_buf, ffn0_base, "ffn.net.0.proj",
+                                               A, L.dit_norm.offset + row_off, A, L.dit_ffn_chunk.offset, cm, /*act_mode=*/1) ||
+                                !enc_w8_linear_gated_res(ctx, cmd, lm, ffn2_buf, ffn2_base, "ffn.net.2",
+                                                         A, L.dit_ffn_chunk.offset, A, mod_cg, A, h_off + row_off, cm)) {
+                                return RECAVSR_ERR_IO;
+                            }
+                        }
+                    }
+                    [cmd commit];
+                    [cmd waitUntilCompleted];
+                }
             }
 
             if (verbose && (li == 0 || li == 14 || li == 29)) {

@@ -22,7 +22,7 @@ struct SettingsSheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("未导入 ReCaVSR 模型")
                                     .font(.subheadline.weight(.semibold))
-                                Text("可从「文件」App 导入 recavsr_ios_v1.bin（4.96 GiB）")
+                                Text("可从「文件」App 导入 recavsr_ios_v2_hybrid.bin（3.73 GiB，兼容 v1）")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -44,7 +44,7 @@ struct SettingsSheet: View {
                                 .font(.title3)
                                 .foregroundStyle(.green)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("ReCaVSR W8A16 已就绪")
+                                Text("ReCaVSR 混合精度模型已就绪")
                                     .font(.subheadline.weight(.semibold))
                                 Text(String(format: "本地占用 %.2f GiB · 离线可用", gib))
                                     .font(.caption)
@@ -75,7 +75,7 @@ struct SettingsSheet: View {
                 }
 
                 Section("关于") {
-                    LabeledContent("引擎架构", value: "Metal · W8A16-G128 流式")
+                    LabeledContent("引擎架构", value: "Metal · W4/W8 混合流式")
                     LabeledContent("版本", value: "0.1.0")
                 }
             }
