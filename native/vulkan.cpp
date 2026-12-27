@@ -23,8 +23,10 @@ static void vk(VkResult code){
  X(DestroyBuffer) X(FreeMemory) X(DestroyShaderModule) X(DestroyPipelineLayout) \
  X(DestroyPipeline) X(DestroyCommandPool) X(DestroyQueryPool)
 struct Vulkan {
-    static constexpr bool hostKV=false;
-    Ptr cache(size_t){throw runtime_error("host KV is CUDA-only");}
+    bool hostKV=getenv("ASTRA_HOST_KV")!=nullptr;
+    bool profile=getenv("ASTRA_PROFILE")!=nullptr;
+    size_t kvBytes=0;
+    uint32_t queryLimit=profile?32768:4096;
 #define DECL(F) INSTANCE(F);
     FUNCTIONS(DECL)
 #undef DECL
@@ -55,7 +57,19 @@ struct Vulkan {
     };
     vector<Buffer> all;
     map<size_t,Buffer> weights;
-    Buffer staging{};
+    Buffer staging{},history{};
+    Ptr cache(size_t n){
+        // Logical addresses for Copy only. These never enter a shader.
+        history=make(n,true);
+        history.addr=UINT64_MAX-n;
+        return history.addr;
+    }
+    unsigned char* uploadBuffer(const Group& g){
+        if(getenv("ASTRA_BUFFERED_LOAD"))return nullptr;
+        auto h=make(g.bytes,true);
+        weights[g.offset]=h;
+        return h.host;
+    }
     vector<string> stages;
     bool recording=false;
     Vulkan(){
@@ -147,7 +161,7 @@ struct Vulkan {
             vk(CreateSemaphore(dev,&sc,nullptr,&loaded));
         }
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-        qi.queryType=VK_QUERY_TYPE_TIMESTAMP;qi.queryCount=512;
+        qi.queryType=VK_QUERY_TYPE_TIMESTAMP;qi.queryCount=queryLimit;
         vk(CreateQueryPool(dev,&qi,nullptr,&queries));
         VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(Op)};
         VkPipelineLayoutCreateInfo lc{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -217,6 +231,10 @@ struct Vulkan {
     }
     Ptr alloc(size_t n){return make(n,false).addr;}
     Buffer find(Ptr p,size_t len){
+        if(history.n&&p>=history.addr){
+            check(len<=UINT64_MAX-p,"history out of range");
+            return history;
+        }
         for(auto a:all)if(a.addr&&p>=a.addr&&p+len<=a.addr+a.n)return a;
         throw runtime_error("address out of range");
     }
@@ -260,7 +278,7 @@ struct Vulkan {
         write(dst,staging,n);flush();
     }
     void ready(Weights& w){
-        for(auto &g:w.g)if(!g.gpu){
+        for(auto &g:w.g)if(!g.gpu&&!weights.count(g.offset)){
             auto h=make(g.bytes,true);
             memcpy(h.host,w.data.data()+g.offset,g.bytes);
             weights[g.offset]=h;
@@ -275,7 +293,7 @@ struct Vulkan {
             spare=alloc(slot);
         }
         w.data.clear();w.data.shrink_to_fit();
-        cout<<"allocated "<<allocated<<" host_visible "<<staged<<endl;
+        cout<<"allocated "<<allocated<<" host_visible "<<staged<<" host_kv_bytes "<<history.n<<endl;
     }
     void inputCopy(Ptr dst,unsigned char* src,int n){
         memcpy(staging.host,src,n);write(dst,staging,n);
@@ -308,6 +326,9 @@ struct Vulkan {
         swap(model->stream,spare);
         expected=0;
         if(i<32)stage(model->g[i+1]);
+        // With all 32 groups streamed the odd slot is free again. Hide
+        // next step's conv1 transfer behind block 29 and the decoder.
+        else if(step<5&&!model->g[1].gpu)stage(model->g[1]);
         record();
     }
     void download(unsigned char* p,Ptr src,int n){
@@ -315,10 +336,10 @@ struct Vulkan {
         auto s=find(src,n);
         VkBufferCopy cp{src-s.addr,0,VkDeviceSize(n)};
         barrier();CmdCopyBuffer(cmd,s.buf,staging.buf,1,&cp);
-        flush();memcpy(p,staging.host,n);
+        flush();memcpy(p,staging.host,n);step++;
     }
     bool trace=getenv("ASTRA_TRACE")!=nullptr;
-    int opCount=0;
+    int opCount=0,step=0;
     void dispatch(Kind kind,Op op){
         if(trace||opCount%64==0){flush();record();}
         if(trace)cout<<"op "<<opCount<<" kind "<<kind<<" mode "<<op.mode<<" n "<<op.n<<" w "<<op.w<<" stride "<<op.s<<endl;
@@ -326,12 +347,21 @@ struct Vulkan {
         barrier();
         if(kind==Copy){
             auto x=find(op.x,op.n*2),y=find(op.y,op.n*2);
+            bool offload=history.n&&(x.buf==history.buf||y.buf==history.buf);
+            if(offload){
+                kvBytes+=2ull*op.n;
+                mark("compute");
+            }
             VkBufferCopy cp{op.x-x.addr,op.y-y.addr,VkDeviceSize(op.n)*2};
-            CmdCopyBuffer(cmd,x.buf,y.buf,1,&cp);return;
+            CmdCopyBuffer(cmd,x.buf,y.buf,1,&cp);
+            if(offload)mark("kv_copy");
+            else if(profile)mark("cache");
+            return;
         }
         int gx=op.n,gy=1,id=int(kind);
         if(kind==Point){
-            gx=(op.n+255)/256;gy=(gx+65534)/65535;gx=min(65535,gx);
+            int elements=op.mode==2?op.n/8:op.n;
+            gx=(elements+255)/256;gy=(gx+65534)/65535;gx=min(65535,gx);
         }
         if(kind==Gemm){
             check(!(op.n%16||op.w%16||op.s%16),"MMA shape");
@@ -341,14 +371,21 @@ struct Vulkan {
         CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline[id]);
         CmdPushConstants(cmd,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(op),&op);
         CmdDispatch(cmd,gx,gy,1);
+        if(profile){
+            if(kind==Gemm)mark(op.s>=27648?"conv_gemm":"gemm");
+            else if(kind==Attention)mark(op.mode==0?"self":op.mode==1?"cross":"gqa");
+            else if(kind==Point)mark(op.mode==2?"im2col":"point");
+            else mark("norm");
+        }
     }
     void mark(string name){
+        check(stages.size()+1<queryLimit,"timestamp capacity");
         record();stages.push_back(name);
         CmdWriteTimestamp(cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,queries,uint32_t(stages.size()));
     }
     void begin(){
-        record();stages.clear();opCount=0;
-        CmdResetQueryPool(cmd,queries,0,512);
+        record();stages.clear();opCount=0;kvBytes=0;step=0;
+        CmdResetQueryPool(cmd,queries,0,queryLimit);
         CmdWriteTimestamp(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,queries,0);
     }
     void end(){flush();}
@@ -358,9 +395,13 @@ struct Vulkan {
         map<string,double> times;
         for(size_t i=0;i<stages.size();i++){
             size_t j=i;
-            if(stages[i]=="compute")while(stages[j]=="compute"||stages[j]=="stream")j++;
+            if(stages[i]=="compute"){
+                while(j<stages.size()&&(stages[j]=="compute"||stages[j]=="stream"||stages[j]=="kv_copy"))j++;
+                check(j<stages.size(),"unfinished compute");
+            }
             times[stages[j]]+=double(ts[i+1]-ts[i])*period*1e-9;
         }
+        if(hostKV)cout<<" kv_bytes "<<kvBytes;
         cout<<" peak "<<peak<<" budget "<<budget.heapBudget[heap]<<" used "<<budget.heapUsage[heap];
         for(auto &kv:times)cout<<" "<<kv.first<<" "<<kv.second;
     }

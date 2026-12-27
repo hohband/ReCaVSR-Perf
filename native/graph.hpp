@@ -35,7 +35,7 @@ struct Weights {
     vector<unsigned char> data;
     Ptr stream=0;
     size_t streamed=0;
-    void read(string dir) {
+    template<class Device> void read(string dir,Device &dev,int resident) {
         ifstream idx(dir+"/index.txt");
         int i; size_t off, n; string name;
         size_t end=0;
@@ -51,11 +51,21 @@ struct Weights {
         }
         for(auto &a:g) check(a.bytes>0,"missing group");
         check(filesystem::file_size(dir+"/model.bin")==end,"bad model length");
-        data.resize(end);
         ifstream f(dir+"/model.bin",ios::binary);
         for(int j=1;j<33;j++)g[j].offset=g[j-1].offset+g[j-1].bytes;
-        for(auto a:spans)
-            check(bool(f.read((char*)data.data()+g[a.id].offset+a.dst,a.len)),"short read");
+        // Backends may expose their upload buffers directly. Keep the
+        // resident prefix (and any unmapped groups) in ordinary CPU memory.
+        unsigned char *dest[33]{};
+        size_t bytes=0;
+        for(int j=0;j<33;j++){
+            if(j>resident)dest[j]=dev.uploadBuffer(g[j]);
+            if(!dest[j])bytes=g[j].offset+g[j].bytes;
+        }
+        data.resize(bytes);
+        for(auto a:spans){
+            auto p=dest[a.id]?dest[a.id]:data.data()+g[a.id].offset;
+            check(bool(f.read((char*)p+a.dst,a.len)),"short read");
+        }
     }
     Ptr operator()(const string &name) const {
         auto it=index.find(name);
@@ -72,6 +82,8 @@ template<class Device> struct B1 {
     Weights wt;
     Ptr base=0,input,output,lq,state,recycle,latent,hidden,tmp,q,k,v,att,ff;
     Ptr dk[30]{},dv[30]{},fk[14],fv[14];
+    bool compact=getenv("ASTRA_COMPACT")!=nullptr;
+    int hostFrom=0;
     size_t used=0,cacheBytes=0;
     Ptr cacheBase=0;
     static constexpr int recent[30]={0,0,1,0,2,0,2,4,0,2,4,4,2,4,0,4,2,4,2,4,2,0,2,2,0,2,0,1,0,0};
@@ -91,14 +103,29 @@ template<class Device> struct B1 {
         state=take(2*plane*2048);
         const auto scratch=used;
         take(plane*4*(48+512));
-        q=take(7200*dim); k=take(8*spanB1*dim);v=take(8*spanB1*dim);
+        // At step 0 there are six current frames, then two plus at most
+        // five cached frames (anchor 11 overlaps the four most recent).
+        int capacity=compact?7:8;
+        q=take(7200*dim);k=take(capacity*spanB1*dim);v=take(capacity*spanB1*dim);
         att=take(7200*dim);
         used=max(used,scratch+size_t(11*plane*2048)*2);
+        if(compact){
+            // Attention has finished before the FFN. Keep the decoder's
+            // late features below Q intact until temporal projection.
+            ff=q;
+            used=max(used,size_t(ff-base)+size_t(2)*7200*14336);
+        }
         recycle=take(7200*192); latent=take(7200*192);
         cacheBytes=0;
         for(int i=0;i<30;i++){
-            size_t n=(recent[i]+2*anchor(i))*spanB1*dim;
-            if(dev.hostKV){
+            size_t frames=recent[i]+2*anchor(i);
+            if(compact){
+                frames=0;
+                for(int end=6;end<16;end+=2)frames=max(frames,history(i,end).size());
+                check(frames+2<=size_t(capacity),"KV history capacity");
+            }
+            size_t n=frames*spanB1*dim;
+            if(dev.hostKV&&i>=hostFrom){
                 dk[i]=cacheBase+cacheBytes; dv[i]=dk[i]+2*n; cacheBytes+=4*n;
             }else{
                 dk[i]=take(n);dv[i]=take(n);
@@ -109,10 +136,15 @@ template<class Device> struct B1 {
             fk[i]=take(n);fv[i]=take(n);
         }
         hidden=take(7200*dim);tmp=take(7200*dim);
-        ff=take(7200*14336); // also used for tiled im2col and decoder SwiGLU
+        if(!compact)ff=take(7200*14336); // also used for tiled im2col and decoder SwiGLU
     }
     B1(Device &device,string dir,int resident):dev(device){
-        wt.read(dir);
+        if(dev.hostKV)if(auto s=getenv("ASTRA_KV_FROM")){
+            size_t consumed=0;
+            hostFrom=stoi(s,&consumed);
+            check(!s[consumed]&&hostFrom>=0&&hostFrom<28,"ASTRA_KV_FROM expects 0..27");
+        }
+        wt.read(dir,dev,resident);
         layout();
         base=dev.alloc(used);
         if(cacheBytes)cacheBase=dev.cache(cacheBytes);
@@ -156,10 +188,14 @@ template<class Device> struct B1 {
         int width=stage==1?768:2048, out=stage==1?2048:3072;
         string suffix=to_string(stage);
         select(stage);
-        for(int i=0;i<rows;i+=1280){
-            int count=min(1280,rows-i);
-            point(2,ff,src,count*36*width,width,i,prefix?3:0);
-            linear(dst+2ull*i*out,ff,count,out,width*36,"lq_proj.conv"+suffix);
+        // Both convolutions precede the first write to hidden. Its
+        // 7200x3072 elements fit 768 or 256 im2col rows respectively.
+        Ptr columns=compact?hidden:ff;
+        int tile=compact?(stage==1?768:256):1280;
+        for(int i=0;i<rows;i+=tile){
+            int count=min(tile,rows-i);
+            point(2,columns,src,count*36*width,width,i,prefix?3:0);
+            linear(dst+2ull*i*out,columns,count,out,width*36,"lq_proj.conv"+suffix);
         }
         norm(dst,dst,rows,out,wt("lq_proj.norm"+suffix+".weight"),0,2);
     }

@@ -61,6 +61,9 @@ $report=[ordered]@{
     prefetch=[bool]$env:ASTRA_PREFETCH
     gemm=$env:ASTRA_GEMM
     host_kv=[bool]$env:ASTRA_HOST_KV
+    kv_from=$env:ASTRA_KV_FROM
+    compact=[bool]$env:ASTRA_COMPACT
+    profile=[bool]$env:ASTRA_PROFILE
     process_wall_s=$wall
     raw_sha256=@((Get-FileHash "$root\raw\*.rgb").Hash)
 }

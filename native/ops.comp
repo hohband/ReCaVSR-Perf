@@ -33,9 +33,25 @@ layout(push_constant,std430) uniform Args {
 #define COL gl_CooperativeMatrixLayoutColumnMajor
 
 #if OP==0
+layout(buffer_reference,std430,buffer_reference_align=16) buffer Channels {uvec4 vec[];};
 layout(local_size_x=256) in;
 void main(){
     int i=int(gl_GlobalInvocationID.x+gl_GlobalInvocationID.y*65535u*256u);
+    // The two convolution widths are multiples of eight. Copy one
+    // aligned 16-byte channel group per invocation without conversions.
+    if(mode==2){
+        if(i>=n/8)return;
+        int width=w/8;
+        int row=i/(36*width)+s, u=(i/width)%36;
+        int stride=w==768?1:2, ow=80/stride, oh=60/stride;
+        int a=row/(ow*oh)*2+u/9-t;
+        int py=(row/ow%oh)*stride+u/3%3-1, px=(row%ow)*stride+u%3-1;
+        uvec4 value=uvec4(0);
+        if(px>=0&&px<80&&py>=0&&py<60)
+            value=Channels(x).vec[((max(0,a)*60+py)*80+px)*width+i%width];
+        Channels(y).vec[i]=value;
+        return;
+    }
     #include "point.inc"
 }
 #elif OP==1
@@ -59,17 +75,20 @@ void main(){
 }
 #elif OP==2
 layout(local_size_x=128) in;
-shared float tile[1024];
+shared float bias[128];
+#define MAT_OUT coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>
 layout(buffer_reference,std430,buffer_reference_align=16) readonly buffer Vector {uvec4 data[];};
 shared uvec4 lds[256*5];
 void main(){
     int group=int(gl_SubgroupID);
     int tileId=int(gl_WorkGroupID.y*gl_NumWorkGroups.x+gl_WorkGroupID.x);
-    int groupSize=8*int(gl_NumWorkGroups.x);
-    int first=tileId/groupSize*8;
-    int step=min(int(gl_NumWorkGroups.y)-first,8);
+    int groupSize=4*int(gl_NumWorkGroups.x);
+    int first=tileId/groupSize*4;
+    int step=min(int(gl_NumWorkGroups.y)-first,4);
     int bm=(first+tileId%groupSize%step)*128,bn=tileId%groupSize/step*128;
     int m0=bm+64*(group/2),n0=bn+64*(group%2);
+    int col=int(gl_LocalInvocationIndex);
+    bias[col]=PRESENT(c)&&bn+col<w?HALF(c,bn+col):0.0;
     MAT_C acc[16];
     for(int i=0;i<16;i++)acc[i]=MAT_C(0.0);
     for(int k=0;k<s;k+=32){
@@ -92,28 +111,39 @@ void main(){
         }
         barrier();
     }
-    for(int i=0;i<4;i++)for(int j=0;j<4;j++){
-        int m=m0+16*i,k=n0+16*j;
-        if(m>=n||k>=w)continue;
-        coopMatStore(acc[i*4+j],tile,group*256,16,ROW);
-        subgroupMemoryBarrierShared(); subgroupBarrier();
-        for(int v=int(gl_SubgroupInvocationID);v<256;v+=32){
-            float a=tile[group*256+v]+(PRESENT(c)?HALF(c,k+v%16):0.0);
-            STORE(y,(m+v/16)*w+k+v%16,a);
+    // Broadcast the bias in FP32, then narrow and store each tile once.
+    for(int j=0;j<4;j++){
+        int k=n0+16*j;
+        if(k>=w)continue;
+        MAT_C plus;
+        coopMatLoad(plus,bias,k-bn,0,ROW);
+        for(int i=0;i<4;i++){
+            int m=m0+16*i;
+            if(m>=n)continue;
+            MAT_OUT outTile=MAT_OUT(acc[i*4+j]+plus);
+            coopMatStore(outTile,HalfPtr(y).a,m*w+k,w,ROW);
         }
-        subgroupMemoryBarrierShared(); subgroupBarrier();
     }
 }
 #else
+layout(buffer_reference,std430,buffer_reference_align=16) readonly buffer Vector {uvec4 data[];};
 layout(local_size_x=32) in;
 shared float tile[256];
 shared float16_t probs[256];
 shared float scale[16],den[16],maximum[16];
 void main(){
     const int D=OP==5?64:128,H=OP==5?8:24,KV=OP==5?2:24;
-    int head=int(gl_WorkGroupID.y),kh=OP==5?head/4:head;
+    // Adjacent decoder heads share K/V. For DiT keep consecutive queries
+    // together instead, so a wave can reuse the same head across windows.
     int lane=int(gl_LocalInvocationIndex),row=lane%16;
+#if OP==5
+    int block=int(gl_WorkGroupID.x)+int(gl_WorkGroupID.y)*int(gl_NumWorkGroups.x);
+    int head=block%H,kh=head/4;
+    int q0=block/H*16;
+#else
+    int head=int(gl_WorkGroupID.y),kh=head;
     int q0=int(gl_WorkGroupID.x)*16;
+#endif
     int top=clamp(q0%1200/40-11,0,8);
     int last=clamp((q0%1200+15)/40-11,0,8);
     // Decoder queries form a horizontal 16-pixel segment on the 80-wide grid.
@@ -124,7 +154,7 @@ void main(){
     MAT_A query[D/16];
     MAT_C acc[D/16];
     for(int i=0;i<D/16;i++){
-        coopMatLoad(query[i],HalfPtr(x).a,(q0*H+head)*D+16*i,H*D,ROW);
+        coopMatLoad(query[i],Vector(x).data,((q0*H+head)*D+16*i)/8,(H*D)/8,ROW);
         acc[i]=MAT_C(0.0);
     }
     if(lane<16){den[row]=0;maximum[row]=-1e30;}
@@ -135,7 +165,7 @@ void main(){
         MAT_C score=MAT_C(0.0);
         for(int i=0;i<D/16;i++){
             MAT_B key;
-            coopMatLoad(key,HalfPtr(b).a,(base*KV+kh)*D+16*i,KV*D,COL);
+            coopMatLoad(key,Vector(b).data,((base*KV+kh)*D+16*i)/8,(KV*D)/8,COL);
             score=coopMatMulAdd(query[i],key,score);
         }
         coopMatStore(score,tile,0,16,ROW);
@@ -171,7 +201,7 @@ void main(){
         coopMatLoad(alpha,scale,0,0,COL);
         for(int i=0;i<D/16;i++){
             MAT_B value;
-            coopMatLoad(value,HalfPtr(c).a,(base*KV+kh)*D+i*16,KV*D,ROW);
+            coopMatLoad(value,Vector(c).data,((base*KV+kh)*D+i*16)/8,(KV*D)/8,ROW);
             for(int u=0;u<alpha.length();u++)acc[i][u]*=alpha[u];
             acc[i]=coopMatMulAdd(prob,value,acc[i]);
         }

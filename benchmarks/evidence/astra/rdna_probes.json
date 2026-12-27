@@ -1,0 +1,497 @@
+{
+  "vk21": {
+    "probe_log_sha256": "6124a9161b73d2b6f6096e7a03811cef15d4eb945ccbce37ecf256eac016dfd0",
+    "shader_sha256": {
+      "0.spv": "f90004696a626b1938be1781493387a4fa9bff29a2a7af1ac5dd738bbe20cd1a",
+      "1.spv": "d240abf9531b1c1346532061b1a5de940f61d43a65cc70b16462a47883e62103",
+      "2.spv": "96ed541d84421559dc5bd4e7565e7b3317aca221deb94652406b108537395bb4",
+      "3.spv": "8cfce9f30dd6bf06655b3bf9f5ed3b2de54cc5abb42d2e1fd0d9f1131d5ac989",
+      "4.spv": "52c7abeefb75fd36e8bab46a8cb9b6136eb8cfa397b62660222bd9c08fae5c23",
+      "5.spv": "e852060a060d585d477e1177be4ee400f81bff538a13e6823c0e957cbc6dc442"
+    },
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.0164856,
+        0.017945,
+        0.0329639,
+        0.0167208
+      ],
+      "self": [
+        0.0212614,
+        0.0218219,
+        0.0208926,
+        0.022769
+      ],
+      "refine": [
+        0.0197783,
+        0.019996,
+        0.0194322,
+        0.0196073
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 17.945,
+      "self": 21.8219,
+      "refine": 19.6073
+    }
+  },
+  "vk22": {
+    "probe_log_sha256": "f70d3e29aad4929facb3d2c182261a4b79137be8a3e1d020b7c505e141de31f4",
+    "shader_sha256": {
+      "0.spv": "ff9c0520267229a878b3c6fd90ba2b2615a9d5fc6d7d45b133b07666a22298d8",
+      "1.spv": "d240abf9531b1c1346532061b1a5de940f61d43a65cc70b16462a47883e62103",
+      "2.spv": "96ed541d84421559dc5bd4e7565e7b3317aca221deb94652406b108537395bb4",
+      "3.spv": "8cfce9f30dd6bf06655b3bf9f5ed3b2de54cc5abb42d2e1fd0d9f1131d5ac989",
+      "4.spv": "52c7abeefb75fd36e8bab46a8cb9b6136eb8cfa397b62660222bd9c08fae5c23",
+      "5.spv": "e852060a060d585d477e1177be4ee400f81bff538a13e6823c0e957cbc6dc442"
+    },
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.016454,
+        0.016581,
+        0.0167927,
+        0.0328871
+      ],
+      "self": [
+        0.0211791,
+        0.020823,
+        0.0215311,
+        0.0218112
+      ],
+      "refine": [
+        0.0198325,
+        0.0194505,
+        0.0193797,
+        0.0197298
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 16.7927,
+      "self": 21.5311,
+      "refine": 19.4505
+    }
+  },
+  "att": {
+    "probe_log_sha256": "e2c6f340995d4caa097d544eaed09ed215bb9c98374a221e75bc65e065e9b591",
+    "shader_sha256": {
+      "3.spv": "64c4cbc5b28d41c4799ac4521ec8b8b04664437c7ee47907fbeb978c4df134f8",
+      "4.spv": "25e8249f5db6418939148793226c32182bda8e05471bc82b3baf2ba8d019765c",
+      "5.spv": "e136800eacc8e1a0add9ed50191d28abd13c0844e5d0354ee8ab0d642aa48d62"
+    },
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.0201272,
+        0.0371052,
+        0.0212934,
+        0.037381
+      ],
+      "self": [
+        0.0277496,
+        0.0291992,
+        0.029688,
+        0.0284936
+      ],
+      "refine": [
+        0.0198536,
+        0.0197584,
+        0.0198614,
+        0.0200524
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 37.1052,
+      "self": 29.1992,
+      "refine": 19.8614
+    },
+    "source_sha256": "28cd2ecb9f4dde896ffaadb4a9c95efb9100fe98e50943f4cad9bf5dc9cb9580"
+  },
+  "base": {
+    "probe_log_sha256": "9ef0542b5dba079dc0deeacd079477bf6eed2a271b2a0927095a66b4bf12e7bd",
+    "shader_sha256": {},
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.0203345,
+        0.0218524,
+        0.0220743,
+        0.0212235
+      ],
+      "self": [
+        0.0265738,
+        0.027907,
+        0.027848,
+        0.0269267
+      ],
+      "refine": [
+        0.0222748,
+        0.0224393,
+        0.0222615,
+        0.0221428
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 21.8524,
+      "self": 27.848,
+      "refine": 22.2615
+    },
+    "source_sha256": "51bf9e317ee3d4d575b40234ac595833752c908085fe9c73a0bb97c0b9d421cc"
+  },
+  "ep": {
+    "probe_log_sha256": "a0be32b2728a3804b7302cc8ccd4f76909db4cbb1a084f50e34f713b8c56e3e3",
+    "shader_sha256": {
+      "2.spv": "c64d45f53c573d0340a654a7a92b8ed2a1f890995efe61cc63d3ca8efbaf8ae4"
+    },
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.0164185,
+        0.0330286,
+        0.0173347,
+        0.0173228
+      ],
+      "self": [
+        0.0268875,
+        0.0263811,
+        0.027226,
+        0.0280506
+      ],
+      "refine": [
+        0.0220199,
+        0.0218825,
+        0.021971,
+        0.0221744
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 17.3347,
+      "self": 27.226,
+      "refine": 21.971
+    },
+    "source_sha256": "f4ea2f27c8373b90c9fe6be6a3d343d2e72bb9573f61e87823f733e479189074"
+  },
+  "k16": {
+    "probe_log_sha256": "7098ea119219a4a13afdf9e15046535ec5e62f80fd2d960f66389e7b3e095111",
+    "shader_sha256": {
+      "2.spv": "980f7380143cb728974c419514eabbf293f45ce956296d28650940b1f788f357"
+    },
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.0476883,
+        0.0409867,
+        0.0408925,
+        0.0404405
+      ],
+      "self": [
+        0.0276303,
+        0.0257011,
+        0.0260599,
+        0.025836
+      ],
+      "refine": [
+        0.0219509,
+        0.0218726,
+        0.0222614,
+        0.0223516
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 40.8925,
+      "self": 25.836,
+      "refine": 22.2614
+    },
+    "source_sha256": "2ebb9ac4359e2661f0aa59625b1ca43d340da8d0f3a299a9c0d8dccc50947cba"
+  },
+  "mask": {
+    "probe_log_sha256": "a05d31355ffe28748d6f367155ac4ced905fe157302bcf536c0f88fe2b1bb160",
+    "shader_sha256": {
+      "3.spv": "3b8984d74744a5ffe925ab2ff3e58a2b3b84b50bc2531f41fdddafe46f5babae"
+    },
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.0202218,
+        0.0210561,
+        0.0223733,
+        0.0216108
+      ],
+      "self": [
+        0.0259023,
+        0.0277185,
+        0.0266276,
+        0.0279798
+      ],
+      "refine": [
+        0.0222181,
+        0.0222689,
+        0.0220547,
+        0.022433
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 21.6108,
+      "self": 27.7185,
+      "refine": 22.2689
+    },
+    "source_sha256": "32c1f4f2d7bb54dddaa55496786759747c56a80fc664c5f58ef6f8e1e8cd188b"
+  },
+  "pad4": {
+    "probe_log_sha256": "906be74056a2fbfeebf6d667ed903ae2aaada6b3e432530aac2f4804e9e81532",
+    "shader_sha256": {
+      "2.spv": "270442ffaa3ddfc9c053fb5032cf28c6efccf19563489485e956f08549815b67"
+    },
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.0184729,
+        0.0339485,
+        0.0340721,
+        0.01945
+      ],
+      "self": [
+        0.0269021,
+        0.0267796,
+        0.025873,
+        0.0283593
+      ],
+      "refine": [
+        0.0221464,
+        0.0222532,
+        0.0307354,
+        0.0221067
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 33.9485,
+      "self": 26.7796,
+      "refine": 22.2532
+    },
+    "source_sha256": "23342d0261ef541b9c77b8dedf0a9b11ec3d0b8fafec17e32ef01d15241b6d1b"
+  },
+  "atvec": {
+    "probe_log_sha256": "39c7519520894a0ea64ce43de8319cbd71208bf513d35274df8d03dfc1cd944e",
+    "shader_sha256": {
+      "3.spv": "21b845a280e40229256cda276fe3bca4e6784846d4de94dd2e7b38dcde8485ae",
+      "4.spv": "18727706a8391629961f188dc290e4564df57d9c7a3745c94eb4dd52da205b6e",
+      "5.spv": "4709ace072c0e3cb7d10f90ef6d298f60187d1e5f6c1fe9f36109b7ce61ca959"
+    },
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.0202656,
+        0.0210774,
+        0.0210822,
+        0.0222673
+      ],
+      "self": [
+        0.0254703,
+        0.0254291,
+        0.025394,
+        0.0261572
+      ],
+      "refine": [
+        0.0193759,
+        0.0195833,
+        0.0194983,
+        0.0199473
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 21.0822,
+      "self": 25.4291,
+      "refine": 19.5833
+    },
+    "source_sha256": "c0d8efe3212aeae82233a7f6ce4c2df74391dd57d0a6e01974bebca0f9293d4c"
+  },
+  "ep4": {
+    "probe_log_sha256": "643d690e8cc6cdf2e171bc344fd8f2b46ee228bb372348c6d8a8ac30cc1ef28e",
+    "shader_sha256": {
+      "2.spv": "b21fbafaaf18943b2356fe23b0da94e33e48d25d4499cdb8be50a7069f601d32"
+    },
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.0181631,
+        0.0193077,
+        0.0184945,
+        0.0191664
+      ],
+      "self": [
+        0.0264805,
+        0.0273139,
+        0.0272876,
+        0.0277346
+      ],
+      "refine": [
+        0.022473,
+        0.0225033,
+        0.0220318,
+        0.0225544
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 19.1664,
+      "self": 27.3139,
+      "refine": 22.5033
+    },
+    "source_sha256": "fc69671a499cb7af064263f474178b1fedf96a5557da619f697763a1cde0a462"
+  },
+  "epgroup4": {
+    "probe_log_sha256": "13875f7174d95afe5204e6b39f45242e9b09d57947b3f14763a08051e3169aac",
+    "shader_sha256": {
+      "2.spv": "96ed541d84421559dc5bd4e7565e7b3317aca221deb94652406b108537395bb4"
+    },
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.0165007,
+        0.0169131,
+        0.0167461,
+        0.016626
+      ],
+      "self": [
+        0.0263811,
+        0.0275612,
+        0.0281601,
+        0.0272142
+      ],
+      "refine": [
+        0.0221469,
+        0.0218124,
+        0.0218461,
+        0.0219944
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 16.7461,
+      "self": 27.5612,
+      "refine": 21.8461
+    },
+    "source_sha256": "50e0b51a967024653ee3abc810e18cd62471d4c3697886f674104b3839d51bbf"
+  },
+  "tied": {
+    "probe_log_sha256": "e186cc71a20af4304e0e4505a0643f044bd6df64b09acbaa418792bd05517ff8",
+    "shader_sha256": {
+      "3.spv": "393834ec59562607ce32662518cdfed59c4588accd4c1216649bfee1a9775252",
+      "4.spv": "cc3e7a846824cee2185de6a357b69c8be79f2708b274cdcbedab58acad560354",
+      "5.spv": "f72e2ff8db5d0d5906121bfa3446df7c63e88175bb734bf40a1a07e0af04431c"
+    },
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.0203302,
+        0.0216155,
+        0.0218623,
+        0.0213544
+      ],
+      "self": [
+        0.032225,
+        0.0347196,
+        0.033149,
+        0.0336822
+      ],
+      "refine": [
+        0.019265,
+        0.019767,
+        0.0195028,
+        0.0196304
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 21.6155,
+      "self": 33.6822,
+      "refine": 19.6304
+    },
+    "source_sha256": "fec0a4bfb34f1c2be01504b2c8746f4ea2cfef4c5620a5dbe29956c25e1fbabd"
+  },
+  "vec": {
+    "probe_log_sha256": "85b771a53f1acac8e7a10f66114b4edf0d3d05a8e988f3e2234102a92ddb6145",
+    "shader_sha256": {
+      "3.spv": "9ac5665c55e9bafbb316b2e8682bf656e8e552a05f36e0c9dd06c0d31e046a74",
+      "4.spv": "c0958013cb7351d521b5429b430b75a42f2ffe40db5665bc2d59c742b708d487",
+      "5.spv": "18c3261bd21dea3e9632052bc38871fbdc504f07aeaeeee732ae897259da780f"
+    },
+    "max_absolute_error": [
+      6.42091e-05,
+      0.000149548,
+      8.51303e-05
+    ],
+    "runs_seconds": {
+      "ffn_up": [
+        0.0201134,
+        0.0218258,
+        0.0212496,
+        0.0213576
+      ],
+      "self": [
+        0.0209834,
+        0.0222506,
+        0.0224144,
+        0.0223046
+      ],
+      "refine": [
+        0.021684,
+        0.0222535,
+        0.0219941,
+        0.0221457
+      ]
+    },
+    "median_ms_excluding_first": {
+      "ffn_up": 21.3576,
+      "self": 22.3046,
+      "refine": 22.1457
+    },
+    "source_sha256": "9f1ef36003726a416c2b2200e1a1bf815ec9a864700a50b28a9c8a647d0f5cca"
+  }
+}

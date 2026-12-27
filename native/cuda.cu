@@ -99,6 +99,8 @@ struct Cuda {
         void *p;cu(cudaMalloc(&p,n));buffers.push_back(p);allocated+=n;return (Ptr)p;
     }
     void init(Ptr dst,void *src,size_t n){cu(cudaMemcpy((void*)dst,src,n,cudaMemcpyHostToDevice));}
+    // CUDA registers the non-resident suffix as one contiguous host range.
+    unsigned char* uploadBuffer(const Group&){return nullptr;}
     void ready(Weights &w){
         host=w.data.data();
         if(w.stream){
