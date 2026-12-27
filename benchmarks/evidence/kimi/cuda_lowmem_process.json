@@ -1,0 +1,28 @@
+{
+  "command": [
+    "E:\\ReCaVSR-kimi-perf\\build\\native-cuda\\recavsr_cuda.exe",
+    "--pack",
+    "E:\\ReCaVSR_kimi_01\\pack",
+    "--output",
+    "E:\\ReCaVSR_kimi_01\\final_lowmem2.rgb",
+    "--warmups",
+    "2",
+    "--runs",
+    "3",
+    "--stream-weights",
+    "--report",
+    "E:\\ReCaVSR_kimi_01\\final_lowmem2_report.json"
+  ],
+  "returncode": 0,
+  "wall_s": 137.29096189979464,
+  "gpu": {
+    "start_used_mib": 82.0,
+    "peak_used_mib": 5346.0,
+    "end_used_mib": 1144.0,
+    "samples": 1286
+  },
+  "host": {
+    "peak_rss_mib": 9390.98828125,
+    "samples": 1286
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "data": "weights.bin",
+  "manifest": "weights.txt",
+  "bytes": 9409207552,
+  "sha256": "8b5a71b300e92739b2b197cb8024eb5429e9c5370995dd6371b86fbb427afa28",
+  "tensors": 735
+}

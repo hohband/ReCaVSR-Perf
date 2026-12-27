@@ -1,0 +1,11 @@
+{
+  "device": "NVIDIA GeForce RTX 5060 Ti",
+  "stream_weights": false,
+  "decoder_prerope": true,
+  "cc": "12.0",
+  "load_s": 11.2897,
+  "allocator_bytes": 13681434160,
+  "runs": [
+    {"warmup": false, "loop_s": 19.9708, "prep_s": 1.32327, "dit_s": 14.2539, "dit_steps_s": [5.94601,1.62571,1.64451,1.66917,1.67521,1.6933], "decoder_readback_s": 4.39364}
+  ]
+}

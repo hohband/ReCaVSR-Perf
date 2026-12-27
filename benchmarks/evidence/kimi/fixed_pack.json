@@ -1,0 +1,7 @@
+{
+  "data": "fixed.bin",
+  "manifest": "fixed.txt",
+  "bytes": 231535104,
+  "sha256": "f1c8619caf3a3c1dd9fde45dcf2280ad5c6eeda95fdc71b6967c7080c074c409",
+  "tensors": 108
+}

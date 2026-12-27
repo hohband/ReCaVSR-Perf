@@ -1,0 +1,79 @@
+{
+  "case": "B1",
+  "baseline_retest": {
+    "pytorch_s": 12.613691000267863,
+    "onnx_fp16_s": 16.10102380020544,
+    "trt_fp16_s": 13.868121700361371,
+    "trt_fp32_ws_s": 22.2181679001078,
+    "onnx_fp32_ws_s": 93.55219000019133
+  },
+  "configs": [
+    {
+      "id": "cuda_fast_resident",
+      "role": "fastest_measured",
+      "median_s": 20.2108,
+      "min_s": 19.5795,
+      "max_s": 20.5231,
+      "fps": 3.0181882953668335,
+      "trt_fp16_throughput_ratio": 0.686285,
+      "pytorch_throughput_ratio": 0.624116,
+      "allocator_bytes": 13681434160,
+      "external_peak_mib": 13352,
+      "host_peak_rss_mib": 417.11,
+      "decoder_prerope": true,
+      "stream_weights": false,
+      "per_round_weight_h2d_bytes": 0,
+      "psnr_y_mean": 44.06771272954636,
+      "ssim_y_mean": 0.9953852020292505,
+      "rgb_sha256": "524072ebfb230e05beb10c571116388110585cc35f0ff00b698ed13fdc0e541f",
+      "deterministic_runs": 6,
+      "quality_gate_pass": true
+    },
+    {
+      "id": "cuda_lowmem_pinned_stream",
+      "role": "lowest_device_memory_measured",
+      "median_s": 24.305462,
+      "min_s": 23.629551,
+      "max_s": 24.325213,
+      "fps": 2.509605,
+      "allocator_bytes": 5282633264,
+      "external_peak_mib": 5346,
+      "host_peak_rss_mib": 9390.99,
+      "pinned_host_weight_bytes": 9409207552,
+      "decoder_prerope": true,
+      "stream_weights": true,
+      "per_round_weight_h2d_bytes": 52130488320,
+      "psnr_y_mean": 44.06771272954636,
+      "ssim_y_mean": 0.9953852020292505,
+      "rgb_sha256": "524072ebfb230e05beb10c571116388110585cc35f0ff00b698ed13fdc0e541f",
+      "deterministic_runs": 3,
+      "quality_gate_pass": true,
+      "note": "Device-memory reduction uses a disclosed pinned host weight copy; it is not free memory savings."
+    },
+    {
+      "id": "cuda_balanced_quality",
+      "role": "recommended_balanced_and_highest_quality",
+      "median_s": 20.500681,
+      "min_s": 20.093743,
+      "max_s": 20.520001,
+      "fps": 2.975439,
+      "allocator_bytes": 13681434160,
+      "external_peak_mib": 13352,
+      "host_peak_rss_mib": 417.10,
+      "decoder_prerope": false,
+      "stream_weights": false,
+      "per_round_weight_h2d_bytes": 0,
+      "psnr_y_mean": 45.82132628093621,
+      "ssim_y_mean": 0.9967592905183834,
+      "rgb_psnr_mean": 45.37093395263199,
+      "rgb_sha256": "32b9ad6c84d0cf29942d05e9e4c7330a88f9dae6f8b7dd11baf58b537f35ae4c",
+      "deterministic_runs": 3,
+      "quality_gate_pass": true
+    }
+  ],
+  "pareto_notes": [
+    "cuda_fast_resident is fastest; cuda_balanced_quality is slightly slower but has independently better output quality.",
+    "cuda_lowmem_pinned_stream has a unique much smaller device footprint at a measured speed and pinned-host-memory cost.",
+      "No configuration beats the independently retested TensorRT FP16 median; the native speed target is not claimed as achieved."
+  ]
+}

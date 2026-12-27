@@ -1,0 +1,32 @@
+[
+    {
+        "path":  "E:\\ReCaVSR-kimi-perf\\build\\native-cuda\\recavsr_cuda.exe",
+        "sha256":  "9f0a1d59445ce7d01dccc8ffb151b06bdded5cbb3283557fab70281e9fb38f90",
+        "bytes":  2007040
+    },
+    {
+        "path":  "E:\\ReCaVSR-kimi-perf\\build\\native-cuda\\recavsr_cuda_selftest.exe",
+        "sha256":  "90771e43ee9eee4115bb62ed3e2aa4fd73b519c005d1f6c7b8f74221a33e6209",
+        "bytes":  1584128
+    },
+    {
+        "path":  "E:\\ReCaVSR-kimi-perf\\build\\native-vulkan\\recavsr_vulkan_probe.exe",
+        "sha256":  "389e1d1a82043869ae3aa827078f7a04f6eea524bed30f183a50a7bb856677ef",
+        "bytes":  155136
+    },
+    {
+        "path":  "E:\\ReCaVSR-kimi-perf\\build\\native-vulkan\\recavsr_vulkan_gemm_selftest.exe",
+        "sha256":  "8af225bf8793038ca14b898c05bca6fecf3d12c711e4026362b1990ade1f7b7d",
+        "bytes":  272384
+    },
+    {
+        "path":  "E:\\ReCaVSR-kimi-perf\\build\\native-vulkan\\gemm_selftest.spv",
+        "sha256":  "db97194e0322c2565e0ebd5dba8ebb0c4f37f7f592a1a840ade6b1ca638000f7",
+        "bytes":  3612
+    },
+    {
+        "path":  "E:\\ReCaVSR-kimi-perf\\build\\native-vulkan\\gemm_fp32.spv",
+        "sha256":  "d25d2ea6a6c7d4a22f4f9daca9814809c6fbe63acdf5c440e28621bb3c646c2e",
+        "bytes":  10340
+    }
+]

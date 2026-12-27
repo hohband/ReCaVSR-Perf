@@ -1,0 +1,68 @@
+{
+  "case": "B1",
+  "input_sha256": "18ec399da9018ef5072975660ba888fd723b67ffd0d87b607a8c4ed8edf00319",
+  "frames_sha256": "09519f2a47a5b808fc805deda8f5b31a9c07a9696f522783fb96a9b1a456a2c1",
+  "shape": [
+    61,
+    960,
+    1280,
+    3
+  ],
+  "seed": 42,
+  "window": [
+    22,
+    40
+  ],
+  "noise": [
+    {
+      "step": 0,
+      "sha256": "1b65dfb96a98b56cb92107856e3906357d7def8c773363397bced24be23d63f6"
+    },
+    {
+      "step": 1,
+      "sha256": "9386b8fd1c64e22bc0389959b79f5a90ff7aa37f593ea62b6f9e936046c6a9c8"
+    },
+    {
+      "step": 2,
+      "sha256": "9bbed4b0a30ff8285f950cdef2fcac2f3223ca7353531c419ac21f73c8e7c70a"
+    },
+    {
+      "step": 3,
+      "sha256": "ad9f3f14f330db529c9b1f68fb0a9bdab38c5d35705e18188c86edf3413ce8da"
+    },
+    {
+      "step": 4,
+      "sha256": "041685921ed1e355499b07ec6ba41a8a1b17882a80af816eb7304a08dbe8867c"
+    },
+    {
+      "step": 5,
+      "sha256": "ce0116bbb32bd2f27494a6b1189bd453ce104e6a9b4071c8dc79999d2463bb88"
+    }
+  ],
+  "latents": [
+    {
+      "step": 0,
+      "sha256": "1449df986abf37bcf53c5331f20a295134c360532bbad9b94c685d53491ae557"
+    },
+    {
+      "step": 1,
+      "sha256": "3283584d99131fac3162ea4d69aa772dda8b41526d0c0942490cf9c72e58a8a7"
+    },
+    {
+      "step": 2,
+      "sha256": "12e8cb6a1facd6cf53e9e031f021b94a0899934663264a926edd552c9cf33339"
+    },
+    {
+      "step": 3,
+      "sha256": "c50b8bda3894b99e5861a84a0c1def099efca6527610e4ce25e7c0c553b0c2e3"
+    },
+    {
+      "step": 4,
+      "sha256": "2e816d53e0512b644817286b40f1f98d2b5b8b1b687a95a569fbd639e0185412"
+    },
+    {
+      "step": 5,
+      "sha256": "aeed8d556e993cb02e1df38e23d4a3e012614dd622acc4d48482c287c85f0baa"
+    }
+  ]
+}

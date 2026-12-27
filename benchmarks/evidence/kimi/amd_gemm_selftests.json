@@ -1,0 +1,10 @@
+{
+  "device": "AMD Radeon RX 9060 XT",
+  "scope": "operator_unit_tests_not_full_B1",
+  "tests": [
+    {"shader": "gemm_selftest.comp", "M": 64, "N": 48, "K": 32, "max_abs": 1.1920929e-07, "pass": true},
+    {"shader": "gemm_fp32.comp", "M": 64, "N": 128, "K": 64, "max_abs": 2.38418579e-07, "pass": true}
+  ],
+  "full_b1_completed": false,
+  "note": "These tests establish BF16 cooperative-matrix correctness only; no end-to-end AMD performance is claimed."
+}

@@ -1,0 +1,16 @@
+{
+  "input": "E:\\ReCaVSR_kimi_01\\final4_fast_A.run1.rgb",
+  "input_sha256": "524072ebfb230e05beb10c571116388110585cc35f0ff00b698ed13fdc0e541f",
+  "output": "E:\\ReCaVSR_kimi_01\\final_cuda_B1.mp4",
+  "output_sha256": "2163bd992bbc15d858e844493ed8d4e904924bad31e6450ccaa1bccca9347cc1",
+  "frames": 61,
+  "height": 960,
+  "width": 1280,
+  "fps": "25",
+  "codec": "libx264",
+  "crf": 18,
+  "preset": "medium",
+  "pixel_format": "yuv420p",
+  "audio": "not copied",
+  "encode_s": 4.063096799887717
+}
