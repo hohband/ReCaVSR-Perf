@@ -26,9 +26,16 @@ sh native/shaders.sh ../build/spv_scalar scalar
 
 ## 输入和权重
 
-将原始三个 safetensors 复制到独立项目的 checkpoints，保留仓库自带的 JSON。按基线文档设置 clean PATH。仅在缺失时重建参考，使用新目录生成每一份包。
+交付包 `astra-b1-win64-vk31s.zip` 包含 CUDA 和 Vulkan 程序、着色器、运行脚本及校验清单。模型包按需生成，两台测试机在验收后均已清理打包目录。已有交付包时可以跳过编译，按以下步骤恢复推理环境。
+
+1. 在 win-home 的项目根目录使用项目 Python。打包需要 `checkpoints/` 下的原始权重和配置、`assets/bench/demo_2.mp4` 以及 `benchmarks/reference/B1/noise/` 中的六份冻结噪声。保留完整冻结参考供复评使用。
+2. 执行下方打包和校验命令。CUDA 与 Vulkan 共用同一份包，只需打包一次。
+3. 在 win-home 上运行 CUDA 时指定 `-Pack pack1`。运行 Vulkan 时，将下文列出的四个部署文件复制到 win-6800xt 的独立目录，在目标机复核哈希并将 `-Pack` 指向该目录。两端各需约 9 GiB 存放部署文件。
+
+首次部署时将三个原始 safetensors 复制到独立项目的 checkpoints，保留仓库自带的 JSON。按基线文档设置 clean PATH。仅在缺失时重建参考，使用新目录生成每一份包。若项目虚拟环境位于其他目录，将下方 `$py` 改为对应解释器路径。
 
 ```powershell
+$py = '.\.venv\Scripts\python.exe'
 if (!(Test-Path benchmarks\reference\B1)) {
     & $py benchmarks\scripts\freeze_reference.py --case B1
 }
@@ -40,12 +47,13 @@ Get-Content benchmarks\reference\B1\frames\frames.sha256
 
 `lr.rgb` 是基线视频解码出的逐帧 RGB8。两端在 GPU 内做完整 4× 双线性放大、归一化和像素重排。打包另存的 `input.rgb` 用于检查 OpenCV 放大结果，执行器不读取它。部署需要 `model.bin`、`index.txt`、`lr.rgb` 和核验用的 `manifest.json`。每个输出目录必须不存在。
 
-核对打包结果的 SHA-256。下列步骤在进入计时前执行，支持首次独立部署后复核。打包环境或换行约定变化会影响哈希，需先查明原因再做比较。
+核对打包结果的 SHA-256。在目标机复核时，从本分支取 `benchmarks/evidence/astra/reference.json`，并将 `$packDir` 设为实际部署目录。打包环境或换行约定变化会影响哈希，需先查明原因再做比较。
 
 ```powershell
+$packDir = 'pack1'
 $gold = (Get-Content -Raw benchmarks\evidence\astra\reference.json | ConvertFrom-Json).pack
 foreach ($entry in @{'model.bin'=$gold.model_sha256; 'index.txt'=$gold.index_sha256; 'lr.rgb'=$gold.lr_sha256}.GetEnumerator()) {
-    if ((Get-FileHash (Join-Path pack1 $entry.Key)).Hash -ne $entry.Value) {throw $entry.Key}
+    if ((Get-FileHash (Join-Path $packDir $entry.Key)).Hash -ne $entry.Value) {throw $entry.Key}
 }
 ```
 
