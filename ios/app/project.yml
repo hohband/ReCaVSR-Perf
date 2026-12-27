@@ -1,0 +1,44 @@
+name: ReCaVSR
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    CLANG_CXX_LANGUAGE_STANDARD: "gnu++20"
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "RECAVSR_WITH_METAL_C_API"
+    SWIFT_OBJC_BRIDGING_HEADER: "ReCaVSR-Bridging-Header.h"
+    HEADER_SEARCH_PATHS:
+      - "$(SRCROOT)/../engine/include"
+      - "$(SRCROOT)/../engine/src"
+targets:
+  ReCaVSR:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: ../engine/src/metal_engine.mm
+      - path: ../engine/src/manifest_loader.mm
+      - path: ../engine/src/recavsr_pipeline.mm
+      - path: ../engine/shaders
+        buildPhase: resources
+      - path: Resources
+        buildPhase: resources
+    info:
+      path: Info.plist
+    entitlements:
+      path: ReCaVSR.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.recavsr
+        CODE_SIGN_ENTITLEMENTS: ReCaVSR.entitlements
+        ENABLE_BITCODE: NO
+    dependencies:
+      - sdk: Metal.framework
+      - sdk: Foundation.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreImage.framework
+      - sdk: CoreVideo.framework
+      - sdk: PhotosUI.framework
+      - sdk: CryptoKit.framework

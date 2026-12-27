@@ -19,3 +19,9 @@ benchmarks/export/
 task_plan.md
 findings.md
 progress.md
+.venv-macos/
+ios/work/
+ios/engine/build/
+ios/app/build-sim/
+ios/app/*.xcodeproj/xcuserdata/
+ios/app/*.xcodeproj/project.xcworkspace/xcuserdata/
