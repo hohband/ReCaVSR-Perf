@@ -39,6 +39,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.guanzhe.framesharp
+        DEVELOPMENT_TEAM: BQYWK9C6V6
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_ENTITLEMENTS: ReCaVSR.entitlements
         ENABLE_BITCODE: NO
     dependencies:
