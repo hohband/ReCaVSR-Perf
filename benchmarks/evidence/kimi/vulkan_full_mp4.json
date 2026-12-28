@@ -1,0 +1,16 @@
+{
+  "input": "E:\\ReCaVSR_kimi_01\\vk_release.run1.rgb",
+  "input_sha256": "a598a3603e3c955cf97fc9ec51e7413392e7b34362cbdff9f5706aa0944d4bb7",
+  "output": "E:\\ReCaVSR_kimi_01\\final_vulkan_B1.mp4",
+  "output_sha256": "795cab73720b445812b0bff555d72d9c5c1978d3acde0a1f7f13166f48ce356c",
+  "frames": 61,
+  "height": 960,
+  "width": 1280,
+  "fps": "25",
+  "codec": "libx264",
+  "crf": 18,
+  "preset": "medium",
+  "pixel_format": "yuv420p",
+  "audio": "not copied",
+  "encode_s": 4.47747870022431
+}

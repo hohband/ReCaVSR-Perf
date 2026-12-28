@@ -1,0 +1,16 @@
+{
+  "input": "E:\\ReCaVSR_kimi_01\\warp_final_A.run1.rgb",
+  "input_sha256": "63882858fff21cac0ad41e1abac84c0495ad3bcb447ffebb23e2072d377223cd",
+  "output": "E:\\ReCaVSR_kimi_01\\final_cuda_warp_B1.mp4",
+  "output_sha256": "b38139052d48c734d77cfb2accd987ad0f420de5d88a3846c459e11c89329fec",
+  "frames": 61,
+  "height": 960,
+  "width": 1280,
+  "fps": "25",
+  "codec": "libx264",
+  "crf": 18,
+  "preset": "medium",
+  "pixel_format": "yuv420p",
+  "audio": "not copied",
+  "encode_s": 3.2340579996816814
+}
