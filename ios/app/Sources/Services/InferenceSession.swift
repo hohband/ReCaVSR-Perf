@@ -7,6 +7,7 @@ final class InferenceSession: ObservableObject {
     nonisolated private static let logger = Logger(subsystem: "com.example.recavsr", category: "inference")
     @Published var isRunning = false
     @Published var progress: SRJobProgress?
+    @Published var livePreview: SRLivePreview?
     @Published var memoryTier: SRMemoryTier = .lowMem8GB
     @Published var thermalWarning = false
     @Published var lastError: String?
@@ -150,7 +151,7 @@ final class InferenceSession: ObservableObject {
     ) async throws -> (before: UIImage, after: UIImage, elapsed: Double, tileCount: Int, outSize: (w: Int, h: Int)) {
         let manURL = packageURL.deletingLastPathComponent().appendingPathComponent(SRConstants.expectedManifestName)
         guard FileManager.default.fileExists(atPath: manURL.path) else {
-            throw NSError(domain: "FrameSharp", code: -2, userInfo: [NSLocalizedDescriptionKey: "离线资源不完整，请前往设置重新导入"])
+            throw NSError(domain: "FrameSharp", code: -2, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.model_incomplete")])
         }
 
         let srcW = max(1, Int((inputImage.size.width * inputImage.scale).rounded()))
@@ -165,7 +166,7 @@ final class InferenceSession: ObservableObject {
 
         // Pre-scale source image right-side-up to target resolution and pad to stride 32.
         guard let scaledRGB = Self.imageToRGB24(inputImage, width: plan.outW, height: plan.outH) else {
-            throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: "无法读取画面，请换一张图片或视频重试"])
+            throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.read_image_failed")])
         }
         let paddedRGB = Self.reflectPadRGB24(scaledRGB, width: plan.outW, height: plan.outH, padW: plan.padW, padH: plan.padH)
 
@@ -187,9 +188,29 @@ final class InferenceSession: ObservableObject {
         let tileCount = activeTiles.count
         let tileW = activeTiles.first?.width ?? min(tileSize, plan.padW)
         let tileH = activeTiles.first?.height ?? min(tileSize, plan.padH)
+        let (tileRects, seamBands) = Self.buildTileOverlays(
+            tiles: activeTiles,
+            outW: plan.outW,
+            outH: plan.outH,
+            feather: feather
+        )
+        let initialBasePreview = Self.rgb24ToPreviewImage(scaledRGB, width: plan.outW, height: plan.outH)
+        livePreview = SRLivePreview(
+            mediaKind: .image,
+            baseImage: initialBasePreview,
+            progressiveImage: initialBasePreview,
+            contentSize: CGSize(width: plan.outW, height: plan.outH),
+            tiles: tileRects,
+            seamBands: seamBands,
+            activeTileIndices: tileCount > 0 ? [0] : [],
+            completedTileIndices: [],
+            stitchPhase: .processingTiles,
+            currentFrameIndex: nil,
+            totalFrames: nil
+        )
 
         progress = SRJobProgress(
-            stage: "正在准备画面…",
+            stage: L10n.tr("processing.preparing_image"),
             currentStep: 0,
             totalSteps: tileCount * 32,
             fraction: 0.02,
@@ -200,6 +221,7 @@ final class InferenceSession: ObservableObject {
         defer {
             isRunning = false
             activeContext = nil
+            livePreview = nil
         }
 
         #if RECAVSR_WITH_METAL_C_API
@@ -229,13 +251,43 @@ final class InferenceSession: ObservableObject {
                         let start: Date
                         var tileIdx: Int = 0
                         let tileTotal: Int
-                        init(session: InferenceSession?, start: Date, tileTotal: Int) {
+                        let activeTiles: [ImageTileSpec]
+                        let outW: Int
+                        let outH: Int
+                        let tileBytes: Int
+                        var previewRGB: [UInt8]
+                        var outBase: UnsafePointer<UInt8>?
+                        init(
+                            session: InferenceSession?,
+                            start: Date,
+                            tileTotal: Int,
+                            activeTiles: [ImageTileSpec],
+                            outW: Int,
+                            outH: Int,
+                            tileBytes: Int,
+                            initialRGB: [UInt8]
+                        ) {
                             self.session = session
                             self.start = start
                             self.tileTotal = tileTotal
+                            self.activeTiles = activeTiles
+                            self.outW = outW
+                            self.outH = outH
+                            self.tileBytes = tileBytes
+                            self.previewRGB = initialRGB
                         }
                     }
-                    let box = ProgressBox(session: self, start: startTime, tileTotal: tileCount)
+                    let tileBytes = tileW * tileH * 3
+                    let box = ProgressBox(
+                        session: self,
+                        start: startTime,
+                        tileTotal: tileCount,
+                        activeTiles: activeTiles,
+                        outW: plan.outW,
+                        outH: plan.outH,
+                        tileBytes: tileBytes,
+                        initialRGB: scaledRGB
+                    )
                     let boxPtr = Unmanaged.passRetained(box).toOpaque()
                     defer { Unmanaged<ProgressBox>.fromOpaque(boxPtr).release() }
 
@@ -246,23 +298,87 @@ final class InferenceSession: ObservableObject {
                         let elapsed = Date().timeIntervalSince(b.start)
                         let eta = (overallFrac > 0.05) ? elapsed * (1.0 - overallFrac) / overallFrac : nil
                         let s = Int(step), tot = Int(total)
-                        let stageText: String
-                        if overallFrac < 0.12 {
-                            stageText = "正在解析画面…"
-                        } else if overallFrac < 0.88 {
-                            stageText = "正在重塑细节…"
+                        let rawStage = stageC.map { String(cString: $0) } ?? ""
+
+                        if rawStage == "TileDecodeStart" {
+                            let ti = min(max(0, s), max(0, b.tileTotal - 1))
+                            let stageText = b.tileTotal > 1
+                                ? L10n.tr("processing.tile_progress", ti + 1, b.tileTotal)
+                                : L10n.tr("processing.synthesizing_hd")
+                            Task { @MainActor in
+                                b.session?.progress = SRJobProgress(
+                                    stage: stageText,
+                                    currentStep: ti + 1,
+                                    totalSteps: b.tileTotal,
+                                    fraction: overallFrac,
+                                    elapsedSeconds: elapsed,
+                                    estimatedRemainingSeconds: eta
+                                )
+                                b.session?.livePreview?.activeTileIndices = [ti]
+                                b.session?.livePreview?.stitchPhase = .processingTiles
+                            }
+                        } else if rawStage == "TileDecodeDone" {
+                            let ti = min(max(0, s), max(0, b.tileTotal - 1))
+                            var updatedImg: UIImage?
+                            if let base = b.outBase, ti < b.activeTiles.count {
+                                let spec = b.activeTiles[ti]
+                                InferenceSession.compositeTileIntoRGB24(
+                                    canvas: &b.previewRGB,
+                                    canvasW: b.outW,
+                                    canvasH: b.outH,
+                                    tileRGB: base.advanced(by: ti * b.tileBytes),
+                                    spec: spec
+                                )
+                                updatedImg = InferenceSession.rgb24ToPreviewImage(b.previewRGB, width: b.outW, height: b.outH)
+                            }
+                            let stageText = b.tileTotal > 1
+                                ? L10n.tr("processing.tile_progress", ti + 1, b.tileTotal)
+                                : L10n.tr("processing.synthesizing_hd")
+                            Task { @MainActor in
+                                b.session?.progress = SRJobProgress(
+                                    stage: stageText,
+                                    currentStep: ti + 1,
+                                    totalSteps: b.tileTotal,
+                                    fraction: overallFrac,
+                                    elapsedSeconds: elapsed,
+                                    estimatedRemainingSeconds: eta
+                                )
+                                if let updatedImg {
+                                    b.session?.livePreview?.progressiveImage = updatedImg
+                                }
+                                b.session?.livePreview?.completedTileIndices.insert(ti)
+                                b.session?.livePreview?.activeTileIndices.remove(ti)
+                            }
                         } else {
-                            stageText = "正在合成高清画面…"
-                        }
-                        Task { @MainActor in
-                            b.session?.progress = SRJobProgress(
-                                stage: stageText,
-                                currentStep: s,
-                                totalSteps: tot,
-                                fraction: overallFrac,
-                                elapsedSeconds: elapsed,
-                                estimatedRemainingSeconds: eta
-                            )
+                            let stageText: String
+                            if overallFrac < 0.12 {
+                                stageText = L10n.tr("processing.analyzing_image")
+                            } else if overallFrac < 0.88 {
+                                stageText = L10n.tr("processing.enhancing_details")
+                            } else {
+                                stageText = L10n.tr("processing.synthesizing_hd")
+                            }
+                            let activeIdx: Set<Int>
+                            if rawStage == "DiT" && b.tileTotal > 1 {
+                                activeIdx = [s % b.tileTotal]
+                            } else if b.tileTotal > 0 {
+                                activeIdx = [0]
+                            } else {
+                                activeIdx = []
+                            }
+                            Task { @MainActor in
+                                b.session?.progress = SRJobProgress(
+                                    stage: stageText,
+                                    currentStep: s,
+                                    totalSteps: tot,
+                                    fraction: overallFrac,
+                                    elapsedSeconds: elapsed,
+                                    estimatedRemainingSeconds: eta
+                                )
+                                if b.session?.livePreview?.completedTileIndices.isEmpty == true {
+                                    b.session?.livePreview?.activeTileIndices = activeIdx
+                                }
+                            }
                         }
                         // Thermal-aware brief yield under serious/critical iOS thermal pressure
                         let therm = ProcessInfo.processInfo.thermalState
@@ -272,7 +388,6 @@ final class InferenceSession: ObservableObject {
                     }
 
                     // Layer-major multi-tile batch execution (streams each DiT layer ONCE across all tiles).
-                    let tileBytes = tileW * tileH * 3
                     var inFlat = [UInt8]()
                     inFlat.reserveCapacity(tileCount * tileBytes)
                     for spec in activeTiles {
@@ -291,6 +406,8 @@ final class InferenceSession: ObservableObject {
 
                     let rSt: RecaVSRStatus = inFlat.withUnsafeBufferPointer { inBuf in
                         outFlat.withUnsafeMutableBufferPointer { outBuf in
+                            box.outBase = UnsafePointer(outBuf.baseAddress)
+                            defer { box.outBase = nil }
                             var inPtrs: [UnsafePointer<UInt8>?] = (0..<tileCount).map { i in
                                 inBuf.baseAddress?.advanced(by: i * tileBytes)
                             }
@@ -319,6 +436,22 @@ final class InferenceSession: ObservableObject {
                         finalSize = (w: firstSpec.width, h: firstSpec.height)
                         finalRGB = Array(outFlat[0..<tileBytes])
                         return RECAVSR_OK.rawValue
+                    }
+
+                    if tileCount > 1 {
+                        let elapsedBeforeBlend = Date().timeIntervalSince(startTime)
+                        Task { @MainActor in
+                            self?.progress = SRJobProgress(
+                                stage: L10n.tr("processing.stitching_tiles"),
+                                currentStep: tileCount,
+                                totalSteps: tileCount,
+                                fraction: 0.98,
+                                elapsedSeconds: elapsedBeforeBlend,
+                                estimatedRemainingSeconds: nil
+                            )
+                            self?.livePreview?.activeTileIndices = []
+                            self?.livePreview?.stitchPhase = .stitching(progress: 0.08)
+                        }
                     }
 
                     // GPU-accelerated feather blending (<5 ms, avoids 45 MiB Swift CPU float canvas!)
@@ -362,7 +495,7 @@ final class InferenceSession: ObservableObject {
         }.value
 
         if result.0 == RECAVSR_ERR_CANCELLED.rawValue {
-            throw NSError(domain: "FrameSharp", code: -5, userInfo: [NSLocalizedDescriptionKey: "已取消"])
+            throw NSError(domain: "FrameSharp", code: -5, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.cancelled")])
         }
         guard result.0 == 0, !result.1.isEmpty else {
             Self.logger.error("image inference failed code=\(result.0, privacy: .public) tile=\(tileW, privacy: .public)x\(tileH, privacy: .public) count=\(tileCount, privacy: .public)")
@@ -370,7 +503,7 @@ final class InferenceSession: ObservableObject {
                 let nextTile = (tileSize > 512) ? 512 : 384
                 Self.logger.warning("image OOM -> retrying with tile=\(nextTile, privacy: .public)")
                 progress = SRJobProgress(
-                    stage: "正在优化内存并继续…",
+                    stage: L10n.tr("processing.optimizing_memory"),
                     currentStep: 0,
                     totalSteps: tileCount * 32,
                     fraction: 0.02,
@@ -388,7 +521,7 @@ final class InferenceSession: ObservableObject {
                     seed: seed
                 )
             }
-            throw NSError(domain: "FrameSharp", code: Int(result.0), userInfo: [NSLocalizedDescriptionKey: "处理失败，请重试"])
+            throw NSError(domain: "FrameSharp", code: Int(result.0), userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.process_failed")])
         }
 
         if previewSingleTile, let first = activeTiles.first {
@@ -403,18 +536,22 @@ final class InferenceSession: ObservableObject {
             )
             guard let bImg = Self.rgb24ToImage(beforeTile, width: first.width, height: first.height),
                   let aImg = Self.rgb24ToImage(result.1, width: result.2.w, height: result.2.h) else {
-                throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: "画面输出失败，请重试"])
+                throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.output_failed")])
             }
             return (bImg, aImg, result.3, tileCount, result.2)
         }
 
         guard let bImg = Self.rgb24ToImage(scaledRGB, width: plan.outW, height: plan.outH),
               let aImg = Self.rgb24ToImage(result.1, width: result.2.w, height: result.2.h) else {
-            throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: "画面输出失败，请重试"])
+            throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.output_failed")])
+        }
+        if tileCount > 1 && !cancelled {
+            let stitchedPreview = Self.rgb24ToPreviewImage(result.1, width: result.2.w, height: result.2.h) ?? aImg
+            await animateStitchingTransition(finalPreviewImage: stitchedPreview)
         }
         return (bImg, aImg, result.3, tileCount, result.2)
         #else
-        throw NSError(domain: "ReCaVSR", code: -6, userInfo: [NSLocalizedDescriptionKey: "当前构建未启用 RECAVSR_WITH_METAL_C_API"])
+        throw NSError(domain: "ReCaVSR", code: -6, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.engine_disabled")])
         #endif
     }
 
@@ -428,7 +565,7 @@ final class InferenceSession: ObservableObject {
     ) async throws -> (beforeFrame: UIImage, afterFrame: UIImage, outputVideoURL: URL, elapsed: Double, outSize: (w: Int, h: Int), frameCount: Int) {
         let manURL = packageURL.deletingLastPathComponent().appendingPathComponent(SRConstants.expectedManifestName)
         guard FileManager.default.fileExists(atPath: manURL.path) else {
-            throw NSError(domain: "FrameSharp", code: -2, userInfo: [NSLocalizedDescriptionKey: "离线资源不完整，请前往设置重新导入"])
+            throw NSError(domain: "FrameSharp", code: -2, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.model_incomplete")])
         }
 
         let meta = try await VideoStreamPipeline.probeMetadata(url: inputURL)
@@ -460,6 +597,7 @@ final class InferenceSession: ObservableObject {
         defer {
             isRunning = false
             activeContext = nil
+            livePreview = nil
         }
 
         #if RECAVSR_WITH_METAL_C_API
@@ -477,11 +615,30 @@ final class InferenceSession: ObservableObject {
             let tileH = plan.tiles.first?.height ?? min(profile.tileSize, plan.padH)
             let useSpatialTiling = (tileCount > 1)
             let effectiveKV: UInt32 = useSpatialTiling ? 0 : profile.kvMaxFrames
+            let (vidTileRects, vidSeamBands) = Self.buildTileOverlays(
+                tiles: plan.tiles,
+                outW: encW,
+                outH: encH,
+                feather: SRConstants.defaultFeather
+            )
+            livePreview = SRLivePreview(
+                mediaKind: .video,
+                baseImage: nil,
+                progressiveImage: nil,
+                contentSize: CGSize(width: encW, height: encH),
+                tiles: vidTileRects,
+                seamBands: vidSeamBands,
+                activeTileIndices: tileCount > 0 ? [0] : [],
+                completedTileIndices: [],
+                stitchPhase: .processingTiles,
+                currentFrameIndex: 0,
+                totalFrames: estTotalFrames
+            )
 
             Self.logger.info("video attempt=\(attempt, privacy: .public) size=\(encW, privacy: .public)x\(encH, privacy: .public) tile=\(tileW, privacy: .public)x\(tileH, privacy: .public) count=\(tileCount, privacy: .public) kv=\(effectiveKV, privacy: .public) availMiB=\(self.availableMemoryBytes() / (1024 * 1024), privacy: .public)")
 
             progress = SRJobProgress(
-                stage: attempt == 0 ? "正在准备视频…" : "正在优化内存并继续…",
+                stage: attempt == 0 ? L10n.tr("processing.preparing_video") : L10n.tr("processing.optimizing_memory"),
                 currentStep: 0,
                 totalSteps: estTotalFrames,
                 fraction: 0.01,
@@ -548,7 +705,7 @@ final class InferenceSession: ObservableObject {
                             let tot = b.estTotal
                             Task { @MainActor in
                                 b.session?.progress = SRJobProgress(
-                                    stage: "正在增强视频 \(shownFrame)/\(tot) 帧…",
+                                    stage: L10n.tr("processing.enhancing_video_frames", shownFrame, tot),
                                     currentStep: shownFrame,
                                     totalSteps: tot,
                                     fraction: overallFrac,
@@ -599,6 +756,18 @@ final class InferenceSession: ObservableObject {
                             box.baseFrames = processedFrames
                             box.blockValid = validCount
 
+                            // Publish current input frame for live processing preview
+                            let blockStartFrame = processedFrames + 1
+                            let frameBeforePreview = Self.rgb24ToPreviewImage(validFrames[0], width: encW, height: encH)
+                            Task { @MainActor in
+                                self?.livePreview?.baseImage = frameBeforePreview
+                                self?.livePreview?.progressiveImage = frameBeforePreview
+                                self?.livePreview?.currentFrameIndex = blockStartFrame
+                                self?.livePreview?.completedTileIndices = []
+                                self?.livePreview?.activeTileIndices = [0]
+                                self?.livePreview?.stitchPhase = .processingTiles
+                            }
+
                             if !useSpatialTiling {
                                 box.tileIdx = 0
                                 var inBatch = [UInt8]()
@@ -625,6 +794,7 @@ final class InferenceSession: ObservableObject {
                                 }
                                 if bSt != RECAVSR_OK { return bSt.rawValue }
 
+                                var lastEnhancedPreview: UIImage?
                                 for fi in 0..<validCount {
                                     let start = fi * tileFrameBytes
                                     let cropped = Self.cropTileRGB24(
@@ -639,6 +809,9 @@ final class InferenceSession: ObservableObject {
                                     if isPrefix && fi == 0 && firstAfter.isEmpty {
                                         firstAfter = cropped
                                     }
+                                    if fi == validCount - 1 {
+                                        lastEnhancedPreview = Self.rgb24ToPreviewImage(cropped, width: encW, height: encH)
+                                    }
                                     do {
                                         try writer.appendRGB24(cropped)
                                     } catch {
@@ -646,14 +819,28 @@ final class InferenceSession: ObservableObject {
                                         return -101
                                     }
                                 }
+                                let blockEndFrame = processedFrames + validCount
+                                Task { @MainActor in
+                                    if let lastEnhancedPreview {
+                                        self?.livePreview?.progressiveImage = lastEnhancedPreview
+                                    }
+                                    self?.livePreview?.currentFrameIndex = blockEndFrame
+                                    self?.livePreview?.completedTileIndices = [0]
+                                    self?.livePreview?.activeTileIndices = []
+                                }
                             } else {
                                 // Spatial tiling per video block with deterministic coordinate-bound seed & GPU feather blend
                                 let paddedFrames = validFrames.map {
                                     Self.reflectPadRGB24($0, width: encW, height: encH, padW: plan.padW, padH: plan.padH)
                                 }
                                 var tileOutputs = [[UInt8]](repeating: [], count: tileCount)
+                                var framePreviewRGB = validFrames[0]
                                 for (ti, spec) in plan.tiles.enumerated() {
                                     box.tileIdx = ti
+                                    Task { @MainActor in
+                                        self?.livePreview?.activeTileIndices = [ti]
+                                        self?.livePreview?.stitchPhase = .processingTiles
+                                    }
                                     let tileSeed = seed &+ UInt32(spec.row * 7919 + spec.col * 104729)
                                     _ = recavsr_reset_stream(handle, UInt32(tileH), UInt32(tileW), tileSeed)
 
@@ -689,10 +876,38 @@ final class InferenceSession: ObservableObject {
                                     }
                                     if bSt != RECAVSR_OK { return bSt.rawValue }
                                     tileOutputs[ti] = outBatch
+
+                                    // Progressive tile reveal for the current video block frame
+                                    outBatch.withUnsafeBufferPointer { ob in
+                                        if let base = ob.baseAddress {
+                                            Self.compositeTileIntoRGB24(
+                                                canvas: &framePreviewRGB,
+                                                canvasW: encW,
+                                                canvasH: encH,
+                                                tileRGB: base,
+                                                spec: spec
+                                            )
+                                        }
+                                    }
+                                    let partialFrameImg = Self.rgb24ToPreviewImage(framePreviewRGB, width: encW, height: encH)
+                                    Task { @MainActor in
+                                        if let partialFrameImg {
+                                            self?.livePreview?.progressiveImage = partialFrameImg
+                                        }
+                                        self?.livePreview?.completedTileIndices.insert(ti)
+                                        self?.livePreview?.activeTileIndices.remove(ti)
+                                    }
+                                }
+
+                                // Trigger stitching pulse while blending spatial tiles for this block
+                                Task { @MainActor in
+                                    self?.livePreview?.activeTileIndices = []
+                                    self?.livePreview?.stitchPhase = .stitching(progress: 0.35)
                                 }
 
                                 // Blend each valid frame across all spatial tiles on GPU and write immediately
                                 let outFrameBytes = encW * encH * 3
+                                var lastBlendedPreview: UIImage?
                                 for fi in 0..<validCount {
                                     var blended = [UInt8](repeating: 0, count: outFrameBytes)
                                     let frameOff = fi * tileFrameBytes
@@ -733,12 +948,23 @@ final class InferenceSession: ObservableObject {
                                     if isPrefix && fi == 0 && firstAfter.isEmpty {
                                         firstAfter = blended
                                     }
+                                    if fi == validCount - 1 {
+                                        lastBlendedPreview = Self.rgb24ToPreviewImage(blended, width: encW, height: encH)
+                                    }
                                     do {
                                         try writer.appendRGB24(blended)
                                     } catch {
                                         Self.logger.error("VideoFrameWriter append failed: \(error.localizedDescription, privacy: .public)")
                                         return -101
                                     }
+                                }
+                                let blockEndFrame = processedFrames + validCount
+                                Task { @MainActor in
+                                    if let lastBlendedPreview {
+                                        self?.livePreview?.progressiveImage = lastBlendedPreview
+                                    }
+                                    self?.livePreview?.currentFrameIndex = blockEndFrame
+                                    self?.livePreview?.stitchPhase = .stitching(progress: 0.9)
                                 }
                             }
 
@@ -755,12 +981,12 @@ final class InferenceSession: ObservableObject {
             if result.0 == RECAVSR_ERR_CANCELLED.rawValue {
                 reader.cancel()
                 try? FileManager.default.removeItem(at: writer.outputURL)
-                throw NSError(domain: "FrameSharp", code: -5, userInfo: [NSLocalizedDescriptionKey: "已取消"])
+                throw NSError(domain: "FrameSharp", code: -5, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.cancelled")])
             }
 
             if result.0 == 0 && result.3 > 0 {
                 progress = SRJobProgress(
-                    stage: "正在封装视频…",
+                    stage: L10n.tr("processing.muxing_video"),
                     currentStep: result.3,
                     totalSteps: result.3,
                     fraction: 0.99,
@@ -771,7 +997,7 @@ final class InferenceSession: ObservableObject {
                 let finalVideoURL = try await VideoStreamPipeline.muxAudio(from: inputURL, into: writer.outputURL)
                 guard let bImg = Self.rgb24ToImage(result.1, width: encW, height: encH),
                       let aImg = Self.rgb24ToImage(result.2, width: encW, height: encH) else {
-                    throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: "画面输出失败，请重试"])
+                    throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.output_failed")])
                 }
                 return (bImg, aImg, finalVideoURL, Date().timeIntervalSince(startTime), (encW, encH), result.3)
             }
@@ -786,9 +1012,9 @@ final class InferenceSession: ObservableObject {
             }
         }
         Self.logger.error("video exhausted retries lastCode=\(lastCode, privacy: .public)")
-        throw NSError(domain: "FrameSharp", code: Int(lastCode), userInfo: [NSLocalizedDescriptionKey: "视频处理失败，请重试"])
+        throw NSError(domain: "FrameSharp", code: Int(lastCode), userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.video_process_failed")])
         #else
-        throw NSError(domain: "FrameSharp", code: -6, userInfo: [NSLocalizedDescriptionKey: "当前构建未启用处理引擎"])
+        throw NSError(domain: "FrameSharp", code: -6, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.engine_disabled")])
         #endif
     }
 
@@ -861,14 +1087,14 @@ final class InferenceSession: ObservableObject {
     ) async throws -> (before: UIImage, after: UIImage, elapsed: Double) {
         let manURL = packageURL.deletingLastPathComponent().appendingPathComponent(SRConstants.expectedManifestName)
         guard FileManager.default.fileExists(atPath: manURL.path) else {
-            throw NSError(domain: "FrameSharp", code: -2, userInfo: [NSLocalizedDescriptionKey: "离线资源不完整，请前往设置重新导入"])
+            throw NSError(domain: "FrameSharp", code: -2, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.model_incomplete")])
         }
 
         let pw = ImageTilePipeline.alignUp(targetWidth)
         let ph = ImageTilePipeline.alignUp(targetHeight)
         guard let inputRGB = Self.imageToRGB24(inputImage, width: pw, height: ph),
               let beforeImg = Self.rgb24ToImage(inputRGB, width: pw, height: ph) else {
-            throw NSError(domain: "ReCaVSR", code: -1, userInfo: [NSLocalizedDescriptionKey: "图像像素转换失败"])
+            throw NSError(domain: "ReCaVSR", code: -1, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.pixel_convert_failed")])
         }
 
         cancelled = false
@@ -879,7 +1105,7 @@ final class InferenceSession: ObservableObject {
         let resident = UInt32(memoryTier.defaultResidentLayers)
 
         progress = SRJobProgress(
-            stage: "正在加载 ReCaVSR 45 层模型…",
+            stage: L10n.tr("processing.loading_model"),
             currentStep: 0,
             totalSteps: 32,
             fraction: 0.02,
@@ -890,6 +1116,7 @@ final class InferenceSession: ObservableObject {
         defer {
             isRunning = false
             activeContext = nil
+            livePreview = nil
         }
 
         #if RECAVSR_WITH_METAL_C_API
@@ -971,14 +1198,14 @@ final class InferenceSession: ObservableObject {
         }.value
 
         if result.0 == RECAVSR_ERR_CANCELLED.rawValue {
-            throw NSError(domain: "ReCaVSR", code: -5, userInfo: [NSLocalizedDescriptionKey: "已取消推理"])
+            throw NSError(domain: "ReCaVSR", code: -5, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.cancelled")])
         }
         guard result.0 == 0, let afterImg = Self.rgb24ToImage(result.1, width: pw, height: ph) else {
-            throw NSError(domain: "ReCaVSR", code: Int(result.0), userInfo: [NSLocalizedDescriptionKey: "Metal 推理失败（code \(result.0)）"])
+            throw NSError(domain: "ReCaVSR", code: Int(result.0), userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.metal_failed", result.0)])
         }
         return (beforeImg, afterImg, result.2)
         #else
-        throw NSError(domain: "ReCaVSR", code: -6, userInfo: [NSLocalizedDescriptionKey: "当前构建未启用 RECAVSR_WITH_METAL_C_API"])
+        throw NSError(domain: "ReCaVSR", code: -6, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.engine_disabled")])
         #endif
     }
 
@@ -1012,7 +1239,150 @@ final class InferenceSession: ObservableObject {
         return rgb
     }
 
-    static func rgb24ToImage(_ rgb: [UInt8], width: Int, height: Int) -> UIImage? {
+    /// Smoothly steps the tile-stitching seam animation from 0.1 -> 1.0 before revealing final result.
+    private func animateStitchingTransition(finalPreviewImage: UIImage?) async {
+        if let finalPreviewImage {
+            livePreview?.progressiveImage = finalPreviewImage
+        }
+        livePreview?.activeTileIndices = []
+        let steps = 18
+        for i in 1...steps {
+            if cancelled { return }
+            let p = Double(i) / Double(steps)
+            livePreview?.stitchPhase = .stitching(progress: p)
+            try? await Task.sleep(nanoseconds: 45_000_000) // ~0.81s total
+        }
+        livePreview?.stitchPhase = .completed
+    }
+
+    nonisolated static func buildTileOverlays(
+        tiles: [ImageTileSpec],
+        outW: Int,
+        outH: Int,
+        feather: Int
+    ) -> ([SRTileRect], [SRSeamBand]) {
+        guard outW > 0, outH > 0 else { return ([], []) }
+        let fw = CGFloat(outW)
+        let fh = CGFloat(outH)
+        var rects: [SRTileRect] = []
+        var seams: [SRSeamBand] = []
+        rects.reserveCapacity(tiles.count)
+
+        for (idx, spec) in tiles.enumerated() {
+            let x0 = max(0, min(outW, spec.originX))
+            let y0 = max(0, min(outH, spec.originY))
+            let x1 = max(x0, min(outW, spec.originX + spec.width))
+            let y1 = max(y0, min(outH, spec.originY + spec.height))
+            let nr = CGRect(
+                x: CGFloat(x0) / fw,
+                y: CGFloat(y0) / fh,
+                width: CGFloat(x1 - x0) / fw,
+                height: CGFloat(y1 - y0) / fh
+            )
+            rects.append(
+                SRTileRect(
+                    id: idx,
+                    row: spec.row,
+                    col: spec.col,
+                    normalizedRect: nr,
+                    blendLeft: spec.blendLeft,
+                    blendRight: spec.blendRight,
+                    blendTop: spec.blendTop,
+                    blendBottom: spec.blendBottom
+                )
+            )
+            if spec.blendLeft {
+                let bandW = CGFloat(min(feather, x1 - x0)) / fw
+                seams.append(
+                    SRSeamBand(
+                        id: "v_\(spec.row)_\(spec.col)",
+                        isVertical: true,
+                        normalizedRect: CGRect(x: nr.minX, y: nr.minY, width: max(0.008, bandW), height: nr.height)
+                    )
+                )
+            }
+            if spec.blendTop {
+                let bandH = CGFloat(min(feather, y1 - y0)) / fh
+                seams.append(
+                    SRSeamBand(
+                        id: "h_\(spec.row)_\(spec.col)",
+                        isVertical: false,
+                        normalizedRect: CGRect(x: nr.minX, y: nr.minY, width: nr.width, height: max(0.008, bandH))
+                    )
+                )
+            }
+        }
+        return (rects, seams)
+    }
+
+    nonisolated static func compositeTileIntoRGB24(
+        canvas: inout [UInt8],
+        canvasW: Int,
+        canvasH: Int,
+        tileRGB: UnsafePointer<UInt8>,
+        spec: ImageTileSpec
+    ) {
+        guard spec.originX >= 0, spec.originY >= 0,
+              canvasW > 0, canvasH > 0,
+              canvas.count >= canvasW * canvasH * 3 else { return }
+        let maxY = min(spec.height, canvasH - spec.originY)
+        let maxX = min(spec.width, canvasW - spec.originX)
+        guard maxY > 0, maxX > 0 else { return }
+        let copyBytes = maxX * 3
+        canvas.withUnsafeMutableBytes { dstRaw in
+            guard let dstBase = dstRaw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+            for y in 0..<maxY {
+                let dstRow = dstBase.advanced(by: ((spec.originY + y) * canvasW + spec.originX) * 3)
+                let srcRow = tileRGB.advanced(by: y * spec.width * 3)
+                memcpy(dstRow, srcRow, copyBytes)
+            }
+        }
+    }
+
+    /// Fast downsampled preview UIImage (caps long edge at `maxEdge` for low-latency, low-RAM UI updates).
+    nonisolated static func rgb24ToPreviewImage(
+        _ rgb: [UInt8],
+        width: Int,
+        height: Int,
+        maxEdge: Int = 1280
+    ) -> UIImage? {
+        guard width > 0, height > 0, rgb.count >= width * height * 3 else { return nil }
+        let longEdge = max(width, height)
+        if longEdge <= maxEdge {
+            return rgb24ToImage(rgb, width: width, height: height)
+        }
+        let scale = Double(maxEdge) / Double(longEdge)
+        let pw = max(1, Int((Double(width) * scale).rounded()))
+        let ph = max(1, Int((Double(height) * scale).rounded()))
+        var rgba = [UInt8](repeating: 255, count: pw * ph * 4)
+        for y in 0..<ph {
+            let sy = min(height - 1, (y * height) / ph)
+            let srcRow = sy * width * 3
+            let dstRow = y * pw * 4
+            for x in 0..<pw {
+                let sx = min(width - 1, (x * width) / pw)
+                let si = srcRow + sx * 3
+                let di = dstRow + x * 4
+                rgba[di + 0] = rgb[si + 0]
+                rgba[di + 1] = rgb[si + 1]
+                rgba[di + 2] = rgb[si + 2]
+            }
+        }
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                data: &rgba,
+                width: pw,
+                height: ph,
+                bitsPerComponent: 8,
+                bytesPerRow: pw * 4,
+                space: cs,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+              ),
+              let cg = ctx.makeImage() else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    nonisolated static func rgb24ToImage(_ rgb: [UInt8], width: Int, height: Int) -> UIImage? {
         var rgba = [UInt8](repeating: 255, count: width * height * 4)
         for i in 0..<(width * height) {
             rgba[i * 4 + 0] = rgb[i * 3 + 0]

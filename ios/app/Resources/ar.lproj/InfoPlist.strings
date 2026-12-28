@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "FrameSharp";
+"NSPhotoLibraryAddUsageDescription" = "يحتاج FrameSharp إلى الوصول إلى مكتبة الصور لحفظ الصور ومقاطع الفيديو المحسّنة.";
+"NSPhotoLibraryUsageDescription" = "يحتاج FrameSharp إلى الوصول إلى مكتبة الصور لاستيراد الصور ومقاطع الفيديو وحفظها.";

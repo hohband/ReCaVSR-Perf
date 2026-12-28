@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import UIKit
 
 enum SRMediaKind: String, Codable, CaseIterable {
     case image
@@ -15,9 +16,9 @@ enum SRScale: Double, CaseIterable, Identifiable {
     var label: String { "\(Int(rawValue))×" }
     var subtitle: String {
         switch self {
-        case .x1: return "降噪锐化"
-        case .x2: return "日常推荐"
-        case .x4: return "精细放大"
+        case .x1: return L10n.tr("scale.x1.subtitle")
+        case .x2: return L10n.tr("scale.x2.subtitle")
+        case .x4: return L10n.tr("scale.x4.subtitle")
         }
     }
 }
@@ -30,9 +31,9 @@ enum SRColorFix: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .none: return "原色"
-        case .wavelet: return "自然"
-        case .adain: return "通透"
+        case .none: return L10n.tr("color.none")
+        case .wavelet: return L10n.tr("color.wavelet")
+        case .adain: return L10n.tr("color.adain")
         }
     }
 }
@@ -44,9 +45,9 @@ enum SRMemoryTier: String, Codable {
 
     var displayName: String {
         switch self {
-        case .lowMem8GB: return "低内存流式 (6–8 GB)"
-        case .balanced12GB: return "均衡模式 (12 GB)"
-        case .desktopMac: return "桌面高性能"
+        case .lowMem8GB: return L10n.tr("tier.low_mem")
+        case .balanced12GB: return L10n.tr("tier.balanced")
+        case .desktopMac: return L10n.tr("tier.desktop")
         }
     }
 
@@ -80,6 +81,47 @@ struct SRJobProgress: Equatable {
     var fraction: Double
     var elapsedSeconds: Double
     var estimatedRemainingSeconds: Double?
+}
+
+/// Normalized [0, 1] tile geometry in output image coordinates for live preview overlays.
+struct SRTileRect: Identifiable, Equatable {
+    let id: Int
+    let row: Int
+    let col: Int
+    let normalizedRect: CGRect
+    let blendLeft: Bool
+    let blendRight: Bool
+    let blendTop: Bool
+    let blendBottom: Bool
+}
+
+/// Normalized [0, 1] overlap band between adjacent tiles for the stitching animation.
+struct SRSeamBand: Identifiable, Equatable {
+    let id: String
+    let isVertical: Bool
+    let normalizedRect: CGRect
+}
+
+enum SRStitchPhase: Equatable {
+    case idle
+    case processingTiles
+    case stitching(progress: Double)
+    case completed
+}
+
+/// Real-time preview state emitted by InferenceSession during image or video processing.
+struct SRLivePreview {
+    let mediaKind: SRMediaKind
+    var baseImage: UIImage?
+    var progressiveImage: UIImage?
+    var contentSize: CGSize
+    var tiles: [SRTileRect]
+    var seamBands: [SRSeamBand]
+    var activeTileIndices: Set<Int>
+    var completedTileIndices: Set<Int>
+    var stitchPhase: SRStitchPhase
+    var currentFrameIndex: Int?
+    var totalFrames: Int?
 }
 
 struct SRConstants {

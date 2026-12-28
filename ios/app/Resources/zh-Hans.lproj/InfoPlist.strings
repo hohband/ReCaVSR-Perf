@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "清帧";
+"NSPhotoLibraryAddUsageDescription" = "清帧需要访问您的相册，用于保存增强后的照片和视频。";
+"NSPhotoLibraryUsageDescription" = "清帧需要访问您的相册，用于读取和保存照片与视频。";

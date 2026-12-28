@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "FrameSharp";
+"NSPhotoLibraryAddUsageDescription" = "향상된 사진과 동영상을 저장하려면 사진 보관함 접근 권한이 필요합니다.";
+"NSPhotoLibraryUsageDescription" = "사진과 동영상을 불러오고 저장하려면 사진 보관함 접근 권한이 필요합니다.";

@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Optical darkroom before/after split viewer with hairline reticle divider.
 struct BeforeAfterSlider: View {
+    @EnvironmentObject private var languageManager: LanguageManager
+
     let beforeImage: UIImage
     let afterImage: UIImage
     let scaleLabel: String
@@ -40,9 +42,9 @@ struct BeforeAfterSlider: View {
                 // Corner viewfinder tags
                 VStack {
                     HStack {
-                        tag("原片", highlighted: false)
+                        tag(L10n.tr("compare.original"), highlighted: false)
                         Spacer()
-                        tag("清帧 \(scaleLabel)", highlighted: true)
+                        tag(L10n.tr("compare.enhanced", scaleLabel), highlighted: true)
                     }
                     .padding(12)
                     Spacer()
@@ -87,6 +89,7 @@ struct BeforeAfterSlider: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(Color.white.opacity(0.10), lineWidth: 0.75)
             )
+            .environment(\.layoutDirection, .leftToRight)
         }
     }
 

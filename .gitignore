@@ -23,5 +23,6 @@ progress.md
 ios/work/
 ios/engine/build/
 ios/app/build-sim/
+ios/app/build-device/
 ios/app/*.xcodeproj/xcuserdata/
 ios/app/*.xcodeproj/project.xcworkspace/xcuserdata/

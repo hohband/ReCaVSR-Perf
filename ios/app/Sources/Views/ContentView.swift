@@ -7,12 +7,16 @@ import UniformTypeIdentifiers
 struct ReCaVSRApp: App {
     @StateObject private var modelManager = ModelManager()
     @StateObject private var session = InferenceSession()
+    @StateObject private var languageManager = LanguageManager.shared
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(modelManager)
                 .environmentObject(session)
+                .environmentObject(languageManager)
+                .environment(\.locale, languageManager.locale)
+                .environment(\.layoutDirection, languageManager.layoutDirection)
                 .preferredColorScheme(.dark)
         }
     }
@@ -47,6 +51,7 @@ private struct EnhancedResult {
 struct ContentView: View {
     @EnvironmentObject private var modelManager: ModelManager
     @EnvironmentObject private var session: InferenceSession
+    @EnvironmentObject private var languageManager: LanguageManager
 
     @State private var pickerItem: PhotosPickerItem?
     @State private var selectedMedia: SelectedMedia?
@@ -56,32 +61,61 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var showFileImporter = false
     @State private var isProcessing = false
-    @State private var processingText = "正在处理…"
+    @State private var processingText: String?
 
     @State private var toastMessage: String?
     @State private var saveError: String?
-    @State private var showVideoCompare = false
-    @State private var avPlayer: AVPlayer?
 
     var body: some View {
         NavigationStack {
             ZStack {
                 DarkroomPalette.bg.ignoresSafeArea()
 
-                if let result {
-                    resultView(result)
-                        .transition(.opacity.combined(with: .scale(scale: 0.985)))
-                } else {
-                    homeView
-                }
+                VStack(spacing: 12) {
+                    headerBar
 
-                if isProcessing {
-                    processingOverlay
-                        .transition(.opacity)
+                    // Single unified preview window for images & videos, original & enhanced, and live processing
+                    UnifiedPreviewStage(
+                        content: unifiedPreviewContent,
+                        isProcessing: isProcessing,
+                        livePreview: session.livePreview,
+                        progress: session.progress,
+                        processingFallbackText: processingText,
+                        pickerItem: $pickerItem,
+                        onImportFiles: { showFileImporter = true },
+                        onClearMedia: {
+                            selectedMedia = nil
+                            result = nil
+                            pickerItem = nil
+                            toastMessage = nil
+                        },
+                        onCancelProcessing: { session.cancel() }
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    if selectedMedia != nil || result != nil {
+                        opticalReadoutStrip
+                    }
+
+                    if let res = result, !isProcessing {
+                        resultActionDeck(res)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    } else if !isProcessing {
+                        controlsCard
+                        primaryActionButton
+                    }
+
+                    if let toastMessage {
+                        Label(toastMessage, systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(DarkroomPalette.accent)
+                    }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
             }
             .animation(.easeOut(duration: 0.22), value: result != nil)
-            .animation(.easeOut(duration: 0.18), value: isProcessing)
+            .animation(.easeOut(duration: 0.20), value: isProcessing)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showSettings) {
                 SettingsSheet(colorFix: $config.colorFix)
@@ -98,13 +132,18 @@ struct ContentView: View {
                 guard let newItem else { return }
                 Task { await loadFromPhotosPicker(newItem) }
             }
-            .alert("提示", isPresented: Binding(
+            .alert(L10n.tr("common.alert.title"), isPresented: Binding(
                 get: { saveError != nil },
                 set: { if !$0 { saveError = nil } }
             )) {
-                Button("好", role: .cancel) {}
+                Button(L10n.tr("common.ok"), role: .cancel) {}
             } message: {
                 Text(saveError ?? "")
+            }
+            .task {
+                if ProcessInfo.processInfo.arguments.contains("-RECAVSR_E2E_TEST") {
+                    await runAutomatedE2ETest()
+                }
             }
         }
     }
@@ -114,41 +153,80 @@ struct ContentView: View {
         return false
     }
 
+    private var unifiedPreviewContent: UnifiedPreviewContent {
+        guard let media = selectedMedia else {
+            return .empty
+        }
+        switch media {
+        case .image(let img):
+            if let res = result, res.mediaKind == .image {
+                return .image(before: res.beforeImage, after: res.afterImage, scaleLabel: res.scaleLabel)
+            }
+            return .image(before: img, after: nil, scaleLabel: nil)
+
+        case .video(let url, let thumb, let w, let h, let dur, let hasAudio):
+            if let res = result, res.mediaKind == .video, let outURL = res.videoURL {
+                return .video(
+                    beforeURL: url,
+                    beforeThumbnail: res.beforeImage,
+                    afterURL: outURL,
+                    afterThumbnail: res.afterImage,
+                    contentSize: CGSize(width: w, height: h),
+                    duration: dur,
+                    hasAudio: hasAudio,
+                    scaleLabel: res.scaleLabel
+                )
+            }
+            return .video(
+                beforeURL: url,
+                beforeThumbnail: thumb,
+                afterURL: nil,
+                afterThumbnail: nil,
+                contentSize: CGSize(width: w, height: h),
+                duration: dur,
+                hasAudio: hasAudio,
+                scaleLabel: nil
+            )
+        }
+    }
+
     // MARK: - Header Bar
 
     private var headerBar: some View {
         HStack {
-            if result != nil {
+            if result != nil && !isProcessing {
                 Button {
-                    avPlayer?.pause()
-                    avPlayer = nil
                     result = nil
+                    toastMessage = nil
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "chevron.left")
+                        Image(systemName: "chevron.backward")
                             .font(.system(size: 14, weight: .semibold))
-                        Text("返回")
+                        Text(L10n.tr("common.back"))
                             .font(.subheadline.weight(.medium))
                     }
                     .foregroundStyle(.white)
                     .padding(.vertical, 6)
                 }
             } else {
+                let appName = L10n.tr("app.name")
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("清帧")
+                    Text(appName)
                         .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(.white)
-                    Text("FRAMESHARP")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .tracking(1.8)
-                        .foregroundStyle(DarkroomPalette.accent)
+                    if appName.caseInsensitiveCompare("FrameSharp") != .orderedSame {
+                        Text("FRAMESHARP")
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .tracking(1.8)
+                            .foregroundStyle(DarkroomPalette.accent)
+                    }
                 }
             }
 
             Spacer()
 
-            if result != nil {
-                Text("前后对比")
+            if result != nil && !isProcessing {
+                Text(L10n.tr("home.compare.title"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.88))
                 Spacer()
@@ -172,213 +250,56 @@ struct ContentView: View {
                     }
                 }
             }
+            .disabled(isProcessing)
+            .opacity(isProcessing ? 0.45 : 1.0)
         }
         .padding(.top, 4)
         .padding(.bottom, 2)
     }
 
-    // MARK: - Home View
+    // MARK: - Optical Readout Strip
 
-    private var homeView: some View {
-        VStack(spacing: 16) {
-            headerBar
-
-            mediaStageCard
-
-            controlsCard
-
-            primaryActionButton
-
-            if let toastMessage {
-                Label(toastMessage, systemImage: "checkmark.circle.fill")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(DarkroomPalette.accent)
+    private var opticalReadoutStrip: some View {
+        HStack(spacing: 8) {
+            if let res = result, !isProcessing {
+                metricBadge("\(res.originalSizeText) → \(res.enhancedSizeText)")
+                if let fc = res.frameCount {
+                    metricBadge(L10n.tr("home.badge.frames", fc))
+                }
+                metricBadge(String(format: "%.1fs", res.elapsedSeconds), highlighted: true)
+            } else if let media = selectedMedia {
+                switch media {
+                case .image(let img):
+                    let w = Int(img.size.width * img.scale)
+                    let h = Int(img.size.height * img.scale)
+                    let tw = w * Int(config.scale.rawValue)
+                    let th = h * Int(config.scale.rawValue)
+                    metricBadge("\(w)×\(h)")
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(DarkroomPalette.accent)
+                    metricBadge("\(tw)×\(th)", highlighted: true)
+                case .video(_, _, let w, let h, let dur, let hasAudio):
+                    let tw = w * Int(config.scale.rawValue)
+                    let th = h * Int(config.scale.rawValue)
+                    metricBadge("\(w)×\(h) → \(tw)×\(th)")
+                    metricBadge(String(format: "%.1fs", dur))
+                    if hasAudio {
+                        metricBadge(L10n.tr("home.badge.audio"))
+                    }
+                }
             }
-
-            Spacer(minLength: 0)
+            Spacer()
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
+        .environment(\.layoutDirection, .leftToRight)
     }
 
-    @ViewBuilder
-    private var mediaStageCard: some View {
-        if let media = selectedMedia {
-            VStack(spacing: 10) {
-                ZStack(alignment: .topTrailing) {
-                    ZStack {
-                        Color.black
-
-                        switch media {
-                        case .image(let img):
-                            Image(uiImage: img)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 360)
-                        case .video(_, let thumb, _, _, _, _):
-                            if let thumb {
-                                Image(uiImage: thumb)
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 360)
-                            }
-                            Circle()
-                                .fill(Color.black.opacity(0.65))
-                                .frame(width: 58, height: 58)
-                                .overlay(Circle().stroke(Color.white.opacity(0.75), lineWidth: 1))
-                                .overlay(
-                                    Image(systemName: "play.fill")
-                                        .font(.system(size: 20))
-                                        .foregroundStyle(.white)
-                                        .offset(x: 2)
-                                )
-                        }
-
-                        ViewfinderReticle()
-                            .padding(10)
-                            .allowsHitTesting(false)
-                    }
-                    .frame(height: 360)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(DarkroomPalette.hairline, lineWidth: 0.75)
-                    )
-
-                    Button {
-                        selectedMedia = nil
-                        pickerItem = nil
-                        toastMessage = nil
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 28, height: 28)
-                            .background(Color.black.opacity(0.72), in: Circle())
-                            .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 0.6))
-                    }
-                    .padding(14)
-                }
-
-                // Minimal optical readout strip
-                HStack(spacing: 10) {
-                    switch media {
-                    case .image(let img):
-                        let w = Int(img.size.width * img.scale)
-                        let h = Int(img.size.height * img.scale)
-                        let tw = w * Int(config.scale.rawValue)
-                        let th = h * Int(config.scale.rawValue)
-                        metricBadge("\(w)×\(h)")
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(DarkroomPalette.accent)
-                        metricBadge("\(tw)×\(th)", highlighted: true)
-                    case .video(_, _, let w, let h, let dur, let hasAudio):
-                        let tw = w * Int(config.scale.rawValue)
-                        let th = h * Int(config.scale.rawValue)
-                        metricBadge("\(w)×\(h) → \(tw)×\(th)")
-                        metricBadge(String(format: "%.1fs", dur))
-                        if hasAudio {
-                            metricBadge("含音频")
-                        }
-                    }
-                    Spacer()
-                }
-            }
-        } else {
-            ZStack {
-                DarkroomPalette.surface
-
-                // Subtle precision viewfinder grid
-                GeometryReader { geo in
-                    Path { p in
-                        let w = geo.size.width
-                        let h = geo.size.height
-                        for i in 1...2 {
-                            let x = w * CGFloat(i) / 3
-                            let y = h * CGFloat(i) / 3
-                            p.move(to: CGPoint(x: x, y: 0))
-                            p.addLine(to: CGPoint(x: x, y: h))
-                            p.move(to: CGPoint(x: 0, y: y))
-                            p.addLine(to: CGPoint(x: w, y: y))
-                        }
-                    }
-                    .stroke(Color.white.opacity(0.035), lineWidth: 0.5)
-                }
-
-                ViewfinderReticle()
-                    .padding(16)
-                    .allowsHitTesting(false)
-
-                VStack(spacing: 22) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(DarkroomPalette.surfaceElevated)
-                            .frame(width: 64, height: 64)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .stroke(Color.white.opacity(0.12), lineWidth: 0.75)
-                            )
-                        Image(systemName: "viewfinder")
-                            .font(.system(size: 28, weight: .light))
-                            .foregroundStyle(DarkroomPalette.accent)
-                    }
-
-                    VStack(spacing: 6) {
-                        Text("还原清晰细节")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(.white)
-                        Text("导入照片或视频，一键提升至最高 4 倍清晰度")
-                            .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.55))
-                            .multilineTextAlignment(.center)
-                    }
-
-                    HStack(spacing: 10) {
-                        PhotosPicker(selection: $pickerItem, matching: .any(of: [.images, .videos])) {
-                            Label("相册", systemImage: "photo")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 13)
-                                .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .foregroundStyle(.black)
-                        }
-
-                        Button {
-                            showFileImporter = true
-                        } label: {
-                            Label("文件", systemImage: "folder")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 13)
-                                .background(DarkroomPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(Color.white.opacity(0.12), lineWidth: 0.75)
-                                )
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    .padding(.horizontal, 24)
-                }
-                .padding(.vertical, 44)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 360)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(DarkroomPalette.hairline, lineWidth: 0.75)
-            )
-        }
-    }
+    // MARK: - Controls & Result Action Decks
 
     private var controlsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("放大倍率")
+                Text(L10n.tr("home.controls.scale"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.6))
                 Spacer()
@@ -386,7 +307,7 @@ struct ContentView: View {
                     Button {
                         showSettings = true
                     } label: {
-                        Text("导入离线资源")
+                        Text(L10n.tr("home.controls.import_offline"))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(DarkroomPalette.accent)
                     }
@@ -402,15 +323,15 @@ struct ContentView: View {
                             config.scale = s
                         }
                     } label: {
-                        VStack(spacing: 3) {
+                        VStack(spacing: 2) {
                             Text(s.label)
-                                .font(.system(size: 18, weight: .bold, design: .monospaced))
+                                .font(.system(size: 17, weight: .bold, design: .monospaced))
                             Text(s.subtitle)
                                 .font(.system(size: 11, weight: .medium))
                                 .opacity(active ? 0.85 : 0.5)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .padding(.vertical, 10)
                         .background(
                             active ? DarkroomPalette.accent : DarkroomPalette.surfaceElevated,
                             in: RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -426,7 +347,7 @@ struct ContentView: View {
 
             // Color style strip
             HStack(spacing: 8) {
-                Text("色彩风格")
+                Text(L10n.tr("home.controls.color_style"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.6))
                 Spacer()
@@ -451,7 +372,6 @@ struct ContentView: View {
                 .padding(3)
                 .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
-            .padding(.top, 2)
         }
         .padding(14)
         .background(DarkroomPalette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -465,10 +385,10 @@ struct ContentView: View {
         Button {
             Task { await runEnhance() }
         } label: {
-            Text(selectedMedia == nil ? "先选择照片或视频" : "开始增强  \(config.scale.label)")
+            Text(selectedMedia == nil ? L10n.tr("home.action.select_first") : L10n.tr("home.action.enhance", config.scale.label))
                 .font(.system(size: 16, weight: .semibold))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
+                .padding(.vertical, 15)
                 .background(
                     selectedMedia == nil ? DarkroomPalette.surfaceElevated : DarkroomPalette.accent,
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -478,187 +398,49 @@ struct ContentView: View {
         .disabled(selectedMedia == nil || isProcessing)
     }
 
-    // MARK: - Result Comparison View
-
-    private func resultView(_ res: EnhancedResult) -> some View {
-        VStack(spacing: 14) {
-            headerBar
+    private func resultActionDeck(_ res: EnhancedResult) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                Task { await saveResultToPhotos(res) }
+            } label: {
+                Label(L10n.tr("common.save"), systemImage: "square.and.arrow.down")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(DarkroomPalette.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .foregroundStyle(DarkroomPalette.accentInk)
+            }
 
             if let videoURL = res.videoURL {
-                VStack(spacing: 10) {
-                    if showVideoCompare {
-                        BeforeAfterSlider(
-                            beforeImage: res.beforeImage,
-                            afterImage: res.afterImage,
-                            scaleLabel: res.scaleLabel
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        VideoPlayer(player: avPlayer)
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .stroke(DarkroomPalette.hairline, lineWidth: 0.75)
-                            )
-                            .onAppear {
-                                if avPlayer == nil {
-                                    let p = AVPlayer(url: videoURL)
-                                    avPlayer = p
-                                    p.play()
-                                }
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-
-                    // View switch: Play enhanced video / Compare first frame
-                    HStack(spacing: 4) {
-                        Button {
-                            showVideoCompare = false
-                            avPlayer?.play()
-                        } label: {
-                            Label("播放成片", systemImage: "play.fill")
-                                .font(.system(size: 12, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                                .background(!showVideoCompare ? DarkroomPalette.accent : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .foregroundStyle(!showVideoCompare ? DarkroomPalette.accentInk : .white.opacity(0.65))
-                        }
-                        Button {
-                            avPlayer?.pause()
-                            showVideoCompare = true
-                        } label: {
-                            Label("首帧对比", systemImage: "slider.horizontal.below.rectangle")
-                                .font(.system(size: 12, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                                .background(showVideoCompare ? DarkroomPalette.accent : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .foregroundStyle(showVideoCompare ? DarkroomPalette.accentInk : .white.opacity(0.65))
-                        }
-                    }
-                    .padding(3)
-                    .background(DarkroomPalette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(DarkroomPalette.hairline, lineWidth: 0.6))
-                }
-            } else {
-                BeforeAfterSlider(
-                    beforeImage: res.beforeImage,
-                    afterImage: res.afterImage,
-                    scaleLabel: res.scaleLabel
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-
-            HStack(spacing: 8) {
-                metricBadge("\(res.originalSizeText) → \(res.enhancedSizeText)")
-                if let fc = res.frameCount {
-                    metricBadge("\(fc) 帧")
-                }
-                metricBadge(String(format: "%.1fs", res.elapsedSeconds), highlighted: true)
-                Spacer()
-            }
-
-            HStack(spacing: 10) {
-                Button {
-                    Task { await saveResultToPhotos(res) }
-                } label: {
-                    Label("保存", systemImage: "square.and.arrow.down")
+                ShareLink(item: videoURL) {
+                    Label(L10n.tr("common.share"), systemImage: "square.and.arrow.up")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(DarkroomPalette.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .foregroundStyle(DarkroomPalette.accentInk)
+                        .background(DarkroomPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color.white.opacity(0.12), lineWidth: 0.75)
+                        )
+                        .foregroundStyle(.white)
                 }
-
-                if let videoURL = res.videoURL {
-                    ShareLink(item: videoURL) {
-                        Label("分享", systemImage: "square.and.arrow.up")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(DarkroomPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color.white.opacity(0.12), lineWidth: 0.75)
-                            )
-                            .foregroundStyle(.white)
-                    }
-                } else {
-                    ShareLink(
-                        item: Image(uiImage: res.afterImage),
-                        preview: SharePreview("清帧", image: Image(uiImage: res.afterImage))
-                    ) {
-                        Label("分享", systemImage: "square.and.arrow.up")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(DarkroomPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color.white.opacity(0.12), lineWidth: 0.75)
-                            )
-                            .foregroundStyle(.white)
-                    }
-                }
-            }
-
-            if let toastMessage {
-                Label(toastMessage, systemImage: "checkmark.circle.fill")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(DarkroomPalette.accent)
-            }
-        }
-        .padding(16)
-    }
-
-    // MARK: - Processing Overlay
-
-    private var processingOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.65).ignoresSafeArea()
-            VStack(spacing: 16) {
-                if let prog = session.progress {
-                    HStack {
-                        Text(prog.stage)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white)
-                        Spacer()
-                        Text(String(format: "%.0f%%", prog.fraction * 100))
-                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(DarkroomPalette.accent)
-                    }
-                    .frame(width: 240)
-
-                    ProgressView(value: prog.fraction)
-                        .progressViewStyle(.linear)
-                        .tint(DarkroomPalette.accent)
-                        .frame(width: 240)
-
-                    HStack {
-                        Text(String(format: "已用 %.1fs", prog.elapsedSeconds))
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.45))
-                        Spacer()
-                        Button("取消") {
-                            session.cancel()
-                        }
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.75))
-                    }
-                    .frame(width: 240)
-                } else {
-                    ProgressView()
-                        .tint(DarkroomPalette.accent)
-                    Text(processingText)
-                        .font(.subheadline.weight(.medium))
+            } else {
+                ShareLink(
+                    item: Image(uiImage: res.afterImage),
+                    preview: SharePreview(L10n.tr("app.name"), image: Image(uiImage: res.afterImage))
+                ) {
+                    Label(L10n.tr("common.share"), systemImage: "square.and.arrow.up")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(DarkroomPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color.white.opacity(0.12), lineWidth: 0.75)
+                        )
                         .foregroundStyle(.white)
                 }
             }
-            .padding(22)
-            .background(DarkroomPalette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(Color.white.opacity(0.12), lineWidth: 0.75)
-            )
         }
     }
 
@@ -679,6 +461,7 @@ struct ContentView: View {
 
     private func loadFromPhotosPicker(_ item: PhotosPickerItem) async {
         toastMessage = nil
+        result = nil
         if let data = try? await item.loadTransferable(type: Data.self),
            let image = UIImage(data: data) {
             selectedMedia = .image(image)
@@ -691,6 +474,7 @@ struct ContentView: View {
 
     private func loadFromFileURL(_ url: URL) async {
         toastMessage = nil
+        result = nil
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
 
@@ -719,16 +503,17 @@ struct ContentView: View {
                 hasAudio: meta.hasAudio
             )
         } catch {
-            saveError = "无法读取该视频，请换一个文件重试"
+            saveError = L10n.tr("home.error.read_video")
         }
     }
 
     private func runEnhance() async {
         guard let media = selectedMedia else { return }
         toastMessage = nil
+        result = nil
 
         guard let pkgURL = modelManager.packageURL else {
-            saveError = "请先点击右上角导入离线资源"
+            saveError = L10n.tr("home.error.import_model_first")
             return
         }
 
@@ -736,7 +521,7 @@ struct ContentView: View {
         case .video(let url, _, let w, let h, _, _):
             let origSizeText = "\(w)×\(h)"
             isProcessing = true
-            processingText = "正在准备视频…"
+            processingText = L10n.tr("processing.preparing_video")
             do {
                 let out = try await session.runVideoSuperResolution(
                     packageURL: pkgURL,
@@ -745,9 +530,6 @@ struct ContentView: View {
                     seed: config.seed
                 )
                 isProcessing = false
-                showVideoCompare = false
-                avPlayer?.pause()
-                avPlayer = AVPlayer(url: out.outputVideoURL)
                 result = EnhancedResult(
                     mediaKind: .video,
                     beforeImage: out.beforeFrame,
@@ -768,7 +550,7 @@ struct ContentView: View {
             let origSizeText = "\(Int(inputImage.size.width * inputImage.scale))×\(Int(inputImage.size.height * inputImage.scale))"
             let tileSize = session.selectMaxSafeTileSize()
             isProcessing = true
-            processingText = "正在准备画面…"
+            processingText = L10n.tr("processing.preparing_image")
 
             do {
                 let out = try await session.runTiledSuperResolution(
@@ -807,42 +589,38 @@ struct ContentView: View {
             } else {
                 try await MediaEnhancer.saveImageToPhotos(res.afterImage)
             }
-            toastMessage = "已保存到相册"
+            toastMessage = L10n.tr("home.toast.saved")
         } catch {
             saveError = error.localizedDescription
         }
     }
-}
 
-/// Precision corner bracket reticle drawn inside the viewfinder stage.
-private struct ViewfinderReticle: View {
-    var length: CGFloat = 14
-    var thickness: CGFloat = 1.25
-    var color: Color = .white.opacity(0.35)
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            Path { p in
-                // Top-left
-                p.move(to: CGPoint(x: 0, y: length))
-                p.addLine(to: CGPoint(x: 0, y: 0))
-                p.addLine(to: CGPoint(x: length, y: 0))
-                // Top-right
-                p.move(to: CGPoint(x: w - length, y: 0))
-                p.addLine(to: CGPoint(x: w, y: 0))
-                p.addLine(to: CGPoint(x: w, y: length))
-                // Bottom-left
-                p.move(to: CGPoint(x: 0, y: h - length))
-                p.addLine(to: CGPoint(x: 0, y: h))
-                p.addLine(to: CGPoint(x: length, y: h))
-                // Bottom-right
-                p.move(to: CGPoint(x: w - length, y: h))
-                p.addLine(to: CGPoint(x: w, y: h))
-                p.addLine(to: CGPoint(x: w, y: h - length))
-            }
-            .stroke(color, lineWidth: thickness)
+    private func runAutomatedE2ETest() async {
+        print("[E2E] Starting automated E2E test on device")
+        // Wait briefly for ModelManager to finish checking offline package
+        for _ in 0..<20 {
+            if isModelReady { break }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        guard isModelReady else {
+            print("[E2E] FAIL: Model not ready")
+            return
+        }
+        guard let imgURL = Bundle.main.url(forResource: "demo_b0_lr", withExtension: "png"),
+              let data = try? Data(contentsOf: imgURL),
+              let demoImg = UIImage(data: data) else {
+            print("[E2E] FAIL: demo_b0_lr.png not found in bundle")
+            return
+        }
+        selectedMedia = .image(demoImg)
+        config.scale = .x2
+        print("[E2E] Loaded demo image \(Int(demoImg.size.width))x\(Int(demoImg.size.height)), starting 2x tiled enhance...")
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        await runEnhance()
+        if let res = result {
+            print("[E2E] PASS: Enhanced \(res.originalSizeText) -> \(res.enhancedSizeText) in \(String(format: "%.2f", res.elapsedSeconds))s")
+        } else {
+            print("[E2E] FAIL: result is nil, saveError=\(saveError ?? "none")")
         }
     }
 }

@@ -35,7 +35,7 @@ final class VideoStreamPipeline {
         let asset = AVURLAsset(url: url)
         let videoTracks = try await asset.loadTracks(withMediaType: .video)
         guard let vTrack = videoTracks.first else {
-            throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: "未找到视频轨道"])
+            throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.video_no_track")])
         }
         let naturalSize = try await vTrack.load(.naturalSize)
         let transform = try await vTrack.load(.preferredTransform)
@@ -159,7 +159,7 @@ final class VideoFrameReader {
         let asset = AVURLAsset(url: url)
         let tracks = try await asset.loadTracks(withMediaType: .video)
         guard let track = tracks.first else {
-            throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: "未找到视频轨道"])
+            throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.video_no_track")])
         }
         self.preferredTransform = try await track.load(.preferredTransform)
         self.reader = try AVAssetReader(asset: asset)
@@ -169,11 +169,11 @@ final class VideoFrameReader {
         self.output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
         self.output.alwaysCopiesSampleData = false
         guard self.reader.canAdd(self.output) else {
-            throw NSError(domain: "FrameSharp", code: -2, userInfo: [NSLocalizedDescriptionKey: "无法读取视频帧"])
+            throw NSError(domain: "FrameSharp", code: -2, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.video_read_frames")])
         }
         self.reader.add(self.output)
         guard self.reader.startReading() else {
-            throw self.reader.error ?? NSError(domain: "FrameSharp", code: -3, userInfo: [NSLocalizedDescriptionKey: "视频解码启动失败"])
+            throw self.reader.error ?? NSError(domain: "FrameSharp", code: -3, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.video_decode_start")])
         }
     }
 
@@ -257,11 +257,11 @@ final class VideoFrameWriter {
             sourcePixelBufferAttributes: bufferAttrs
         )
         guard writer.canAdd(input) else {
-            throw NSError(domain: "FrameSharp", code: -4, userInfo: [NSLocalizedDescriptionKey: "无法创建视频输出"])
+            throw NSError(domain: "FrameSharp", code: -4, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.video_create_output")])
         }
         writer.add(input)
         guard writer.startWriting() else {
-            throw writer.error ?? NSError(domain: "FrameSharp", code: -5, userInfo: [NSLocalizedDescriptionKey: "视频编码启动失败"])
+            throw writer.error ?? NSError(domain: "FrameSharp", code: -5, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.video_encode_start")])
         }
         writer.startSession(atSourceTime: .zero)
     }
@@ -271,12 +271,12 @@ final class VideoFrameWriter {
             Thread.sleep(forTimeInterval: 0.005)
         }
         guard let pool = adaptor.pixelBufferPool else {
-            throw NSError(domain: "FrameSharp", code: -6, userInfo: [NSLocalizedDescriptionKey: "视频帧缓冲创建失败"])
+            throw NSError(domain: "FrameSharp", code: -6, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.video_buffer_pool")])
         }
         var pbOpt: CVPixelBuffer?
         let cvStatus = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pbOpt)
         guard cvStatus == kCVReturnSuccess, let pb = pbOpt else {
-            throw NSError(domain: "FrameSharp", code: -7, userInfo: [NSLocalizedDescriptionKey: "无法分配视频帧"])
+            throw NSError(domain: "FrameSharp", code: -7, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.video_alloc_frame")])
         }
         CVPixelBufferLockBaseAddress(pb, [])
         defer { CVPixelBufferUnlockBaseAddress(pb, []) }
@@ -298,7 +298,7 @@ final class VideoFrameWriter {
         }
         let pts = CMTimeMakeWithSeconds(Double(frameIndex) / fps, preferredTimescale: 600)
         guard adaptor.append(pb, withPresentationTime: pts) else {
-            throw writer.error ?? NSError(domain: "FrameSharp", code: -8, userInfo: [NSLocalizedDescriptionKey: "视频帧写入失败"])
+            throw writer.error ?? NSError(domain: "FrameSharp", code: -8, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.video_write_frame")])
         }
         frameIndex += 1
     }
@@ -307,7 +307,7 @@ final class VideoFrameWriter {
         input.markAsFinished()
         await writer.finishWriting()
         if writer.status == .failed {
-            throw writer.error ?? NSError(domain: "FrameSharp", code: -9, userInfo: [NSLocalizedDescriptionKey: "视频导出失败"])
+            throw writer.error ?? NSError(domain: "FrameSharp", code: -9, userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.video_export_failed")])
         }
     }
 }

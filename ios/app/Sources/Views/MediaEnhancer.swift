@@ -79,7 +79,7 @@ enum MediaEnhancer {
             throw NSError(
                 domain: "ReCaVSR",
                 code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "请在系统设置中允许访问相册以保存图片"]
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.photo_permission_image")]
             )
         }
         try await PHPhotoLibrary.shared().performChanges {
@@ -93,7 +93,7 @@ enum MediaEnhancer {
             throw NSError(
                 domain: "FrameSharp",
                 code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "请在系统设置中允许访问相册以保存视频"]
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("error.photo_permission_video")]
             )
         }
         try await PHPhotoLibrary.shared().performChanges {

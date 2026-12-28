@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "FrameSharp";
+"NSPhotoLibraryAddUsageDescription" = "FrameSharp a besoin d’accéder à votre photothèque pour enregistrer les photos et vidéos améliorées.";
+"NSPhotoLibraryUsageDescription" = "FrameSharp a besoin d’accéder à votre photothèque pour importer et enregistrer des photos et vidéos.";

@@ -1597,6 +1597,10 @@ RecaVSRStatus recavsr_process_tiles_batch(
 
                 for (uint32_t ti = 0; ti < tile_count; ++ti) {
                     if (ctx->cancelled.load()) return RECAVSR_ERR_CANCELLED;
+                    if (cb) {
+                        float p_start = 0.88f + 0.10f * (float(ti) / float(std::max(1u, tile_count)));
+                        cb(user_data, ti, tile_count, "TileDecodeStart", p_start);
+                    }
                     std::memcpy(static_cast<uint8_t*>(A.contents) + L.rgb_in.offset, rgb_in_tiles[ti], rgb_bytes);
                     size_t lat_off = L.lat_out.offset + size_t(ti) * lat_tile_bytes;
 
@@ -1701,6 +1705,10 @@ RecaVSRStatus recavsr_process_tiles_batch(
                         if (!commit_and_check(cmd, "FDec_refine_spatial")) return RECAVSR_ERR_METAL;
                     }
                     std::memcpy(rgb_out_tiles[ti], static_cast<const uint8_t*>(A.contents) + L.f_rgb_out.offset, rgb_bytes);
+                    if (cb) {
+                        float p_done = 0.88f + 0.10f * (float(ti + 1) / float(std::max(1u, tile_count)));
+                        cb(user_data, ti, tile_count, "TileDecodeDone", p_done);
+                    }
                 }
             }
             ctx->weights.release_range(sa.file_offset, sa.byte_size);

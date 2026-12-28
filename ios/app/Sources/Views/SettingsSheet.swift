@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var modelManager: ModelManager
+    @EnvironmentObject private var languageManager: LanguageManager
 
     @Binding var colorFix: SRColorFix
     @State private var showFileImporter = false
@@ -12,7 +13,7 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("离线高清资源") {
+                Section(L10n.tr("settings.section.offline_model")) {
                     switch modelManager.state {
                     case .missing:
                         HStack(spacing: 12) {
@@ -20,14 +21,14 @@ struct SettingsSheet: View {
                                 .font(.title3)
                                 .foregroundStyle(accent)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("尚未导入")
+                                Text(L10n.tr("settings.model.missing.title"))
                                     .font(.subheadline.weight(.semibold))
-                                Text("导入后无需联网即可处理照片和视频")
+                                Text(L10n.tr("settings.model.missing.subtitle"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        Button("从文件导入") {
+                        Button(L10n.tr("settings.model.import_from_files")) {
                             showFileImporter = true
                         }
                         .foregroundStyle(accent)
@@ -35,7 +36,7 @@ struct SettingsSheet: View {
                         HStack(spacing: 10) {
                             ProgressView()
                                 .tint(accent)
-                            Text("正在准备离线资源…")
+                            Text(L10n.tr("settings.model.verifying"))
                         }
                     case .downloading(let p):
                         ProgressView(value: p)
@@ -47,29 +48,29 @@ struct SettingsSheet: View {
                                 .font(.title3)
                                 .foregroundStyle(accent)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("已就绪")
+                                Text(L10n.tr("settings.model.ready.title"))
                                     .font(.subheadline.weight(.semibold))
-                                Text(String(format: "占用空间 %.1f GB · 离线可用", gib))
+                                Text(L10n.tr("settings.model.ready.subtitle", gib))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        Button("移除离线资源", role: .destructive) {
+                        Button(L10n.tr("settings.model.remove"), role: .destructive) {
                             modelManager.deletePackage()
                         }
                     case .failed(let msg):
                         Label(msg, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.red)
                             .font(.caption)
-                        Button("重新导入") {
+                        Button(L10n.tr("settings.model.reimport")) {
                             showFileImporter = true
                         }
                         .foregroundStyle(accent)
                     }
                 }
 
-                Section("画面风格") {
-                    Picker("色彩风格", selection: $colorFix) {
+                Section(L10n.tr("settings.section.style")) {
+                    Picker(L10n.tr("home.controls.color_style"), selection: $colorFix) {
                         ForEach(SRColorFix.allCases) { c in
                             Text(c.label).tag(c)
                         }
@@ -77,18 +78,27 @@ struct SettingsSheet: View {
                     .tint(accent)
                 }
 
-                Section("关于") {
-                    LabeledContent("名称", value: "清帧")
-                    LabeledContent("版本", value: "1.0")
+                Section(L10n.tr("settings.section.language")) {
+                    Picker(L10n.tr("settings.language.picker"), selection: $languageManager.selectedLanguage) {
+                        ForEach(AppLanguage.allCases) { lang in
+                            Text(lang.nativeName).tag(lang)
+                        }
+                    }
+                    .tint(accent)
+                }
+
+                Section(L10n.tr("settings.section.about")) {
+                    LabeledContent(L10n.tr("settings.about.name"), value: L10n.tr("app.name"))
+                    LabeledContent(L10n.tr("settings.about.version"), value: "1.0")
                 }
             }
             .scrollContentBackground(.hidden)
             .background(Color(red: 0.06, green: 0.06, blue: 0.07))
-            .navigationTitle("设置")
+            .navigationTitle(L10n.tr("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    Button(L10n.tr("common.done")) { dismiss() }
                         .foregroundStyle(accent)
                 }
             }
@@ -101,6 +111,8 @@ struct SettingsSheet: View {
                 }
             }
         }
+        .environment(\.locale, languageManager.locale)
+        .environment(\.layoutDirection, languageManager.layoutDirection)
         .preferredColorScheme(.dark)
     }
 }

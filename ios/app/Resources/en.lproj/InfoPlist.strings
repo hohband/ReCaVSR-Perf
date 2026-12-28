@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "FrameSharp";
+"NSPhotoLibraryAddUsageDescription" = "FrameSharp needs access to your photo library to save enhanced photos and videos.";
+"NSPhotoLibraryUsageDescription" = "FrameSharp needs access to your photo library to import and save photos and videos.";
