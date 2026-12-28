@@ -8,8 +8,12 @@ final class StoreManager: ObservableObject {
     nonisolated private static let logger = Logger(subsystem: "com.guanzhe.framesharp", category: "store")
 
     /// App Store Connect Non-Consumable Product ID.
-    /// Update this identifier to match your App Store Connect product when changing the bundle ID.
+    /// Team-wide IAP Product IDs must be globally unique across separate app records.
+    #if os(macOS)
+    static let proLifetimeProductID = "com.guanzhe.framesharp.mac.pro.lifetime"
+    #else
     static let proLifetimeProductID = "com.guanzhe.framesharp.pro.lifetime"
+    #endif
     static let fallbackDisplayPrice = "$9.99"
 
     @Published private(set) var product: Product?
@@ -22,11 +26,22 @@ final class StoreManager: ObservableObject {
 
     private var transactionListener: Task<Void, Never>?
 
+    #if DEBUG
+    private static let debugUnlockPro = ProcessInfo.processInfo.environment["RECAVSR_UNLOCK_PRO"] == "1"
+    #endif
+
     var displayPrice: String {
         product?.displayPrice ?? Self.fallbackDisplayPrice
     }
 
     init() {
+        #if DEBUG
+        if Self.debugUnlockPro {
+            isProUnlocked = true
+            Self.logger.info("DEBUG override: RECAVSR_UNLOCK_PRO=1 enabled")
+            return
+        }
+        #endif
         transactionListener = listenForTransactions()
         Task {
             await loadProduct()
@@ -61,6 +76,12 @@ final class StoreManager: ObservableObject {
     }
 
     func refreshEntitlements() async {
+        #if DEBUG
+        if Self.debugUnlockPro {
+            isProUnlocked = true
+            return
+        }
+        #endif
         var unlocked = false
         for await verification in Transaction.currentEntitlements {
             do {

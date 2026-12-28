@@ -2,7 +2,9 @@ import Foundation
 import AVFoundation
 import CoreVideo
 import CoreImage
+#if os(iOS)
 import UIKit
+#endif
 
 /// Streaming video block schedule matching recavsr_infer/video.py:
 ///   prefix block = 21 RGB frames (6 latents)

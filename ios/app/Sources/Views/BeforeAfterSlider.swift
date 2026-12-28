@@ -4,8 +4,8 @@ import SwiftUI
 struct BeforeAfterSlider: View {
     @EnvironmentObject private var languageManager: LanguageManager
 
-    let beforeImage: UIImage
-    let afterImage: UIImage
+    let beforeImage: PlatformImage
+    let afterImage: PlatformImage
     let scaleLabel: String
 
     @State private var splitRatio: CGFloat = 0.5
@@ -22,13 +22,13 @@ struct BeforeAfterSlider: View {
                 Color(red: 0.05, green: 0.05, blue: 0.06)
 
                 // Full enhanced image (underneath)
-                Image(uiImage: afterImage)
+                Image(platformImage: afterImage)
                     .resizable()
                     .scaledToFit()
                     .frame(width: w, height: h)
 
                 // Clipped original image (left side)
-                Image(uiImage: beforeImage)
+                Image(platformImage: beforeImage)
                     .resizable()
                     .scaledToFit()
                     .frame(width: w, height: h)

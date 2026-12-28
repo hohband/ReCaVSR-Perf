@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.guanzhe
   deploymentTarget:
     iOS: "17.0"
+    macOS: "14.0"
   developmentLanguage: en
 settings:
   base:
@@ -13,6 +14,9 @@ settings:
     HEADER_SEARCH_PATHS:
       - "$(SRCROOT)/../engine/include"
       - "$(SRCROOT)/../engine/src"
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG RECAVSR_WITH_METAL_C_API"
 targets:
   ReCaVSR:
     type: application
@@ -61,6 +65,80 @@ targets:
     dependencies:
       - sdk: Metal.framework
       - sdk: Foundation.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreImage.framework
+      - sdk: CoreVideo.framework
+      - sdk: PhotosUI.framework
+      - sdk: CryptoKit.framework
+      - sdk: StoreKit.framework
+    scheme:
+      storeKitConfiguration: ReCaVSR.storekit
+
+  ReCaVSRMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+      - path: ../engine/src/metal_engine.mm
+      - path: ../engine/src/manifest_loader.mm
+      - path: ../engine/src/recavsr_pipeline.mm
+      - path: ../engine/shaders
+      - path: Resources
+        buildPhase: resources
+    info:
+      path: Info.macOS.plist
+      properties:
+        CFBundleDisplayName: FrameSharp
+        CFBundleName: FrameSharp
+        CFBundleIconFile: AppIcon
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        ITSAppUsesNonExemptEncryption: false
+        LSMinimumSystemVersion: "14.0"
+        NSHumanReadableCopyright: "FrameSharp"
+        NSPhotoLibraryAddUsageDescription: FrameSharp needs access to your photo library to save enhanced photos and videos.
+        NSPhotoLibraryUsageDescription: FrameSharp needs access to your photo library to import and save photos and videos.
+        LSApplicationCategoryType: public.app-category.photography
+    postCompileScripts:
+      - name: Bundle Model Weights
+        basedOnDependencyAnalysis: false
+        script: |
+          SRC_DIR="${SRCROOT}/../work/pkg_v3_sub3g"
+          DST_DIR="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+          mkdir -p "${DST_DIR}"
+          for f in recavsr_ios_v3_sub3g.bin manifest.json; do
+            if [ -f "${SRC_DIR}/${f}" ]; then
+              if [ ! -e "${DST_DIR}/${f}" ] || [ "${SRC_DIR}/${f}" -nt "${DST_DIR}/${f}" ]; then
+                rm -f "${DST_DIR}/${f}"
+                cp -cf "${SRC_DIR}/${f}" "${DST_DIR}/${f}" 2>/dev/null || cp -f "${SRC_DIR}/${f}" "${DST_DIR}/${f}"
+                echo "Bundled ${f} into ${DST_DIR}"
+              fi
+            fi
+          done
+    entitlements:
+      path: ReCaVSRMac.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.assets.pictures.read-write: true
+        com.apple.security.assets.movies.read-write: true
+        com.apple.security.network.client: true
+    settings:
+      base:
+        PRODUCT_NAME: FrameSharp
+        PRODUCT_BUNDLE_IDENTIFIER: com.guanzhe.framesharp.mac
+        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "1.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: BQYWK9C6V6
+        CODE_SIGN_ENTITLEMENTS: ReCaVSRMac.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ONLY_ACTIVE_ARCH: YES
+    dependencies:
+      - sdk: Metal.framework
+      - sdk: Foundation.framework
+      - sdk: AppKit.framework
       - sdk: AVFoundation.framework
       - sdk: CoreImage.framework
       - sdk: CoreVideo.framework

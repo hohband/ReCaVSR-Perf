@@ -1,6 +1,5 @@
 import Foundation
 import CoreGraphics
-import UIKit
 
 enum SRMediaKind: String, Codable, CaseIterable {
     case image
@@ -118,8 +117,8 @@ enum SRStitchPhase: Equatable {
 /// Real-time preview state emitted by InferenceSession during image or video processing.
 struct SRLivePreview {
     let mediaKind: SRMediaKind
-    var baseImage: UIImage?
-    var progressiveImage: UIImage?
+    var baseImage: PlatformImage?
+    var progressiveImage: PlatformImage?
     var contentSize: CGSize
     var tiles: [SRTileRect]
     var seamBands: [SRSeamBand]

@@ -219,8 +219,9 @@ final class SyncedVideoController: ObservableObject {
 
 // MARK: - Chrome-free AVPlayerLayer Surface
 
-/// Lightweight UIViewRepresentable wrapping AVPlayerLayer so video supports SwiftUI
+/// Lightweight platform view representable wrapping AVPlayerLayer so video supports SwiftUI
 /// zoom/pan transforms and clean left/right split masking with zero native player chrome.
+#if os(iOS)
 private struct VideoLayerView: UIViewRepresentable {
     let player: AVPlayer
 
@@ -244,6 +245,39 @@ private struct VideoLayerView: UIViewRepresentable {
         var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
     }
 }
+#elseif os(macOS)
+private struct VideoLayerView: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> PlayerHostView {
+        let view = PlayerHostView()
+        view.wantsLayer = true
+        view.layer = AVPlayerLayer()
+        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.player = player
+        return view
+    }
+
+    func updateNSView(_ nsView: PlayerHostView, context: Context) {
+        if nsView.playerLayer.player !== player {
+            nsView.playerLayer.player = player
+        }
+        nsView.playerLayer.videoGravity = .resizeAspect
+    }
+
+    final class PlayerHostView: NSView {
+        var playerLayer: AVPlayerLayer {
+            if let existing = layer as? AVPlayerLayer {
+                return existing
+            }
+            let pl = AVPlayerLayer()
+            layer = pl
+            return pl
+        }
+        override func makeBackingLayer() -> CALayer { AVPlayerLayer() }
+    }
+}
+#endif
 
 // MARK: - Processing Animations (Mosaic Shimmer & Tile Stitching)
 
@@ -490,12 +524,12 @@ private struct LiveProcessingOverlay: View {
 /// Describes the current content displayed in the single unified preview window.
 enum UnifiedPreviewContent {
     case empty
-    case image(before: UIImage, after: UIImage?, scaleLabel: String?)
+    case image(before: PlatformImage, after: PlatformImage?, scaleLabel: String?)
     case video(
         beforeURL: URL,
-        beforeThumbnail: UIImage?,
+        beforeThumbnail: PlatformImage?,
         afterURL: URL?,
-        afterThumbnail: UIImage?,
+        afterThumbnail: PlatformImage?,
         contentSize: CGSize,
         duration: Double,
         hasAudio: Bool,
@@ -617,7 +651,7 @@ struct UnifiedPreviewStage: View {
         switch content {
         case .image(let before, let after, _):
             let img = after ?? before
-            return CGSize(width: img.size.width * img.scale, height: img.size.height * img.scale)
+            return img.pixelSize
         case .video(_, _, _, _, let size, _, _, _):
             return size.width > 0 && size.height > 0 ? size : CGSize(width: 16, height: 9)
         case .empty:
@@ -749,7 +783,7 @@ struct UnifiedPreviewStage: View {
     private func beforeMediaLayer(viewportSize: CGSize) -> some View {
         switch content {
         case .image(let before, _, _):
-            Image(uiImage: before)
+            Image(platformImage: before)
                 .resizable()
                 .scaledToFit()
                 .frame(width: viewportSize.width, height: viewportSize.height)
@@ -758,7 +792,7 @@ struct UnifiedPreviewStage: View {
                 VideoLayerView(player: player)
                     .frame(width: viewportSize.width, height: viewportSize.height)
             } else if let thumb {
-                Image(uiImage: thumb)
+                Image(platformImage: thumb)
                     .resizable()
                     .scaledToFit()
                     .frame(width: viewportSize.width, height: viewportSize.height)
@@ -773,7 +807,7 @@ struct UnifiedPreviewStage: View {
         switch content {
         case .image(_, let after, _):
             if let after {
-                Image(uiImage: after)
+                Image(platformImage: after)
                     .resizable()
                     .scaledToFit()
                     .frame(width: viewportSize.width, height: viewportSize.height)
@@ -783,7 +817,7 @@ struct UnifiedPreviewStage: View {
                 VideoLayerView(player: player)
                     .frame(width: viewportSize.width, height: viewportSize.height)
             } else if let afterThumb {
-                Image(uiImage: afterThumb)
+                Image(platformImage: afterThumb)
                     .resizable()
                     .scaledToFit()
                     .frame(width: viewportSize.width, height: viewportSize.height)
@@ -795,7 +829,7 @@ struct UnifiedPreviewStage: View {
 
     @ViewBuilder
     private func processingMediaLayer(viewportSize: CGSize, fitRect: CGRect) -> some View {
-        let displayedImg: UIImage? = {
+        let displayedImg: PlatformImage? = {
             if let lp = livePreview {
                 return lp.progressiveImage ?? lp.baseImage
             }
@@ -813,7 +847,7 @@ struct UnifiedPreviewStage: View {
                    lp.tiles.count > 1,
                    !lp.activeTileIndices.isEmpty {
                     // 1. Outside unprocessed region: dimmed & blurred
-                    Image(uiImage: img)
+                    Image(platformImage: img)
                         .resizable()
                         .scaledToFit()
                         .frame(width: viewportSize.width, height: viewportSize.height)
@@ -823,7 +857,7 @@ struct UnifiedPreviewStage: View {
 
                     // 2. Already completed tiles: sharp enhanced pixels clearly visible
                     if !lp.completedTileIndices.isEmpty {
-                        Image(uiImage: img)
+                        Image(platformImage: img)
                             .resizable()
                             .scaledToFit()
                             .frame(width: viewportSize.width, height: viewportSize.height)
@@ -837,7 +871,7 @@ struct UnifiedPreviewStage: View {
                     }
 
                     // 3. Currently processing tile(s): bright & unblurred spotlight under mosaic shimmer
-                    Image(uiImage: img)
+                    Image(platformImage: img)
                         .resizable()
                         .scaledToFit()
                         .frame(width: viewportSize.width, height: viewportSize.height)
@@ -848,7 +882,7 @@ struct UnifiedPreviewStage: View {
                             )
                         )
                 } else {
-                    Image(uiImage: img)
+                    Image(platformImage: img)
                         .resizable()
                         .scaledToFit()
                         .frame(width: viewportSize.width, height: viewportSize.height)

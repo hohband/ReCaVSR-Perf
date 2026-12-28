@@ -52,17 +52,27 @@ final class ModelManager: ObservableObject {
             }
         }
         // 2. Fall back to model bundled inside the app package (read-only mmap, zero copy).
-        for name in packageNames {
-            let binURL = Bundle.main.bundleURL.appendingPathComponent(name)
-            let manURL = binURL.deletingLastPathComponent().appendingPathComponent(SRConstants.expectedManifestName)
-            if fm.fileExists(atPath: binURL.path),
-               fm.fileExists(atPath: manURL.path),
-               let attrs = try? fm.attributesOfItem(atPath: binURL.path),
-               let size = attrs[.size] as? Int64 {
-                packageURL = binURL
-                isBundled = true
-                state = .ready(bytes: size)
-                return
+        var searchDirs: [URL] = []
+        if let resURL = Bundle.main.resourceURL {
+            searchDirs.append(resURL)
+        }
+        searchDirs.append(Bundle.main.bundleURL)
+        if let envDir = ProcessInfo.processInfo.environment["RECAVSR_MODEL_DIR"], !envDir.isEmpty {
+            searchDirs.append(URL(fileURLWithPath: envDir, isDirectory: true))
+        }
+        for searchDir in searchDirs {
+            for name in packageNames {
+                let binURL = searchDir.appendingPathComponent(name)
+                let manURL = searchDir.appendingPathComponent(SRConstants.expectedManifestName)
+                if fm.fileExists(atPath: binURL.path),
+                   fm.fileExists(atPath: manURL.path),
+                   let attrs = try? fm.attributesOfItem(atPath: binURL.path),
+                   let size = attrs[.size] as? Int64 {
+                    packageURL = binURL
+                    isBundled = true
+                    state = .ready(bytes: size)
+                    return
+                }
             }
         }
         state = .missing

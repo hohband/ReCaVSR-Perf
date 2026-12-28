@@ -162,7 +162,7 @@ struct SettingsSheet: View {
             .scrollContentBackground(.hidden)
             .background(Color(red: 0.06, green: 0.06, blue: 0.07))
             .navigationTitle(L10n.tr("settings.title"))
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationBarTitleIfSupported()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.tr("common.done")) { dismiss() }

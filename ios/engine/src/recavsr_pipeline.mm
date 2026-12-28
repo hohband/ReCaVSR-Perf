@@ -2473,22 +2473,77 @@ RecaVSRStatus recavsr_blend_tiles_gpu(
         id<MTLDevice> dev = ctx->device;
         id<MTLCommandQueue> queue = ctx->queue;
         size_t canvas_px = size_t(pad_w) * pad_h;
+        size_t canvas_bytes = canvas_px * 3 * sizeof(float);
+        size_t weight_bytes = canvas_px * sizeof(float);
         size_t out_bytes = size_t(out_w) * out_h * 3;
+        size_t max_buf = size_t(dev.maxBufferLength);
 
-        id<MTLBuffer> b_canvas = [dev newBufferWithLength:canvas_px * 3 * sizeof(float) options:MTLResourceStorageModeShared];
-        id<MTLBuffer> b_weight = [dev newBufferWithLength:canvas_px * sizeof(float) options:MTLResourceStorageModeShared];
-        id<MTLBuffer> b_out    = [dev newBufferWithLength:out_bytes options:MTLResourceStorageModeShared];
-        if (!b_canvas || !b_weight || !b_out) return RECAVSR_ERR_OOM;
+        id<MTLBuffer> b_canvas = nil;
+        id<MTLBuffer> b_weight = nil;
+        id<MTLBuffer> b_out    = nil;
+        if (canvas_bytes <= max_buf && weight_bytes <= max_buf && out_bytes <= max_buf) {
+            b_canvas = [dev newBufferWithLength:canvas_bytes options:MTLResourceStorageModeShared];
+            b_weight = [dev newBufferWithLength:weight_bytes options:MTLResourceStorageModeShared];
+            b_out    = [dev newBufferWithLength:out_bytes options:MTLResourceStorageModeShared];
+        }
+        if (!b_canvas || !b_weight || !b_out) {
+            // Safe row-by-row CPU fallback when canvas exceeds Metal maxBufferLength or GPU memory
+            b_canvas = nil;
+            b_weight = nil;
+            b_out = nil;
+            const float f = float(std::max<uint32_t>(1, feather));
+            std::vector<float> row_rgb(size_t(out_w) * 3);
+            std::vector<float> row_w(out_w);
+            for (uint32_t y = 0; y < out_h; ++y) {
+                std::fill(row_rgb.begin(), row_rgb.end(), 0.0f);
+                std::fill(row_w.begin(), row_w.end(), 0.0f);
+                for (uint32_t i = 0; i < tile_count; ++i) {
+                    const auto& t = tiles[i];
+                    if (!t.rgb || y < t.origin_y || y >= t.origin_y + t.tile_h) continue;
+                    const uint32_t ly = y - t.origin_y;
+                    float wy = 1.0f;
+                    if (t.blend_t && ly < feather) wy = std::min(wy, (float(ly) + 0.5f) / f);
+                    if (t.blend_b && ly + feather >= t.tile_h) wy = std::min(wy, (float(t.tile_h - 1 - ly) + 0.5f) / f);
+                    const uint32_t max_x = std::min(t.tile_w, (t.origin_x < out_w) ? (out_w - t.origin_x) : 0u);
+                    const uint8_t* src_row = t.rgb + size_t(ly) * t.tile_w * 3;
+                    for (uint32_t lx = 0; lx < max_x; ++lx) {
+                        float w = wy;
+                        if (t.blend_l && lx < feather) w = std::min(w, (float(lx) + 0.5f) / f);
+                        if (t.blend_r && lx + feather >= t.tile_w) w = std::min(w, (float(t.tile_w - 1 - lx) + 0.5f) / f);
+                        const uint32_t gx = t.origin_x + lx;
+                        row_rgb[gx * 3 + 0] += float(src_row[lx * 3 + 0]) * w;
+                        row_rgb[gx * 3 + 1] += float(src_row[lx * 3 + 1]) * w;
+                        row_rgb[gx * 3 + 2] += float(src_row[lx * 3 + 2]) * w;
+                        row_w[gx] += w;
+                    }
+                }
+                uint8_t* dst_row = rgb_out + size_t(y) * out_w * 3;
+                for (uint32_t x = 0; x < out_w; ++x) {
+                    const float inv = (row_w[x] > 0.0f) ? (1.0f / row_w[x]) : 0.0f;
+                    dst_row[x * 3 + 0] = uint8_t(std::clamp(std::lround(row_rgb[x * 3 + 0] * inv), 0L, 255L));
+                    dst_row[x * 3 + 1] = uint8_t(std::clamp(std::lround(row_rgb[x * 3 + 1] * inv), 0L, 255L));
+                    dst_row[x * 3 + 2] = uint8_t(std::clamp(std::lround(row_rgb[x * 3 + 2] * inv), 0L, 255L));
+                }
+            }
+            return RECAVSR_OK;
+        }
         std::memset(b_canvas.contents, 0, b_canvas.length);
         std::memset(b_weight.contents, 0, b_weight.length);
 
-        id<MTLCommandBuffer> cmd = [queue commandBuffer];
+        size_t max_tile_bytes = 0;
+        for (uint32_t i = 0; i < tile_count; ++i) {
+            if (!tiles[i].rgb) continue;
+            max_tile_bytes = std::max(max_tile_bytes, size_t(tiles[i].tile_w) * tiles[i].tile_h * 3);
+        }
+        id<MTLBuffer> b_tile = [dev newBufferWithLength:std::max<size_t>(1, max_tile_bytes) options:MTLResourceStorageModeShared];
+        if (!b_tile) return RECAVSR_ERR_OOM;
+
         for (uint32_t i = 0; i < tile_count; ++i) {
             const auto& t = tiles[i];
             if (!t.rgb) continue;
             size_t tbytes = size_t(t.tile_w) * t.tile_h * 3;
-            id<MTLBuffer> b_tile = [dev newBufferWithBytes:t.rgb length:tbytes options:MTLResourceStorageModeShared];
-            if (!b_tile) return RECAVSR_ERR_OOM;
+            std::memcpy(b_tile.contents, t.rgb, tbytes);
+            id<MTLCommandBuffer> cmd = [queue commandBuffer];
             id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
             [e setComputePipelineState:ctx->pso_feather_acc];
             [e setBuffer:b_tile offset:0 atIndex:0];
@@ -2506,8 +2561,10 @@ RecaVSRStatus recavsr_blend_tiles_gpu(
             [e setBytes:&t.blend_b length:4 atIndex:12];
             [e dispatchThreads:MTLSizeMake(t.tile_w, t.tile_h, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
             [e endEncoding];
+            if (!commit_and_check(cmd, "blend_tiles_gpu_tile")) return RECAVSR_ERR_METAL;
         }
         {
+            id<MTLCommandBuffer> cmd = [queue commandBuffer];
             id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
             [e setComputePipelineState:ctx->pso_norm_canvas];
             [e setBuffer:b_canvas offset:0 atIndex:0];
@@ -2518,8 +2575,8 @@ RecaVSRStatus recavsr_blend_tiles_gpu(
             [e setBytes:&out_h length:4 atIndex:5];
             [e dispatchThreads:MTLSizeMake(out_w, out_h, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
             [e endEncoding];
+            if (!commit_and_check(cmd, "blend_tiles_gpu_norm")) return RECAVSR_ERR_METAL;
         }
-        if (!commit_and_check(cmd, "blend_tiles_gpu")) return RECAVSR_ERR_METAL;
         std::memcpy(rgb_out, b_out.contents, out_bytes);
         return RECAVSR_OK;
     }

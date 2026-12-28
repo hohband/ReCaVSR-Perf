@@ -27,7 +27,7 @@ struct PaywallSheet: View {
                     .padding(.bottom, 28)
                 }
             }
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationBarTitleIfSupported()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {

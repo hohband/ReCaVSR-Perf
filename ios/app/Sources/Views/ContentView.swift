@@ -20,7 +20,13 @@ struct ReCaVSRApp: App {
                 .environment(\.locale, languageManager.locale)
                 .environment(\.layoutDirection, languageManager.layoutDirection)
                 .preferredColorScheme(.dark)
+                #if os(macOS)
+                .frame(minWidth: 720, minHeight: 560)
+                #endif
         }
+        #if os(macOS)
+        .defaultSize(width: 980, height: 760)
+        #endif
     }
 }
 
@@ -34,18 +40,19 @@ private enum DarkroomPalette {
 }
 
 private enum SelectedMedia {
-    case image(UIImage)
-    case video(url: URL, thumbnail: UIImage?, width: Int, height: Int, duration: Double, hasAudio: Bool)
+    case image(PlatformImage)
+    case video(url: URL, thumbnail: PlatformImage?, width: Int, height: Int, duration: Double, hasAudio: Bool)
 }
 
 private struct EnhancedResult {
     let mediaKind: SRMediaKind
-    let beforeImage: UIImage
-    let afterImage: UIImage
+    let beforeImage: PlatformImage
+    let afterImage: PlatformImage
     let originalSizeText: String
     let enhancedSizeText: String
     let scaleLabel: String
     let elapsedSeconds: Double
+    let imageURL: URL?
     let videoURL: URL?
     let frameCount: Int?
 }
@@ -120,7 +127,7 @@ struct ContentView: View {
             }
             .animation(.easeOut(duration: 0.22), value: result != nil)
             .animation(.easeOut(duration: 0.20), value: isProcessing)
-            .toolbar(.hidden, for: .navigationBar)
+            .hideNavigationBarIfSupported()
             .sheet(isPresented: $showSettings) {
                 SettingsSheet(colorFix: $config.colorFix)
             }
@@ -296,8 +303,8 @@ struct ContentView: View {
             } else if let media = selectedMedia {
                 switch media {
                 case .image(let img):
-                    let w = Int(img.size.width * img.scale)
-                    let h = Int(img.size.height * img.scale)
+                    let w = img.pixelWidth
+                    let h = img.pixelHeight
                     let tw = w * Int(config.scale.rawValue)
                     let th = h * Int(config.scale.rawValue)
                     metricBadge("\(w)×\(h)")
@@ -471,10 +478,26 @@ struct ContentView: View {
                         )
                         .foregroundStyle(.white)
                 }
+            } else if let imageURL = res.imageURL {
+                ShareLink(
+                    item: imageURL,
+                    preview: SharePreview(L10n.tr("app.name"), image: Image(platformImage: res.afterImage))
+                ) {
+                    Label(L10n.tr("common.share"), systemImage: "square.and.arrow.up")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(DarkroomPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color.white.opacity(0.12), lineWidth: 0.75)
+                        )
+                        .foregroundStyle(.white)
+                }
             } else {
                 ShareLink(
-                    item: Image(uiImage: res.afterImage),
-                    preview: SharePreview(L10n.tr("app.name"), image: Image(uiImage: res.afterImage))
+                    item: Image(platformImage: res.afterImage),
+                    preview: SharePreview(L10n.tr("app.name"), image: Image(platformImage: res.afterImage))
                 ) {
                     Label(L10n.tr("common.share"), systemImage: "square.and.arrow.up")
                         .font(.subheadline.weight(.semibold))
@@ -510,7 +533,7 @@ struct ContentView: View {
         toastMessage = nil
         result = nil
         if let data = try? await item.loadTransferable(type: Data.self),
-           let image = UIImage(data: data) {
+           let image = PlatformImage.make(data: data) {
             selectedMedia = .image(image)
             return
         }
@@ -532,7 +555,7 @@ struct ContentView: View {
             if (try? FileManager.default.copyItem(at: url, to: tmp)) != nil {
                 await loadVideoMetadata(url: tmp)
             }
-        } else if let data = try? Data(contentsOf: url), let img = UIImage(data: data) {
+        } else if let data = try? Data(contentsOf: url), let img = PlatformImage.make(data: data) {
             selectedMedia = .image(img)
         }
     }
@@ -589,6 +612,7 @@ struct ContentView: View {
                     enhancedSizeText: "\(out.outSize.w)×\(out.outSize.h)",
                     scaleLabel: config.scale.label,
                     elapsedSeconds: out.elapsed,
+                    imageURL: nil,
                     videoURL: out.outputVideoURL,
                     frameCount: out.frameCount
                 )
@@ -598,7 +622,7 @@ struct ContentView: View {
             }
 
         case .image(let inputImage):
-            let origSizeText = "\(Int(inputImage.size.width * inputImage.scale))×\(Int(inputImage.size.height * inputImage.scale))"
+            let origSizeText = "\(inputImage.pixelWidth)×\(inputImage.pixelHeight)"
             let tileSize = session.selectMaxSafeTileSize()
             isProcessing = true
             processingText = L10n.tr("processing.preparing_image")
@@ -623,6 +647,7 @@ struct ContentView: View {
                     enhancedSizeText: "\(out.outSize.w)×\(out.outSize.h)",
                     scaleLabel: config.scale.label,
                     elapsedSeconds: out.elapsed,
+                    imageURL: out.outputImageURL,
                     videoURL: nil,
                     frameCount: nil
                 )
@@ -637,6 +662,8 @@ struct ContentView: View {
         do {
             if let videoURL = res.videoURL {
                 try await MediaEnhancer.saveVideoToPhotos(videoURL)
+            } else if let imageURL = res.imageURL {
+                try await MediaEnhancer.saveImageFileToPhotos(imageURL)
             } else {
                 try await MediaEnhancer.saveImageToPhotos(res.afterImage)
             }
@@ -659,7 +686,7 @@ struct ContentView: View {
         }
         guard let imgURL = Bundle.main.url(forResource: "demo_b0_lr", withExtension: "png"),
               let data = try? Data(contentsOf: imgURL),
-              let demoImg = UIImage(data: data) else {
+              let demoImg = PlatformImage.make(data: data) else {
             print("[E2E] FAIL: demo_b0_lr.png not found in bundle")
             return
         }
