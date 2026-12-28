@@ -86,8 +86,8 @@
   },
   {
     "name": "attention_flash_warp.spv",
-    "bytes": 33624,
-    "sha256": "97bc38789563a77ae247bcb755cfe731f5b8f6e3469397dca74c47b9d546d1bb"
+    "bytes": 37156,
+    "sha256": "eb585cf26d78057c82640c464521858b90aa0b89e59b29e04d3f70f47118082a"
   },
   {
     "name": "cross_fast.spv",
@@ -95,138 +95,138 @@
     "sha256": "161d38c1e359b094c5ada6a4e8cf1488a9d7ba157f397e1dd48054a0eb8cc883"
   },
   {
-    "name": "gemmf_11_0.spv",
+    "name": "gemm256_11_0.spv",
     "bytes": 37620,
-    "sha256": "7fe20c849f1f97ef9bfed0c514ddde3f190eb0699c6c8d72731e4a53296c44f3"
+    "sha256": "6fd465f33fdca2ffc037dd8f3319b551f113a5b2d1eb9ee63da51d86ade72b8e"
   },
   {
-    "name": "gemmf_11_1.spv",
+    "name": "gemm256_11_1.spv",
     "bytes": 37620,
-    "sha256": "ce79622fe00cc1e9e6f1c32df2901468fd189eca57ea82c7211d07578f7cb6aa"
+    "sha256": "6d6185c5b3319f0a1c20fc339fe10cc964cab0c093d4eed025d52f1877492ad0"
   },
   {
-    "name": "gemmf_11_2.spv",
+    "name": "gemm256_11_2.spv",
     "bytes": 37620,
-    "sha256": "a211ad2f88290dfe9bf00ff70109ba418b6ef10cf09326afcb4fcc14a76b051f"
+    "sha256": "1bbaedcc2a5aa2c6226a275683c37e6d2609ff776e0bd81ff7556ac98af957ba"
   },
   {
-    "name": "gemmf_13_0.spv",
+    "name": "gemm256_13_0.spv",
     "bytes": 37620,
-    "sha256": "4c1d4b753c63a245c0a527011e54ff7565d58aab77f886b9d756895ab3852476"
+    "sha256": "cbe8fd617ae89a0bdf118eb565971654e3f13b3105e9f7b2850a39648f22e757"
   },
   {
-    "name": "gemmf_13_1.spv",
+    "name": "gemm256_13_1.spv",
     "bytes": 37620,
-    "sha256": "79752066037e81443dd3130205c9652de85536b6e48c7f344ca75e80fe69a09e"
+    "sha256": "d9b4131ba0bfd36edb7e9f7e27283e437e9dd22f119f4daabe002c6f49d04097"
   },
   {
-    "name": "gemmf_13_2.spv",
+    "name": "gemm256_13_2.spv",
     "bytes": 37620,
-    "sha256": "3b2b04e6e23abd5ccf13e1a161092ab94ae0cda603384ac50a1435742dc87d42"
+    "sha256": "d9dd3735a2365e3802f23ab72fff1eaa18b4cf2a6f034e276fea22b2e22cc29b"
   },
   {
-    "name": "gemmf_15_0.spv",
+    "name": "gemm256_15_0.spv",
     "bytes": 37620,
-    "sha256": "70459135bbe7a4e1e1fa95baaffaa3d86b9b12aa02275a3c97d3200533b1acc0"
+    "sha256": "8bc50a1822cce408dc8fe127e73f7e1a6789972a08a8f371c90238e2581bd837"
   },
   {
-    "name": "gemmf_15_1.spv",
+    "name": "gemm256_15_1.spv",
     "bytes": 37620,
-    "sha256": "753a7ca3243a060b39316cad4762a103ca136fdd28e5064ed2038ac0d80e854e"
+    "sha256": "bf83dfddb8dcba61c510d57906d0d211846734c9b2ec7109dca6c993dcde7b55"
   },
   {
-    "name": "gemmf_15_2.spv",
+    "name": "gemm256_15_2.spv",
     "bytes": 37620,
-    "sha256": "1f7df25ff1564848c2768561c14ff27704c15f56f10f6630cd794cf3e00b21c1"
+    "sha256": "0c6ad369211a8d825b1f91e27bb689d24dab043820af16fda1e5ddd62dfe9046"
   },
   {
-    "name": "gemmf_21_0.spv",
+    "name": "gemm256_21_0.spv",
     "bytes": 37620,
-    "sha256": "31a3398f2165fedde7a417fbe8bba3c3cd5d43d2b002e5dd5d1a995c0082e7b2"
+    "sha256": "e739d2b14ea4aeda8ec3b8cb081bbf8149610a9a120978f55109c80a1b5a4b61"
   },
   {
-    "name": "gemmf_21_1.spv",
+    "name": "gemm256_21_1.spv",
     "bytes": 37620,
-    "sha256": "0dec813daaea86d606f5bba789e4b5331dc5fc038bcc815856714a6fa6de50cc"
+    "sha256": "db4f895312b34ce527ad7d689bb331b968fc68f439fd7085fefc791d03f59d1b"
   },
   {
-    "name": "gemmf_21_2.spv",
+    "name": "gemm256_21_2.spv",
     "bytes": 37620,
-    "sha256": "569a1ac4ea8a5509a7083aa26631fb14703dee7fbf4682004b9a7aa72ca82201"
+    "sha256": "977b131a816a2884ac4c2f5b7d1dbd992d792e562e2d3064316dd39470195fdd"
   },
   {
-    "name": "gemmf_22_0.spv",
+    "name": "gemm256_22_0.spv",
     "bytes": 37620,
-    "sha256": "711abbcb96c07f5bde8057e7bc7ff7ac10577192584044fdc32d372d6ade339d"
+    "sha256": "ada17194c5c1bb36bbcf03a2796b93feedf69ce85dd02348035b57e02a07ae28"
   },
   {
-    "name": "gemmf_22_1.spv",
+    "name": "gemm256_22_1.spv",
     "bytes": 37620,
-    "sha256": "de8046a91dea94b63aeacfae8a995d18b2c6b5c7f4bae2e2d4ba4ce16d0334e5"
+    "sha256": "7e2997c459dc6d6dc12bd881aec1ebcfa8e91a257e330546d4a380e0c96effc2"
   },
   {
-    "name": "gemmf_22_2.spv",
+    "name": "gemm256_22_2.spv",
     "bytes": 37620,
-    "sha256": "371f24f00691ee0e74e5576b2d17886f398099aaca0495920b9949ee3dd2589c"
+    "sha256": "b1ae6aafc642f15f5c080b7271ce98f7892127272f846186883bbb79a518e0a5"
   },
   {
-    "name": "gemmf_23_0.spv",
+    "name": "gemm256_23_0.spv",
     "bytes": 37620,
-    "sha256": "fa4924c6602aac0530a25a7b8c5e0904a72b4223fb081e54afd5b28d6c0b9a19"
+    "sha256": "f7f655a5df0f4f7971c3e8d3b621936710295a6a8e55a3daff0bd92379d566be"
   },
   {
-    "name": "gemmf_23_1.spv",
+    "name": "gemm256_23_1.spv",
     "bytes": 37620,
-    "sha256": "b526008f2107bf37cd4d70a4d9f27dce6628ce0fa251a93fedc8261ba2ebfe40"
+    "sha256": "103ea9ae551482efcd25c6e7d279b2b05e7abc0635f944002dbe5004d21ff013"
   },
   {
-    "name": "gemmf_23_2.spv",
+    "name": "gemm256_23_2.spv",
     "bytes": 37620,
-    "sha256": "506c84af0a6e69685120a9f5a5e673473809ca4edc33a987156e96ae1009ac88"
+    "sha256": "7738484d60e38ceb109d86097e27d0a05148338f5b75b2969b445f7c1fa8c92e"
   },
   {
-    "name": "gemmf_26_0.spv",
+    "name": "gemm256_26_0.spv",
     "bytes": 37620,
-    "sha256": "89047b1a9126e488847d3b17f9f161182d89db1843f81c4262dd6d5e65bcf518"
+    "sha256": "2c5e9e1c836872bdb45827826f08759bf50289d829ed7904a530c54a55f04816"
   },
   {
-    "name": "gemmf_26_1.spv",
+    "name": "gemm256_26_1.spv",
     "bytes": 37620,
-    "sha256": "02aef15440b8b0cc02b373a29357e10ff40c68f750e6cf701eadbf237295ceff"
+    "sha256": "4b7f6f7a9f29e5b8fdfc4b341d739e131114e0f6cd8d64ba9511f592ea810761"
   },
   {
-    "name": "gemmf_26_2.spv",
+    "name": "gemm256_26_2.spv",
     "bytes": 37620,
-    "sha256": "710b18e1eecc9d71b0d22452f4e4905d8b81ca8b90c271ba361ff77f2e51db30"
+    "sha256": "1ea6c76cb632f2baa5eb272a6adf18127b7144a3433b5a44f7c7422c3b5bbf41"
   },
   {
-    "name": "gemmf_27_0.spv",
+    "name": "gemm256_27_0.spv",
     "bytes": 37620,
-    "sha256": "403bcfdbf09384f9d65cf13cfd4dd448fd884448c5fd1f7e4ab4d3633b82c856"
+    "sha256": "65f7687f0ea5b03379b6ee375d8ec20eb6b567ffa4ea37c201110a8b95b5028e"
   },
   {
-    "name": "gemmf_27_1.spv",
+    "name": "gemm256_27_1.spv",
     "bytes": 37620,
-    "sha256": "bd3639d93bba90e7add327d68e418488c8af4a4dc04d6485280d70602dd1d901"
+    "sha256": "f2c00d297a3beca3a3f52a0469f587fb8fb330efb92f613cf7f8b4aa85e1288b"
   },
   {
-    "name": "gemmf_27_2.spv",
+    "name": "gemm256_27_2.spv",
     "bytes": 37620,
-    "sha256": "555de0f54270e0f24b17f0c56fd40318ab652c478ad982676df7159e4c33321a"
+    "sha256": "6a55c5d52bf6982fbba728fa1060192844d1d34610e901dea07ff8115b90fd1e"
   },
   {
-    "name": "gemmf_28_0.spv",
+    "name": "gemm256_28_0.spv",
     "bytes": 37620,
-    "sha256": "d9b54cd4d73d3eb0e5c8a8a330912caf2ef7b2032e8a7e5cc1d0e928e29b4628"
+    "sha256": "4e74596f0879023f5f813f428f2aa9da429aac805cb01810dd5f91746304d9fa"
   },
   {
-    "name": "gemmf_28_1.spv",
+    "name": "gemm256_28_1.spv",
     "bytes": 37620,
-    "sha256": "bd1c706b086c2d8d6c7fd1a79fada29d7ecad7e90b5fca733855721a316f7ea5"
+    "sha256": "bf01b8e1c5e548115eefacd5d067fa0a83213ffa0e6850feaf76358af2dd6e71"
   },
   {
-    "name": "gemmf_28_2.spv",
+    "name": "gemm256_28_2.spv",
     "bytes": 37620,
-    "sha256": "6bc9dc8f877171e4305cfdff7e1df8eb1fb41af74c2eae3eb24e8ee9ba5ea6a9"
+    "sha256": "ee4dda8bd467b32c8d4909419d2c6ce96d8f60955316e0ec7e8e1c401853b30b"
   }
 ]

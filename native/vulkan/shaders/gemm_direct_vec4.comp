@@ -1,0 +1,10 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=512) in;
+#define LOADA(m,o,s) if(A_ID==11)coopMatLoad(m,v42.x,o,s,gl_CooperativeMatrixLayoutRowMajor);else if(A_ID==13)coopMatLoad(m,v43.x,o,s,gl_CooperativeMatrixLayoutRowMajor);else if(A_ID==15)coopMatLoad(m,v44.x,o,s,gl_CooperativeMatrixLayoutRowMajor);else if(A_ID==21)coopMatLoad(m,v45.x,o,s,gl_CooperativeMatrixLayoutRowMajor);else if(A_ID==22)coopMatLoad(m,v46.x,o,s,gl_CooperativeMatrixLayoutRowMajor);else if(A_ID==23)coopMatLoad(m,v47.x,o,s,gl_CooperativeMatrixLayoutRowMajor);else if(A_ID==26)coopMatLoad(m,v48.x,o,s,gl_CooperativeMatrixLayoutRowMajor);else if(A_ID==27)coopMatLoad(m,v49.x,o,s,gl_CooperativeMatrixLayoutRowMajor);else coopMatLoad(m,v50.x,o,s,gl_CooperativeMatrixLayoutRowMajor)
+#define LOADB(m,o,s) if(B_ID==0)coopMatLoad(m,v39.x,o,s,gl_CooperativeMatrixLayoutColumnMajor);else if(B_ID==1)coopMatLoad(m,v40.x,o,s,gl_CooperativeMatrixLayoutColumnMajor);else coopMatLoad(m,v41.x,o,s,gl_CooperativeMatrixLayoutColumnMajor)
+void main(){int tid=int(gl_LocalInvocationIndex),warp=tid/64,wm=(warp/4)*32,wn=(warp%4)*32,m0=int(gl_WorkGroupID.y)*64,n0=int(gl_WorkGroupID.x)*128,M=int(p.u[4]),N=int(p.u[5]),K=int(p.u[6]);coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>acc[2][2];for(int i=0;i<2;i++)for(int j=0;j<2;j++)acc[i][j]=coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>(0.);
+ for(int k0=0;k0<K;k0+=16)for(int i=0;i<2;i++){int m=m0+wm+i*16;if(m+15>=M)continue;coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>a;LOADA(a,(p.u[1]+m*K+k0)/4,K/4);for(int j=0;j<2;j++){int n=n0+wn+j*16;if(n+15>=N)continue;coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>b;LOADB(b,(p.u[3]+n*K+k0)/4,K/4);acc[i][j]=coopMatMulAdd(a,b,acc[i][j]);}}
+ int lane=tid%64,rowbase=((lane>>4)&1)*8+(lane>>5)*4,col=lane%16;for(int i=0;i<2;i++)for(int j=0;j<2;j++)for(int c=0;c<4;c++){int m=m0+wm+i*16+rowbase+c,n=n0+wn+j*16+col;if(m<M&&n<N){float v=acc[i][j][c]+float(rb(p.u[11],p.u[12]+n));if(p.u[13]==1)v=gelu(v);else if(p.u[13]==2)v=silu(v);wb(p.u[8],p.u[9]+m*N+n,bfloat16_t(v));}}
+}

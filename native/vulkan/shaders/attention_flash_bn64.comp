@@ -1,0 +1,28 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=64) in;
+shared bfloat16_t sq[16*64],sk[64*64],sv[64*64],prob[16*64];shared float score[16*64],acc[16*64],mv[16],lv[16];
+void main(){
+ int lane=int(gl_LocalInvocationIndex),H=60,W=80,span=4800,heads=8,kvh=2,D=64,wh=24,ww=24,qt=int(p.u[4]),cap=int(p.u[5]);float ninf=uintBitsToFloat(0xff800000);
+ int tiles_x=(W+3)/4,tile=int(gl_WorkGroupID.x),frame=tile/(((H+3)/4)*tiles_x),st=tile%(((H+3)/4)*tiles_x),y0=(st/tiles_x)*4,x0=(st%tiles_x)*4,head=int(gl_WorkGroupID.y);
+ for(int idx=lane;idx<16*D;idx+=64){int r=idx/D,d=idx%D,y=y0+r/4,x=x0+r%4;sq[idx]=(y<H&&x<W)?b26.x[((frame*span+y*W+x)*heads+head)*D+d]:bfloat16_t(0);}
+ for(int idx=lane;idx<16;idx+=64){mv[idx]=ninf;lv[idx]=0;}for(int idx=lane;idx<16*D;idx+=64)acc[idx]=0;barrier();
+ int rows=min(H,wh+3),cols=min(W,ww+3),base_y=y0-wh/2,base_x=x0-ww/2,key_count=rows*cols;
+ for(int plane=0;plane<cap+qt;plane++){bool past=plane<cap;int slot=past?plane:plane-cap;
+  for(int k0=0;k0<key_count;k0+=64){
+   for(int idx=lane;idx<64*D;idx+=64){int n=idx/D,d=idx%D,kk=k0+n,ky=base_y+kk/cols,kx=base_x+kk%cols;bool good=kk<key_count&&ky<H&&kx<W;
+    int ki=(slot*span+ky*W+kx)*kvh+head/4;bfloat16_t kv=bfloat16_t(0),vv=bfloat16_t(0);if(good){if(past){kv=rb(p.u[0],p.u[1]+ki*D+d);vv=rb(p.u[2],p.u[3]+ki*D+d);}else{kv=b24.x[ki*D+d];vv=b25.x[ki*D+d];}}sk[idx]=kv;sv[idx]=vv;}barrier();
+   coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>sc[4];for(int z=0;z<4;z++)sc[z]=coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>(0.);
+   for(int d=0;d<D;d+=16){coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>a;coopMatLoad(a,sq,d,D,gl_CooperativeMatrixLayoutRowMajor);for(int z=0;z<4;z++){coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>b;coopMatLoad(b,sk,z*16*D+d,D,gl_CooperativeMatrixLayoutColumnMajor);sc[z]=coopMatMulAdd(a,b,sc[z]);}}for(int z=0;z<4;z++)coopMatStore(sc[z],score,z*16,64,gl_CooperativeMatrixLayoutRowMajor);barrier();
+   if(lane<16){int r=lane,y=y0+r/4,x=x0+r%4,top=y-wh/2,left=x-ww/2;float mx=mv[r];
+    for(int n=0;n<64;n++){int kk=k0+n,ky=base_y+kk/cols,kx=base_x+kk%cols;bool good=y<H&&x<W&&kk<key_count&&ky<H&&kx<W&&ky>=top&&ky<top+min(H,wh)&&kx>=left&&kx<left+min(W,ww);
+     float s=good?score[r*64+n]*(1.4426950408889634/sqrt(float(D))):ninf;score[r*64+n]=s;mx=max(mx,s);}float safe=mx==ninf?0.:mx,c=mv[r]==ninf?0.:exp2(mv[r]-safe),sum=0;
+    for(int n=0;n<64;n++){float pr=score[r*64+n]==ninf?0.:exp2(score[r*64+n]-safe);prob[r*64+n]=bfloat16_t(pr);sum+=pr;}mv[r]=mx;lv[r]=lv[r]*c+sum;score[r*64]=c;}barrier();
+   for(int idx=lane;idx<16*D;idx+=64){int r=idx/D;acc[idx]*=score[r*64];}barrier();
+   for(int part=0;part<4;part++)for(int n=0;n<D;n+=16){coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>a;coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>b;coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>c;
+    coopMatLoad(a,prob,part*16,64,gl_CooperativeMatrixLayoutRowMajor);coopMatLoad(b,sv,part*16*D+n,D,gl_CooperativeMatrixLayoutRowMajor);coopMatLoad(c,acc,n,D,gl_CooperativeMatrixLayoutRowMajor);c=coopMatMulAdd(a,b,c);coopMatStore(c,acc,n,D,gl_CooperativeMatrixLayoutRowMajor);}barrier();
+  }
+ }
+ for(int idx=lane;idx<16*D;idx+=64){int r=idx/D,d=idx%D,y=y0+r/4,x=x0+r%4;if(y<H&&x<W)b22.x[((frame*span+y*W+x)*heads+head)*D+d]=bfloat16_t(acc[idx]/max(lv[r],1e-20));}
+}

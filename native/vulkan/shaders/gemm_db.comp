@@ -1,0 +1,18 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=512) in;
+#define RA(i) rb(A_ID,i)
+#define RBW(i) rb(B_ID,i)
+#define RA4(i) rv(A_ID,i)
+#define RBW4(i) rv(B_ID,i)
+shared bfloat16_t sa[2*64*40];shared bfloat16_t sb[2*128*40];
+void main(){const int BM=64,BN=128,BK=32,LD=40;int tid=int(gl_LocalInvocationIndex),warp=tid/64,wm=(warp/4)*32,wn=(warp%4)*32,m0=int(gl_WorkGroupID.y)*BM,n0=int(gl_WorkGroupID.x)*BN,M=int(p.u[4]),N=int(p.u[5]),K=int(p.u[6]);
+ coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>acc[2][2];for(int i=0;i<2;i++)for(int j=0;j<2;j++)acc[i][j]=coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>(0.);
+#define LOAD_TILE(K0,BUF) {for(int idx=tid*8;idx<BM*BK;idx+=512*8){int r=idx/BK,k=idx%BK,gm=m0+r,gk=K0+k;if(gm<M&&gk+7<K){bf16vec4 x0=RA4((p.u[1]+gm*K+gk)/4),x1=RA4((p.u[1]+gm*K+gk+4)/4);for(int z=0;z<4;z++){sa[BUF*BM*LD+r*LD+k+z]=x0[z];sa[BUF*BM*LD+r*LD+k+4+z]=x1[z];}}else for(int z=0;z<8;z++)sa[BUF*BM*LD+r*LD+k+z]=(gm<M&&gk+z<K)?RA(p.u[1]+gm*K+gk+z):bfloat16_t(0);}for(int idx=tid*8;idx<BN*BK;idx+=512*8){int r=idx/BK,k=idx%BK,gn=n0+r,gk=K0+k;if(gn<N&&gk+7<K){bf16vec4 x0=RBW4((p.u[3]+gn*K+gk)/4),x1=RBW4((p.u[3]+gn*K+gk+4)/4);for(int z=0;z<4;z++){sb[BUF*BN*LD+r*LD+k+z]=x0[z];sb[BUF*BN*LD+r*LD+k+4+z]=x1[z];}}else for(int z=0;z<8;z++)sb[BUF*BN*LD+r*LD+k+z]=(gn<N&&gk+z<K)?RBW(p.u[3]+gn*K+gk+z):bfloat16_t(0);}}
+ LOAD_TILE(0,0) barrier();
+ for(int k0=0;k0<K;k0+=BK){int cur=(k0/BK)%2,nxt=1-cur;if(k0+BK<K)LOAD_TILE(k0+BK,nxt)
+  for(int kk=0;kk<BK;kk+=16){coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>ma[2];coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>mb[2];for(int i=0;i<2;i++){coopMatLoad(ma[i],sa,cur*BM*LD+(wm+i*16)*LD+kk,LD,gl_CooperativeMatrixLayoutRowMajor);coopMatLoad(mb[i],sb,cur*BN*LD+(wn+i*16)*LD+kk,LD,gl_CooperativeMatrixLayoutColumnMajor);}for(int i=0;i<2;i++)for(int j=0;j<2;j++)acc[i][j]=coopMatMulAdd(ma[i],mb[j],acc[i][j]);}barrier();}
+#undef LOAD_TILE
+ int lane=tid%64,rowbase=((lane>>4)&1)*8+(lane>>5)*4,col=lane%16;for(int i=0;i<2;i++)for(int j=0;j<2;j++)for(int c=0;c<4;c++){int m=m0+wm+i*16+rowbase+c,n=n0+wn+j*16+col;if(m<M&&n<N){float v=acc[i][j][c]+float(rb(p.u[11],p.u[12]+n));if(p.u[13]==1)v=gelu(v);else if(p.u[13]==2)v=silu(v);wb(p.u[8],p.u[9]+m*N+n,bfloat16_t(v));}}
+}

@@ -11,7 +11,7 @@ $names=@('gemm','epilogue','pointwise','norm','prepare_dit_qkv','attention_dit',
 # Production attention selections: correct BM256 DiT and small-tile high-quality decoder fallback.
 & $Glslang --target-env vulkan1.3 -V -I"$PSScriptRoot\shaders" "$PSScriptRoot\shaders\attention_dit_256q.comp" -o "$shaders\attention_dit_warp.spv"
 if($LASTEXITCODE-ne 0){throw 'DiT attention compile failed'}
-& $Glslang --target-env vulkan1.3 -V -I"$PSScriptRoot\shaders" "$PSScriptRoot\shaders\attention_flash.comp" -o "$shaders\attention_flash_warp.spv"
+& $Glslang --target-env vulkan1.3 -V -I"$PSScriptRoot\shaders" "$PSScriptRoot\shaders\attention_flash_q32.comp" -o "$shaders\attention_flash_warp.spv"
 if($LASTEXITCODE-ne 0){throw 'Flash attention compile failed'}
 foreach($n in $names){
   if($n -in @('attention_dit_warp','attention_flash_warp')){continue}
@@ -20,7 +20,7 @@ foreach($n in $names){
 }
 foreach($a in @(11,13,15,21,22,23,26,27,28)){
   foreach($b in @(0,1,2)){
-    & $Glslang --target-env vulkan1.3 -V -I"$PSScriptRoot\shaders" -DSPECIALIZED -DFUSED "-DA_ID=$a" "-DB_ID=$b" "$PSScriptRoot\shaders\gemm.comp" -o "$shaders\gemmf_${a}_${b}.spv"
+    & $Glslang --target-env vulkan1.3 -V -I"$PSScriptRoot\shaders" -DSPECIALIZED -DFUSED "-DA_ID=$a" "-DB_ID=$b" "$PSScriptRoot\shaders\gemm_m256.comp" -o "$shaders\gemm256_${a}_${b}.spv"
     if($LASTEXITCODE-ne 0){throw "GEMM failed: $a/$b"}
   }
 }

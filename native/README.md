@@ -46,7 +46,7 @@ powershell -ExecutionPolicy Bypass -File native\vulkan\build_release.ps1
 recavsr_vulkan.exe --pack <PACK> --shaders <SHADERS_FULL> --output <NEW.rgb> --warmups 2 --runs 3 --report <NEW.json>
 ```
 
-The RX 9060 XT full B1 implementation passes the 8 GB budget, 61-frame quality and three-run determinism gates. Its measured 26.468700 s median remains slower than the 13.868122 s speed target; see the main report for the remaining GEMM/FlashDecoder bottleneck.
+The RX 9060 XT full B1 implementation passes the 8 GB budget, 61-frame quality and three-run determinism gates. Its measured 19.768693 s median remains slower than the 13.868122 s speed target; see the main report for the remaining GEMM/FlashDecoder bottleneck.
 
 ## Vulkan tools
 

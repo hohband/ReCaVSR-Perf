@@ -120,6 +120,14 @@ AMD 传输后的 weights/fixed/input 哈希与 win-home 一致，传输不计入
 | E32 | 双 layer 预取 | 无可确认净收益，额外约 290 MiB | 回退 |
 | E33 | 直接全局 GEMM | `VK_ERROR_DEVICE_LOST` | 回退到 shared+fused GEMM |
 | E34 | Vulkan 融合 BF16 epilogue + cross-fast | 最终正确候选 26.4687 s | 采纳；AMD 速度仍未达标 |
+| E35 | FlashDecoder BN32/BN64 | 分别约 15.8/18.4 s，慢于 BN16 | 回退 |
+| E36 | K32 双缓冲 GEMM | 28.11 s，慢于 26.47 s | 回退 |
+| E37 | FlashDecoder 4 lanes/行 softmax | 总时间 25.31 s，质量通过 | 采纳 |
+| E38 | FlashDecoder 32-query/两 wave64 | 总时间 22.35 s，质量通过 | 采纳 |
+| E39 | GEMM 128×64 / 256×64 | 分别 20.77 / 19.71 s | 采用 256×64 |
+| E40 | GEMM 128×128 / K16 | 20.53 / 22.11 s | 回退到 256×64/K32 |
+| E41 | 独立 transfer queue 双层预取 | 20.19 s，fence 开销抵消收益 | 回退 |
+| E42 | 最佳组合正式复验 | **19.7687 s**，45.8044 dB，三轮一致 | 采纳；AMD 速度仍未达标 |
 
 完整原始版本日志保留在独立实验目录，Git 只收小型摘要和最终证据。
 
@@ -145,22 +153,23 @@ AMD 传输后的 weights/fixed/input 哈希与 win-home 一致，传输不计入
 
 | 指标 | 实测 |
 | --- | ---: |
-| 正式三轮 | 26.449969 / 26.468700 / 26.483091 s |
-| 稳态中位 / FPS | **26.468700 s / 2.3045 fps** |
+| 正式三轮 | 19.768693 / 19.772484 / 19.757808 s |
+| 稳态中位 / FPS | **19.768693 s / 3.0857 fps** |
 | 程序设备分配 | 6,885,106,432 B |
 | 外部 dedicated/local 峰值 | 6,931,189,760 B |
 | heap budget / 最小预算余量 | 7,403,888,128 B / 约 472.7 MiB |
 | 主机 WorkingSet 峰值 | 18,959,392,768 B（含独立权重包与分层 staging） |
-| PSNR-Y / SSIM-Y | **45.8523 / 0.996785** |
-| RGB SHA-256 | `a598a3603e3c955cf97fc9ec51e7413392e7b34362cbdff9f5706aa0944d4bb7`（三轮一致） |
+| PSNR-Y / SSIM-Y | **45.8044 / 0.996763** |
+| RGB SHA-256 | `73a08dee5440f87ab9a7b623606aecbaaf58c55a9dfdf9fe31d38d3c2b04d126`（三轮一致） |
 
 - 运行时只动态加载 Vulkan loader/AMD 驱动，dumpbin 仅 `KERNEL32.dll`；不依赖 PyTorch、ORT、DirectML、TensorRT、ROCm 或第三方 GEMM/Attention 库。
 - 主机图包含完整 6 次 DiT、16 次 decoder step、静态 KV/recycle/RoPE、视频预处理和 RGB 回读。
 - 设备只保留前段、FlashDecoder 和最大 DiT 单层权重；全部 30 层主机 staging 初始化一次，每 5 层一批提交。
 - 生产优化包括 BF16 cooperative matrix、buffer/向量特化 GEMM、融合 BF16 epilogue、256-query fragment-softmax DiT、快速 cross-attention。
 - 逐层诊断修复了 DiT Q/hidden buffer 冲突；第 0 层 self/cross/FFN 均与基线逐层对齐后才接受完整结果。
-- **8 GB、完整帧数、质量和确定性目标已达到；26.4687 s 仍慢于 13.868 s 目标，AMD 速度目标尚未完成。**
-- 完整证据：`vulkan_final_report.json`、`vulkan_final_quality.json`、`vulkan_external_memory.json`、`vulkan_final_hashes.txt`。
+- **8 GB、完整帧数、质量和确定性目标已达到；19.77 s 仍慢于 13.868 s 目标，AMD 速度目标尚未完成。**
+- 最新优化将旧 FlashDecoder 改为 32-query/两 wave64 共享 K/V，并将 GEMM 调整为 256×64/K32；AMD 中位从 26.47 s 降至 19.77 s。
+- 完整证据：`vulkan_best2_report.json`、`vulkan_best2_quality.json`、`vulkan_external_memory.json`、`vulkan_best2_hashes.txt`。
 
 ## 9. 复现
 
@@ -208,6 +217,6 @@ recavsr_vulkan_gemm_selftest.exe gemm_selftest.spv
 - AMD 剩余瓶颈是共享/特化 GEMM 与高质量 FlashDecoder attention；直接全局 GEMM 和未通过质量的 direct-flash 候选均已回退，不能用于成绩。
 ## 11. 最终交付包
 
-- `build/kimi-b1-win64-v3.zip`
-- SHA-256：`3e4def83b43e450286c55cb52df7b7ef083a8630b0eefef41f4591d9558bd320`
+- `build/kimi-b1-win64-v4.zip`
+- SHA-256：`f67b3ba78f0dfa2bedb1228ce9eff281712d2f60a463149599ee4eaead3fd0ea`
 - 62 个成员，ZIP 完整性及全部内部文件哈希已验证；包含完整 CUDA/Vulkan EXE、生产 SPIR-V、运行脚本和许可，不包含原始权重或可再生模型包。
