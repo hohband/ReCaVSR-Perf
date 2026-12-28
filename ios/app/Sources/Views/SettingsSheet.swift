@@ -4,15 +4,80 @@ struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var modelManager: ModelManager
     @EnvironmentObject private var languageManager: LanguageManager
+    @EnvironmentObject private var storeManager: StoreManager
 
     @Binding var colorFix: SRColorFix
     @State private var showFileImporter = false
+    @State private var showPaywall = false
 
     private let accent = Color(red: 1.0, green: 0.62, blue: 0.04)
 
     var body: some View {
         NavigationStack {
             Form {
+                Section(L10n.tr("iap.settings.section")) {
+                    if storeManager.isProUnlocked {
+                        HStack(spacing: 12) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.title3)
+                                .foregroundStyle(accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.tr("iap.settings.unlocked.title"))
+                                    .font(.subheadline.weight(.semibold))
+                                Text(L10n.tr("iap.settings.unlocked.subtitle"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } else {
+                        Button {
+                            showPaywall = true
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "sparkles")
+                                    .font(.title3)
+                                    .foregroundStyle(accent)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(L10n.tr("iap.settings.upgrade.title"))
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text(L10n.tr("iap.settings.upgrade.subtitle"))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(storeManager.displayPrice)
+                                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(accent, in: Capsule())
+                            }
+                        }
+
+                        Button {
+                            Task { await storeManager.restorePurchases() }
+                        } label: {
+                            HStack {
+                                Text(L10n.tr("iap.action.restore"))
+                                    .foregroundStyle(accent)
+                                Spacer()
+                                if storeManager.isRestoring {
+                                    ProgressView()
+                                        .tint(accent)
+                                }
+                            }
+                        }
+                        .disabled(storeManager.isRestoring)
+
+                        if let statusMessage = storeManager.statusMessage {
+                            Text(statusMessage)
+                                .font(.caption)
+                                .foregroundStyle(accent)
+                        }
+                    }
+                }
+
                 Section(L10n.tr("settings.section.offline_model")) {
                     switch modelManager.state {
                     case .missing:
@@ -103,6 +168,17 @@ struct SettingsSheet: View {
                     Button(L10n.tr("common.done")) { dismiss() }
                         .foregroundStyle(accent)
                 }
+            }
+            .sheet(isPresented: $showPaywall) {
+                PaywallSheet()
+            }
+            .alert(L10n.tr("common.alert.title"), isPresented: Binding(
+                get: { storeManager.errorMessage != nil && !showPaywall },
+                set: { if !$0 { storeManager.errorMessage = nil } }
+            )) {
+                Button(L10n.tr("common.ok"), role: .cancel) {}
+            } message: {
+                Text(storeManager.errorMessage ?? "")
             }
             .fileImporter(
                 isPresented: $showFileImporter,

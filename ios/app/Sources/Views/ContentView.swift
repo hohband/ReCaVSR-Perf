@@ -8,6 +8,7 @@ struct ReCaVSRApp: App {
     @StateObject private var modelManager = ModelManager()
     @StateObject private var session = InferenceSession()
     @StateObject private var languageManager = LanguageManager.shared
+    @StateObject private var storeManager = StoreManager()
 
     var body: some Scene {
         WindowGroup {
@@ -15,6 +16,7 @@ struct ReCaVSRApp: App {
                 .environmentObject(modelManager)
                 .environmentObject(session)
                 .environmentObject(languageManager)
+                .environmentObject(storeManager)
                 .environment(\.locale, languageManager.locale)
                 .environment(\.layoutDirection, languageManager.layoutDirection)
                 .preferredColorScheme(.dark)
@@ -52,6 +54,7 @@ struct ContentView: View {
     @EnvironmentObject private var modelManager: ModelManager
     @EnvironmentObject private var session: InferenceSession
     @EnvironmentObject private var languageManager: LanguageManager
+    @EnvironmentObject private var storeManager: StoreManager
 
     @State private var pickerItem: PhotosPickerItem?
     @State private var selectedMedia: SelectedMedia?
@@ -59,6 +62,7 @@ struct ContentView: View {
 
     @State private var config = SRTaskConfig()
     @State private var showSettings = false
+    @State private var showPaywall = false
     @State private var showFileImporter = false
     @State private var isProcessing = false
     @State private var processingText: String?
@@ -119,6 +123,9 @@ struct ContentView: View {
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showSettings) {
                 SettingsSheet(colorFix: $config.colorFix)
+            }
+            .sheet(isPresented: $showPaywall) {
+                PaywallSheet()
             }
             .fileImporter(
                 isPresented: $showFileImporter,
@@ -232,6 +239,25 @@ struct ContentView: View {
                 Spacer()
             }
 
+            if !storeManager.isProUnlocked && result == nil {
+                Button {
+                    showPaywall = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("PRO")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    }
+                    .foregroundStyle(DarkroomPalette.accentInk)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(DarkroomPalette.accent, in: Capsule())
+                }
+                .disabled(isProcessing)
+                .opacity(isProcessing ? 0.45 : 1.0)
+            }
+
             Button {
                 showSettings = true
             } label: {
@@ -318,17 +344,24 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 ForEach(SRScale.allCases) { s in
                     let active = (config.scale == s)
+                    let locked = !storeManager.canUse(scale: s)
                     Button {
                         withAnimation(.spring(response: 0.22, dampingFraction: 0.8)) {
                             config.scale = s
                         }
                     } label: {
                         VStack(spacing: 2) {
-                            Text(s.label)
-                                .font(.system(size: 17, weight: .bold, design: .monospaced))
-                            Text(s.subtitle)
-                                .font(.system(size: 11, weight: .medium))
-                                .opacity(active ? 0.85 : 0.5)
+                            HStack(spacing: 4) {
+                                Text(s.label)
+                                    .font(.system(size: 17, weight: .bold, design: .monospaced))
+                                if locked {
+                                    Image(systemName: "lock.fill")
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                            }
+                            Text(locked ? "PRO" : s.subtitle)
+                                .font(.system(size: 11, weight: locked ? .semibold : .medium))
+                                .opacity(active ? 0.85 : 0.55)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
@@ -382,20 +415,34 @@ struct ContentView: View {
     }
 
     private var primaryActionButton: some View {
-        Button {
-            Task { await runEnhance() }
+        let needsPro = !storeManager.canUse(scale: config.scale)
+        let isDisabled = isProcessing || (!needsPro && selectedMedia == nil)
+        return Button {
+            if needsPro {
+                showPaywall = true
+            } else {
+                Task { await runEnhance() }
+            }
         } label: {
-            Text(selectedMedia == nil ? L10n.tr("home.action.select_first") : L10n.tr("home.action.enhance", config.scale.label))
-                .font(.system(size: 16, weight: .semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 15)
-                .background(
-                    selectedMedia == nil ? DarkroomPalette.surfaceElevated : DarkroomPalette.accent,
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                )
-                .foregroundStyle(selectedMedia == nil ? .white.opacity(0.35) : DarkroomPalette.accentInk)
+            HStack(spacing: 6) {
+                if needsPro {
+                    Image(systemName: "lock.open.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(L10n.tr("iap.action.unlock_scale", config.scale.label, storeManager.displayPrice))
+                } else {
+                    Text(selectedMedia == nil ? L10n.tr("home.action.select_first") : L10n.tr("home.action.enhance", config.scale.label))
+                }
+            }
+            .font(.system(size: 16, weight: .semibold))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 15)
+            .background(
+                isDisabled ? DarkroomPalette.surfaceElevated : DarkroomPalette.accent,
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .foregroundStyle(isDisabled ? .white.opacity(0.35) : DarkroomPalette.accentInk)
         }
-        .disabled(selectedMedia == nil || isProcessing)
+        .disabled(isDisabled)
     }
 
     private func resultActionDeck(_ res: EnhancedResult) -> some View {
@@ -508,6 +555,10 @@ struct ContentView: View {
     }
 
     private func runEnhance() async {
+        guard storeManager.canUse(scale: config.scale) else {
+            showPaywall = true
+            return
+        }
         guard let media = selectedMedia else { return }
         toastMessage = nil
         result = nil
@@ -613,8 +664,8 @@ struct ContentView: View {
             return
         }
         selectedMedia = .image(demoImg)
-        config.scale = .x2
-        print("[E2E] Loaded demo image \(Int(demoImg.size.width))x\(Int(demoImg.size.height)), starting 2x tiled enhance...")
+        config.scale = .x1
+        print("[E2E] Loaded demo image \(Int(demoImg.size.width))x\(Int(demoImg.size.height)), starting 1x tiled enhance...")
         try? await Task.sleep(nanoseconds: 400_000_000)
         await runEnhance()
         if let res = result {

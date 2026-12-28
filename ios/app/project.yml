@@ -49,3 +49,6 @@ targets:
       - sdk: CoreVideo.framework
       - sdk: PhotosUI.framework
       - sdk: CryptoKit.framework
+      - sdk: StoreKit.framework
+    scheme:
+      storeKitConfiguration: ReCaVSR.storekit

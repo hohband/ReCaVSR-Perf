@@ -1,0 +1,55 @@
+{
+  "appPolicies" : {
+    "eula" : "",
+    "policies" : [
+      {
+        "locale" : "en_US",
+        "policyText" : "",
+        "policyURL" : ""
+      }
+    ]
+  },
+  "identifier" : "F7A2C1D4-8E3B-4B9A-9D1C-5E4F3A2B1C0D",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "9.99",
+      "familyShareable" : true,
+      "internalID" : "RECAVSR_PRO_LIFETIME_001",
+      "localizations" : [
+        {
+          "description" : "Unlock 2x and 4x photo & video super-resolution forever. One-time purchase, no subscription.",
+          "displayName" : "FrameSharp Pro (Lifetime)",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "永久解锁 2× 与 4× 照片和视频高清超分功能。一次购买，永久使用，无需订阅。",
+          "displayName" : "清帧 Pro（永久版）",
+          "locale" : "zh_CN"
+        }
+      ],
+      "productID" : "com.example.recavsr.pro.lifetime",
+      "referenceName" : "FrameSharp Pro Lifetime",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_applicationInternalID" : "RECAVSR_APP_001",
+    "_developerTeamID" : "",
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

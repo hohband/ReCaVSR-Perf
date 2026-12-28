@@ -14,6 +14,12 @@ enum SRScale: Double, CaseIterable, Identifiable {
 
     var id: Double { rawValue }
     var label: String { "\(Int(rawValue))×" }
+    var requiresPro: Bool {
+        switch self {
+        case .x1: return false
+        case .x2, .x4: return true
+        }
+    }
     var subtitle: String {
         switch self {
         case .x1: return L10n.tr("scale.x1.subtitle")
@@ -69,7 +75,7 @@ enum SRMemoryTier: String, Codable {
 }
 
 struct SRTaskConfig: Equatable {
-    var scale: SRScale = .x2
+    var scale: SRScale = .x1
     var colorFix: SRColorFix = .none
     var seed: UInt32 = 42
 }
