@@ -1,0 +1,12 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=256) in;
+void main(){uint i=gl_GlobalInvocationID.x,mode=p.u[15];
+ if(mode==0){if(i>=61*4800*768)return;uint c=i%768,token=i/768,y=token%4800/80,x=token%80,t=token/4800,rgb=c/256,ph=(c%256)/16,pw=c%16;b13.x[i]=b9.x[((t*960+y*16+ph)*1280+x*16+pw)*3+rgb];}
+ else if(mode==1){uint tokens=p.u[2];if(i>=tokens*768)return;uint c=i%768,t=i/768;float z=float(b22.x[i])+float(rb(p.u[0],p.u[1]+c));if(c<512)b26.x[t*512+c]=bfloat16_t(z);else if(c<640)b24.x[t*128+c-512]=bfloat16_t(z);else b25.x[t*128+c-640]=bfloat16_t(z);}
+ else if(mode==2){if(i>=4800*192)return;uint c=i%192,token=i/192,frame=c/48,cc=c%48,step=p.u[0],actual=step==0?0:(step-1)*4+1+frame;b28.x[i]=b14.x[(actual*4800+token)*48+cc];}
+ else if(mode==3){if(i>=64*4800*48)return;uint c=i%48,token=(i/48)%4800,t=i/(48*4800),actual=t<4?0:t-3;b15.x[i]=b14.x[(actual*4800+token)*48+c];}
+ else if(mode==4){if(i>=4*4800*512)return;uint c=i%512,token=i/512,frame=token/4800,sp=token%4800,step=p.u[0],lt=step*4+frame;float a=float(b26.x[sp*2048+frame*512+c]),b=float(b16.x[(lt*4800+sp)*512+c]);b23.x[i]=bfloat16_t(a+b);}
+ else{if(i>=16*4800*48)return;uint c=i%48,token=(i/48)%4800,t=i/(48*4800);b13.x[i]=bfloat16_t(f18.x[(t*48+c)*4800+token]*f7.x[p.u[1]+c]+f7.x[p.u[0]+c]);}
+}

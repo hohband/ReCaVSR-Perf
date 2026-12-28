@@ -1,54 +1,44 @@
 #version 450 core
-#extension GL_KHR_cooperative_matrix : require
-#extension GL_KHR_memory_scope_semantics : require
-#extension GL_EXT_bfloat16 : require
-#extension GL_EXT_shader_explicit_arithmetic_types : require
-// 64x64 tile, four wave64 subgroups, K=32, BF16 -> FP32.
-layout(local_size_x=256) in;
-layout(binding=0) readonly buffer ABuf { bfloat16_t a[]; };
-layout(binding=1) readonly buffer BBuf { bfloat16_t b[]; };
-layout(binding=2) writeonly buffer CBuf { bfloat16_t c[]; };
-layout(binding=3) readonly buffer BiasBuf { bfloat16_t bias[]; };
-layout(push_constant) uniform P {
-  uint a_off,b_off,c_off,bias_off;
-  int m,n,k,epilogue;
-} p;
-shared bfloat16_t sa[64*40];
-shared bfloat16_t sb[64*40];
-shared float sc[64*64];
-float gelu(float x){return .5*x*(1+tanh(.7978845608028654*(x+.044715*x*x*x)));}
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=512) in;
+#ifdef SPECIALIZED
+#define RA(i) rb(A_ID,i)
+#define RBW(i) rb(B_ID,i)
+#define RA4(i) rv(A_ID,i)
+#define RBW4(i) rv(B_ID,i)
+#else
+#define RA(i) rb(p.u[0],i)
+#define RBW(i) rb(p.u[2],i)
+#endif
+shared bfloat16_t sa[64*72];shared bfloat16_t sb[128*72];
 void main(){
-  const int BM=64,BN=64,BK=32,LD=40;
-  int tid=int(gl_LocalInvocationIndex),warp=tid/64;
-  int wm=(warp/2)*32,wn=(warp%2)*32;
-  int m0=int(gl_WorkGroupID.y)*BM,n0=int(gl_WorkGroupID.x)*BN;
-  coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator> acc[2][2];
-  for(int i=0;i<2;i++)for(int j=0;j<2;j++)acc[i][j]=coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>(0.0);
-  for(int k0=0;k0<p.k;k0+=BK){
-    for(int idx=tid*8;idx<BM*BK;idx+=256*8){
-      int r=idx/BK,k=idx%BK;
-      for(int z=0;z<8;z++){int gm=m0+r,gk=k0+k+z;sa[r*LD+k+z]=(gm<p.m&&gk<p.k)?a[p.a_off+gm*p.k+gk]:bfloat16_t(0);}
-    }
-    for(int idx=tid*8;idx<BN*BK;idx+=256*8){
-      int r=idx/BK,k=idx%BK;
-      for(int z=0;z<8;z++){int gn=n0+r,gk=k0+k+z;sb[r*LD+k+z]=(gn<p.n&&gk<p.k)?b[p.b_off+gn*p.k+gk]:bfloat16_t(0);}
-    }
-    barrier();
-    for(int kk=0;kk<BK;kk+=16){
-      coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA> ma[2];
-      coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB> mb[2];
-      for(int i=0;i<2;i++){
-        coopMatLoad(ma[i],sa,(wm+i*16)*LD+kk,LD,gl_CooperativeMatrixLayoutRowMajor);
-        coopMatLoad(mb[i],sb,(wn+i*16)*LD+kk,LD,gl_CooperativeMatrixLayoutColumnMajor);
-      }
-      for(int i=0;i<2;i++)for(int j=0;j<2;j++)acc[i][j]=coopMatMulAdd(ma[i],mb[j],acc[i][j]);
-    }
-    barrier();
+ const int BM=64,BN=128,BK=64,LD=72;int tid=int(gl_LocalInvocationIndex),warp=tid/64,wm=(warp/4)*32,wn=(warp%4)*32;
+ int m0=int(gl_WorkGroupID.y)*BM,n0=int(gl_WorkGroupID.x)*BN,M=int(p.u[4]),N=int(p.u[5]),K=int(p.u[6]);
+ coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>acc[2][2];for(int i=0;i<2;i++)for(int j=0;j<2;j++)acc[i][j]=coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>(0.);
+ for(int k0=0;k0<K;k0+=BK){
+  for(int idx=tid*8;idx<BM*BK;idx+=512*8){int r=idx/BK,k=idx%BK,gm=m0+r,gk=k0+k;
+#ifdef SPECIALIZED
+   if(gm<M&&gk+7<K){bf16vec4 x0=RA4((p.u[1]+gm*K+gk)/4),x1=RA4((p.u[1]+gm*K+gk+4)/4);for(int z=0;z<4;z++){sa[r*LD+k+z]=x0[z];sa[r*LD+k+4+z]=x1[z];}}else for(int z=0;z<8;z++)sa[r*LD+k+z]=(gm<M&&gk+z<K)?RA(p.u[1]+gm*K+gk+z):bfloat16_t(0);
+#else
+   for(int z=0;z<8;z++)sa[r*LD+k+z]=(gm<M&&gk+z<K)?RA(p.u[1]+gm*K+gk+z):bfloat16_t(0);
+#endif
   }
-  for(int i=0;i<2;i++)for(int j=0;j<2;j++)coopMatStore(acc[i][j],sc,(wm+i*16)*BN+wn+j*16,BN,gl_CooperativeMatrixLayoutRowMajor);
-  barrier();
-  for(int idx=tid;idx<BM*BN;idx+=256){
-    int r=idx/BN,n=idx%BN,gm=m0+r,gn=n0+n;
-    if(gm<p.m&&gn<p.n){float v=sc[idx]+float(bias[p.bias_off+gn]);if(p.epilogue==1)v=gelu(v);else if(p.epilogue==2)v=v/(1+exp(-v));c[p.c_off+gm*p.n+gn]=bfloat16_t(v);}
+  for(int idx=tid*8;idx<BN*BK;idx+=512*8){int r=idx/BK,k=idx%BK,gn=n0+r,gk=k0+k;
+#ifdef SPECIALIZED
+   if(gn<N&&gk+7<K){bf16vec4 x0=RBW4((p.u[3]+gn*K+gk)/4),x1=RBW4((p.u[3]+gn*K+gk+4)/4);for(int z=0;z<4;z++){sb[r*LD+k+z]=x0[z];sb[r*LD+k+4+z]=x1[z];}}else for(int z=0;z<8;z++)sb[r*LD+k+z]=(gn<N&&gk+z<K)?RBW(p.u[3]+gn*K+gk+z):bfloat16_t(0);
+#else
+   for(int z=0;z<8;z++)sb[r*LD+k+z]=(gn<N&&gk+z<K)?RBW(p.u[3]+gn*K+gk+z):bfloat16_t(0);
+#endif
   }
+  barrier();for(int kk=0;kk<BK;kk+=16){coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>ma[2];coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>mb[2];
+   for(int i=0;i<2;i++){coopMatLoad(ma[i],sa,(wm+i*16)*LD+kk,LD,gl_CooperativeMatrixLayoutRowMajor);coopMatLoad(mb[i],sb,(wn+i*16)*LD+kk,LD,gl_CooperativeMatrixLayoutColumnMajor);}
+   for(int i=0;i<2;i++)for(int j=0;j<2;j++)acc[i][j]=coopMatMulAdd(ma[i],mb[j],acc[i][j]);}barrier();
+ }
+#ifdef FUSED
+ int lane=int(gl_LocalInvocationID.x)%64,rowbase=((lane>>4)&1)*8+(lane>>5)*4,col=lane%16;
+ for(int i=0;i<2;i++)for(int j=0;j<2;j++)for(int c=0;c<4;c++){int m=m0+wm+i*16+rowbase+c,n=n0+wn+j*16+col;if(m<M&&n<N){float v=acc[i][j][c]+float(rb(p.u[11],p.u[12]+n));if(p.u[13]==1)v=gelu(v);else if(p.u[13]==2)v=silu(v);wb(p.u[8],p.u[9]+m*N+n,bfloat16_t(v));}}
+#else
+ for(int i=0;i<2;i++)for(int j=0;j<2;j++){int m=m0+wm+i*16,n=n0+wn+j*16;if(m+15<M&&n+15<N)coopMatStore(acc[i][j],f37.x,p.u[7]+m*N+n,N,gl_CooperativeMatrixLayoutRowMajor);}
+#endif
 }

@@ -1,0 +1,9 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=256) in;
+void main(){uint i=gl_GlobalInvocationID.x,mode=p.u[15];
+ if(mode==0){uint T=p.u[0];if(i>=T*1200*24*22)return;uint pair=i%22,head=(i/22)%24,token=i/(22*24),t=token/1200;int pos=i36.x[p.u[1]+t];uint base=token*3072+head*128+pair*2,ro=pos*22+pair;float c=f7.x[p.u[2]+ro],s=f7.x[p.u[3]+ro];for(int z=0;z<2;z++){float a=float(z==0?b24.x[base]:b25.x[base]),b=float(z==0?b24.x[base+1]:b25.x[base+1]);bfloat16_t x=bfloat16_t(a*c-b*s),y=bfloat16_t(a*s+b*c);if(z==0){b24.x[base]=x;b24.x[base+1]=y;}else{b25.x[base]=x;b25.x[base+1]=y;}}}
+ else if(mode==1){uint T=p.u[0],past=p.u[1];if(i>=T*4800*8*32)return;uint pair=i%32,head=(i/32)%8,token=i/(32*8),t=token/4800,qi=token*512+head*64+pair*2,ki=token*128+head*64+pair*2,ro=((past+t)*4800+token%4800)*64+pair*2;float c=f7.x[p.u[2]+ro],s=f7.x[p.u[3]+ro],a=float(b26.x[qi]),b=float(b26.x[qi+1]);b26.x[qi]=bfloat16_t(a*c-b*s);b26.x[qi+1]=bfloat16_t(a*s+b*c);if(head<2){a=float(b24.x[ki]);b=float(b24.x[ki+1]);b24.x[ki]=bfloat16_t(a*c-b*s);b24.x[ki+1]=bfloat16_t(a*s+b*c);}}
+ else{uint past=p.u[0];if(i>=past*4800*2*32)return;uint pair=i%32,head=(i/32)%2,token=i/(32*2),t=token/4800,idx=token*128+head*64+pair*2,ro=(t*4800+token%4800)*64+pair*2;float c=f7.x[p.u[2]+ro],s=f7.x[p.u[3]+ro],a=float(rb(p.u[4],p.u[5]+idx)),b=float(rb(p.u[4],p.u[5]+idx+1));b21.x[idx]=bfloat16_t(a*c-b*s);b21.x[idx+1]=bfloat16_t(a*s+b*c);}
+}

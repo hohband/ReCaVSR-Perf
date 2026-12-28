@@ -59,10 +59,13 @@ struct LocalAttentionParams {
   int window_h, window_w;
 };
 void local_attention(const LocalAttentionParams& p, cudaStream_t stream);
+void local_attention_warp(const LocalAttentionParams& p, cudaStream_t stream);
 
 // Prompt cross-attention: Q[tokens,24,128], K/V[512,24,128].
 void cross_attention(const bf16* q, const bf16* k, const bf16* v, bf16* out,
                      int tokens, cudaStream_t stream);
+void cross_attention_warp(const bf16* q, const bf16* k, const bf16* v, bf16* out,
+                          int tokens, cudaStream_t stream);
 
 void prepare_patch_noise(const float* noise, bf16* out, int frames, cudaStream_t stream);
 void prepare_patch_recycle(const bf16* recycle, bf16* out, int frames, cudaStream_t stream);

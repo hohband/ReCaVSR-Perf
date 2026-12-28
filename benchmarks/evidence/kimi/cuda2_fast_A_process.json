@@ -1,0 +1,28 @@
+{
+  "command": [
+    "E:\\ReCaVSR-kimi-perf\\build\\native-cuda\\recavsr_cuda.exe",
+    "--pack",
+    "E:\\ReCaVSR_kimi_01\\pack",
+    "--output",
+    "E:\\ReCaVSR_kimi_01\\warp_final_A.rgb",
+    "--warmups",
+    "2",
+    "--runs",
+    "3",
+    "--warp-attention",
+    "--report",
+    "E:\\ReCaVSR_kimi_01\\warp_final_A_report.json"
+  ],
+  "returncode": 0,
+  "wall_s": 102.32069820025936,
+  "gpu": {
+    "start_used_mib": 88.0,
+    "peak_used_mib": 13356.0,
+    "end_used_mib": 3522.0,
+    "samples": 956
+  },
+  "host": {
+    "peak_rss_mib": 417.9921875,
+    "samples": 956
+  }
+}

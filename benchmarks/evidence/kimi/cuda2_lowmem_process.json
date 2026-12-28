@@ -1,0 +1,29 @@
+{
+  "command": [
+    "E:\\ReCaVSR-kimi-perf\\build\\native-cuda\\recavsr_cuda.exe",
+    "--pack",
+    "E:\\ReCaVSR_kimi_01\\pack",
+    "--output",
+    "E:\\ReCaVSR_kimi_01\\warp_lowmem.rgb",
+    "--warmups",
+    "2",
+    "--runs",
+    "3",
+    "--warp-attention",
+    "--stream-weights",
+    "--report",
+    "E:\\ReCaVSR_kimi_01\\warp_lowmem_report.json"
+  ],
+  "returncode": 0,
+  "wall_s": 106.52430299995467,
+  "gpu": {
+    "start_used_mib": 89.0,
+    "peak_used_mib": 5353.0,
+    "end_used_mib": 67.0,
+    "samples": 968
+  },
+  "host": {
+    "peak_rss_mib": 9391.96875,
+    "samples": 968
+  }
+}

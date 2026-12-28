@@ -1,0 +1,7 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=256) in;
+bfloat16_t va(int level,int m,int k){if(level==1){int kw=k%3;k/=3;int kh=k%3;k/=3;int kt=k%4;k/=4;int c=k,ox=m%80,oy=(m/80)%60,ot=m/4800,it=ot*2+kt-3,iy=oy+kh-1,ix=ox+kw-1;if(it<0)it=0;if(iy<0||iy>=60||ix<0||ix>=80)return bfloat16_t(0);int rgb=c/256,ph=(c%256)/16,pw=c%16,sy=iy*16+ph,sx=ix*16+pw;return b9.x[((it*960+sy)*1280+sx)*3+rgb];}
+ else{int kw=k%3;k/=3;int kh=k%3;k/=3;int kt=k%4;k/=4;int c=k,ox=m%40,oy=(m/40)%30,ot=m/1200,it=ot*2+kt-3,iy=oy*2+kh-1,ix=ox*2+kw-1;if(it<0)it=0;if(iy<0||iy>=60||ix<0||ix>=80)return bfloat16_t(0);return b10.x[((it*60+iy)*80+ix)*2048+c];}}
+void main(){uint i=gl_GlobalInvocationID.x;int level=int(p.u[0]),m0=int(p.u[1]),mc=int(p.u[2]),K=level==1?768*36:2048*36;if(i>=mc*K)return;b21.x[i]=va(level,m0+int(i/K),int(i%K));}

@@ -6,11 +6,13 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "build/kimi-b1-win64.zip"
+OUT = ROOT / "build/kimi-b1-win64-v3.zip"
 MEMBERS = [
     (ROOT / "build/native-cuda/recavsr_cuda.exe", "bin/recavsr_cuda.exe"),
     (ROOT / "build/native-cuda/recavsr_cuda_selftest.exe", "bin/recavsr_cuda_selftest.exe"),
+    (ROOT / "build/native-vulkan/recavsr_vulkan.exe", "bin/recavsr_vulkan.exe"),
     (ROOT / "build/native-vulkan/recavsr_vulkan_probe.exe", "bin/recavsr_vulkan_probe.exe"),
+    (ROOT / "native/run_vulkan.ps1", "run_vulkan.ps1"),
     (ROOT / "build/native-vulkan/recavsr_vulkan_gemm_selftest.exe", "bin/recavsr_vulkan_gemm_selftest.exe"),
     (ROOT / "build/native-vulkan/gemm_selftest.spv", "shaders/gemm_selftest.spv"),
     (ROOT / "build/native-vulkan/gemm_fp32.spv", "shaders/gemm_fp32.spv"),
@@ -21,6 +23,13 @@ MEMBERS = [
     (ROOT / "docs/原生性能与验收-kimi.md", "docs/原生性能与验收-kimi.md"),
     (ROOT / "LICENSE", "LICENSE"),
 ]
+
+_shader_names=['gemm','epilogue','pointwise','norm','prepare_dit_qkv','attention_dit','attention_flash','cross','preprocess','im2col','patch','flash_prepare','finish_decoder','cache_dit','rope','swiglu','attention_dit_warp','attention_flash_warp','cross_fast']
+for _name in _shader_names:
+    MEMBERS.append((ROOT / f"build/native-vulkan/shaders_full/{_name}.spv", f"shaders_full/{_name}.spv"))
+for _a in (11,13,15,21,22,23,26,27,28):
+    for _b in (0,1,2):
+        MEMBERS.append((ROOT / f"build/native-vulkan/shaders_full/gemmf_{_a}_{_b}.spv", f"shaders_full/gemmf_{_a}_{_b}.spv"))
 
 
 def sha(path: Path) -> str:
@@ -52,7 +61,7 @@ def main():
             assert len(data) == item["bytes"]
             assert hashlib.sha256(data).hexdigest() == item["sha256"]
     result = {"zip": str(OUT), "bytes": OUT.stat().st_size, "sha256": sha(OUT), "members": len(manifest["files"]) + 2, "verified": True}
-    (ROOT / "build/kimi-b1-win64.zip.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    (ROOT / "build/kimi-b1-win64-v3.zip.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result, indent=2))
 
 

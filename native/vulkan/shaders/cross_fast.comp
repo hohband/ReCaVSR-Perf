@@ -1,0 +1,23 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#include "common.glsl"
+layout(local_size_x=256) in;shared bfloat16_t qbuf[4*16*128],data[32*128],prob[4*16*32];
+void main(){const int D=128,H=24,BN=32;int lane=int(gl_LocalInvocationID.x),warp=lane/64,tid=int(gl_LocalInvocationIndex);lane%=64;int m0=int(gl_WorkGroupID.x)*64,head=int(gl_WorkGroupID.y),rbase=warp*16,col=lane%16,rowbase=((lane>>4)&1)*8+(lane>>5)*4;bool live=m0+rbase<int(p.u[0]);float ninf=uintBitsToFloat(0xff800000);
+ for(int idx=tid;idx<4*16*D;idx+=256){int w=idx/(16*D),rem=idx%(16*D),r=rem/D,d=rem%D,t=m0+w*16+r;qbuf[idx]=(t<int(p.u[0]))?b24.x[(t*H+head)*D+d]:bfloat16_t(0);}barrier();
+ coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>acc0=coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>(0.),acc1=acc0,acc2=acc0,acc3=acc0,acc4=acc0,acc5=acc0,acc6=acc0,acc7=acc0;float mv[4],lv[4];for(int c=0;c<4;c++){mv[c]=ninf;lv[c]=0;}
+ for(int k0=0;k0<512;k0+=BN){for(int idx=tid;idx<BN*D;idx+=256){int n=idx/D,d=idx%D;data[idx]=b3.x[p.u[1]+((k0+n)*H+head)*D+d];}barrier();coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>sc0=coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>(0.),sc1=sc0;
+  if(live)for(int d=0;d<8;d++){coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>a;coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>b0,b1;coopMatLoad(a,qbuf,warp*16*D+d*16,D,gl_CooperativeMatrixLayoutRowMajor);coopMatLoad(b0,data,d*16,D,gl_CooperativeMatrixLayoutColumnMajor);coopMatLoad(b1,data,16*D+d*16,D,gl_CooperativeMatrixLayoutColumnMajor);sc0=coopMatMulAdd(a,b0,sc0);sc1=coopMatMulAdd(a,b1,sc1);}
+#define ROW_OP(C) {float mx=mv[C];sc0[C]=sc0[C]*(1.4426950408889634/sqrt(float(D)));sc1[C]=sc1[C]*(1.4426950408889634/sqrt(float(D)));bool valid=m0+rbase+rowbase+C<int(p.u[0]);if(!valid){sc0[C]=ninf;sc1[C]=ninf;}mx=max(mx,max(sc0[C],sc1[C]));for(int dd=1;dd<16;dd<<=1)mx=max(mx,subgroupShuffleXor(mx,dd));float old=mv[C],cl=old==ninf?0.:exp2(old-mx),sm=(sc0[C]==ninf?0.:exp2(sc0[C]-mx))+(sc1[C]==ninf?0.:exp2(sc1[C]-mx));for(int dd=1;dd<16;dd<<=1)sm+=subgroupShuffleXor(sm,dd);mv[C]=mx;lv[C]=lv[C]*cl+sm;prob[warp*16*BN+(rowbase+C)*BN+col]=bfloat16_t(sc0[C]==ninf?0.:exp2(sc0[C]-mx));prob[warp*16*BN+(rowbase+C)*BN+16+col]=bfloat16_t(sc1[C]==ninf?0.:exp2(sc1[C]-mx));acc0[C]*=cl;acc1[C]*=cl;acc2[C]*=cl;acc3[C]*=cl;acc4[C]*=cl;acc5[C]*=cl;acc6[C]*=cl;acc7[C]*=cl;}
+  ROW_OP(0)ROW_OP(1)ROW_OP(2)ROW_OP(3)
+#undef ROW_OP
+  barrier();for(int idx=tid;idx<BN*D;idx+=256){int n=idx/D,d=idx%D;data[idx]=b3.x[p.u[2]+((k0+n)*H+head)*D+d];}barrier();if(live)for(int part=0;part<2;part++){coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>pa;coopMatLoad(pa,prob,warp*16*BN+part*16,BN,gl_CooperativeMatrixLayoutRowMajor);coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>vb;
+#define PV(N) coopMatLoad(vb,data,part*16*D+N*16,D,gl_CooperativeMatrixLayoutRowMajor);acc##N=coopMatMulAdd(pa,vb,acc##N)
+  PV(0);PV(1);PV(2);PV(3);PV(4);PV(5);PV(6);PV(7);
+#undef PV
+  }barrier();}
+#define WR(C) {int t=m0+rbase+rowbase+C;if(t<int(p.u[0])){uint base=(t*H+head)*D+col;b22.x[base]=bfloat16_t(acc0[C]/max(lv[C],1e-20));b22.x[base+16]=bfloat16_t(acc1[C]/max(lv[C],1e-20));b22.x[base+32]=bfloat16_t(acc2[C]/max(lv[C],1e-20));b22.x[base+48]=bfloat16_t(acc3[C]/max(lv[C],1e-20));b22.x[base+64]=bfloat16_t(acc4[C]/max(lv[C],1e-20));b22.x[base+80]=bfloat16_t(acc5[C]/max(lv[C],1e-20));b22.x[base+96]=bfloat16_t(acc6[C]/max(lv[C],1e-20));b22.x[base+112]=bfloat16_t(acc7[C]/max(lv[C],1e-20));}}
+ WR(0)WR(1)WR(2)WR(3)
+#undef WR
+}

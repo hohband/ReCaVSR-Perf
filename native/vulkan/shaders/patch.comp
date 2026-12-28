@@ -1,0 +1,9 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=256) in;
+void main(){uint i=gl_GlobalInvocationID.x,T=p.u[0],mode=p.u[3];
+ if(mode==0){if(i>=T*1200*192)return;uint c=i%192,token=i/192,cc=c/4,ph=(c/2)%2,pw=c%2,y=token%1200/40,x=token%40,t=token/1200,ly=y*2+ph,lx=x*2+pw;b28.x[i]=bfloat16_t(f7.x[p.u[1]+((cc*T+t)*60+ly)*80+lx]);}
+ else if(mode==1){if(i>=T*1200*192)return;uint c=i%192,token=i/192,cc=c/4,ph=(c/2)%2,pw=c%2,y=token%1200/40,x=token%40,t=token/1200;bfloat16_t v=bfloat16_t(0);if(T==2)v=b19.x[((cc*T+t)*60+y*2+ph)*80+x*2+pw];b28.x[i]=v;}
+ else{if(i>=T*48*60*80)return;uint lx=i%80,ly=(i/80)%60,c=(i/4800)%48,t=i/(4800*48),token=t*1200+(ly/2)*40+lx/2,pc=((ly%2)*2+lx%2)*48+c;float pred=float(b22.x[token*192+pc]),noise=f7.x[p.u[2]+((c*T+t)*60+ly)*80+lx],res=noise-pred;uint step=p.u[1],gt=step==0?t:6+(step-1)*2+t;f18.x[(gt*48+c)*4800+ly*80+lx]=res;if(t>=T-2){uint rt=t-(T-2);b19.x[((c*2+rt)*60+ly)*80+lx]=bfloat16_t(res);}}
+}

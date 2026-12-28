@@ -1,0 +1,8 @@
+{
+    "pid":  6448,
+    "exit":  null,
+    "samples":  40,
+    "external_dedicated_peak_bytes":  6931189760,
+    "external_local_peak_bytes":  6931189760,
+    "host_working_set_peak_bytes":  18959392768
+}

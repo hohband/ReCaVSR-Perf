@@ -61,7 +61,10 @@ int main() {
     for(int z=0;z<AD;z++){float got=__bfloat162float(o[(qi*AHEADS+h)*AD+z]);max_abs=std::max(max_abs,std::abs(got-ref[z]/sum));}
   }
   std::printf("local_attention max_abs=%g\n",max_abs);
+  std::vector<bf16> ow(q.size());ap.out=dc;recavsr::local_attention_warp(ap,0);CK(cudaGetLastError());CK(cudaMemcpy(ow.data(),dc,ow.size()*2,cudaMemcpyDeviceToHost));
+  float warp_max=0;for(size_t i=0;i<o.size();i++)warp_max=std::max(warp_max,std::abs(__bfloat162float(o[i])-__bfloat162float(ow[i])));
+  std::printf("warp_attention_vs_reference_impl max_abs=%g\n",warp_max);
   CK(cudaFree(da));CK(cudaFree(db));CK(cudaFree(dbias));CK(cudaFree(dc));
-  if(max_abs>0.04f)return 5;
+  if(max_abs>0.04f)return 5;if(warp_max>0.04f)return 6;
   std::puts("SELFTEST_OK");return 0;
 }

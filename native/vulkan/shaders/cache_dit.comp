@@ -1,0 +1,5 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=256) in;
+void main(){uint plane=gl_WorkGroupID.y;if(plane>=p.u[3])return;int src=i36.x[p.u[2]+plane];if(src<0)return;uint i=gl_GlobalInvocationID.x;if(i>=1200*3072)return;b30.x[p.u[0]+plane*1200*3072+i]=b25.x[src*1200*3072+i];b31.x[p.u[1]+plane*1200*3072+i]=b26.x[src*1200*3072+i];}

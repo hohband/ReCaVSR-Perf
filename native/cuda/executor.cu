@@ -101,10 +101,10 @@ struct Result{double loop=0,prep=0,dit=0,dec=0,readback=0;std::vector<double>dit
 
 class Executor{
   Pack w,f;Workspace x;Plan plan;Buffer slots,pos,src,qpos;std::vector<Buffer>ck,cv;cudaStream_t stream=0;
-  std::vector<cudaEvent_t>events;std::vector<uint8_t>input;fs::path debug;bool decoder_prerope=true;
+  std::vector<cudaEvent_t>events;std::vector<uint8_t>input;fs::path debug;bool decoder_prerope=true;bool use_warp_attention=false;
   void dump(const std::string&name,const void*ptr,size_t bytes){if(debug.empty())return;sync(stream);fs::path path=debug/(name+".bf16");if(fs::exists(path))throw std::runtime_error("debug output exists");std::vector<uint8_t>host(bytes);CK(cudaMemcpy(host.data(),ptr,bytes,cudaMemcpyDeviceToHost));std::ofstream f(path,std::ios::binary);f.write((char*)host.data(),bytes);}
 public:
-  Executor(const fs::path&dir,bool stream_weights=false,bool prerope=true):w(dir,"weights",stream_weights),f(dir,"fixed"),plan(make_plan()),decoder_prerope(prerope){
+  Executor(const fs::path&dir,bool stream_weights=false,bool prerope=true,bool warp_attention=false):w(dir,"weights",stream_weights),f(dir,"fixed"),plan(make_plan()),decoder_prerope(prerope),use_warp_attention(warp_attention){
     slots=Buffer(plan.slots.size()*4);pos=Buffer(plan.pos.size()*4);src=Buffer(plan.src.size()*4);qpos=Buffer(36*4);
     CK(cudaMemcpy(slots.p,plan.slots.data(),slots.bytes,cudaMemcpyHostToDevice));CK(cudaMemcpy(pos.p,plan.pos.data(),pos.bytes,cudaMemcpyHostToDevice));CK(cudaMemcpy(src.p,plan.src.data(),src.bytes,cudaMemcpyHostToDevice));
     static const int qp[36]={0,1,2,3,4,5,6,7,0,0,0,0,8,9,0,0,0,0,10,11,0,0,0,0,12,13,0,0,0,0,14,15,0,0,0,0};CK(cudaMemcpy(qpos.p,qp,36*4,cudaMemcpyHostToDevice));
@@ -143,14 +143,14 @@ public:
       ap.query_positions=qpos.as<int>()+st*6;
       recavsr::apply_dit_temporal(x.k.as<bf16>(),x.v.as<bf16>(),T,ap.query_positions,F("rope.temporal_cos"),F("rope.temporal_sin"),stream);
       ap.height=30;ap.width=40;ap.query_frames=T;ap.past_capacity=capacity(actions[l]);ap.heads=24;ap.kv_heads=24;ap.dim=128;ap.temporal_dim=44;ap.window_h=22;ap.window_w=40;
-      recavsr::local_attention(ap,stream);
+      if(use_warp_attention)recavsr::local_attention_warp(ap,stream);else recavsr::local_attention(ap,stream);
       recavsr::commit_dit_cache(x.v.as<bf16>(),x.o.as<bf16>(),ck[l].as<bf16>(),cv[l].as<bf16>(),src.as<int>()+(st*30+l)*6,capacity(actions[l]),stream);
       linear(x.b.as<bf16>(),B(p+"attn1.to_out.0.weight"),B(p+"attn1.to_out.0.bias"),x.o.as<bf16>(),M,3072,3072);
       recavsr::add_residual_gate(x.q.as<bf16>(),x.o.as<bf16>(),mod+2*3072,M,3072,stream);
       recavsr::layer_norm(x.q.as<bf16>(),F(p+"norm2.weight"),F(p+"norm2.bias"),nullptr,nullptr,x.o.as<bf16>(),M,3072,1e-6f,stream);
       linear(x.o.as<bf16>(),B(p+"attn2.to_q.weight"),B(p+"attn2.to_q.bias"),x.b.as<bf16>(),M,3072,3072);
       recavsr::rms_norm(x.b.as<bf16>(),F(p+"attn2.norm_q.weight"),x.k.as<bf16>(),M,3072,1e-6f,stream);
-      recavsr::cross_attention(x.k.as<bf16>(),FB(p+"cross_k"),FB(p+"cross_v"),x.b.as<bf16>(),M,stream);
+      if(use_warp_attention)recavsr::cross_attention_warp(x.k.as<bf16>(),FB(p+"cross_k"),FB(p+"cross_v"),x.b.as<bf16>(),M,stream);else recavsr::cross_attention(x.k.as<bf16>(),FB(p+"cross_k"),FB(p+"cross_v"),x.b.as<bf16>(),M,stream);
       linear(x.b.as<bf16>(),B(p+"attn2.to_out.0.weight"),B(p+"attn2.to_out.0.bias"),x.o.as<bf16>(),M,3072,3072);
       recavsr::add_residual(x.q.as<bf16>(),x.o.as<bf16>(),(int64_t)M*3072,stream);
       recavsr::layer_norm(x.q.as<bf16>(),nullptr,nullptr,mod+4*3072,mod+3*3072,x.o.as<bf16>(),M,3072,1e-6f,stream);
@@ -180,7 +180,7 @@ public:
     recavsr::LocalAttentionParams ap{};ap.q=out;ap.current_k=k;ap.current_v=v;ap.out=q;ap.past_k=decoder_prerope?gu:cachek;ap.past_v=cachev;
     if(!decoder_prerope){ap.decoder_cos=rope_cos;ap.decoder_sin=rope_sin;}
     ap.height=60;ap.width=80;ap.query_frames=tokens/4800;ap.past_capacity=past;ap.heads=8;ap.kv_heads=2;ap.dim=64;ap.window_h=24;ap.window_w=24;
-    recavsr::local_attention(ap,stream);
+    if(use_warp_attention)recavsr::local_attention_warp(ap,stream);else recavsr::local_attention(ap,stream);
     if(!decoder_prerope)CK(cudaMemcpyAsync(cachek,k,curbytes,cudaMemcpyDeviceToDevice,stream));CK(cudaMemcpyAsync(cachev,v,curbytes,cudaMemcpyDeviceToDevice,stream));
     linear(q,B(p+"attention.output.weight"),B(p+"attention.output.bias"),out,tokens,512,512);recavsr::add_residual(hidden,out,(int64_t)tokens*512,stream);
     recavsr::rms_norm(hidden,F(p+"feed_forward_norm.weight"),norm,tokens,512,1e-5f,stream);
@@ -245,16 +245,16 @@ public:
 
 int main(int argc,char**argv){
   try{
-    fs::path pack,out,latentOut,debug;int warmups=2,runs=3;bool stream_weights=false,prerope=true;std::string report;
-    for(int i=1;i<argc;i++){std::string a=argv[i];if(a=="--pack")pack=argv[++i];else if(a=="--output")out=argv[++i];else if(a=="--latents-output")latentOut=argv[++i];else if(a=="--debug-prefix")debug=argv[++i];else if(a=="--stream-weights")stream_weights=true;else if(a=="--no-decoder-prerope")prerope=false;else if(a=="--warmups")warmups=std::stoi(argv[++i]);else if(a=="--runs")runs=std::stoi(argv[++i]);else if(a=="--report")report=argv[++i];else throw std::runtime_error("unknown arg "+a);}
+    fs::path pack,out,latentOut,debug;int warmups=2,runs=3;bool stream_weights=false,prerope=true,warp_attention=false;std::string report;
+    for(int i=1;i<argc;i++){std::string a=argv[i];if(a=="--pack")pack=argv[++i];else if(a=="--output")out=argv[++i];else if(a=="--latents-output")latentOut=argv[++i];else if(a=="--debug-prefix")debug=argv[++i];else if(a=="--stream-weights")stream_weights=true;else if(a=="--no-decoder-prerope")prerope=false;else if(a=="--warp-attention")warp_attention=true;else if(a=="--warmups")warmups=std::stoi(argv[++i]);else if(a=="--runs")runs=std::stoi(argv[++i]);else if(a=="--report")report=argv[++i];else throw std::runtime_error("unknown arg "+a);}
     if(pack.empty()||out.empty())throw std::runtime_error("usage: --pack DIR --output RGB [--warmups 2 --runs 3 --report JSON]");
     if(fs::exists(out))throw std::runtime_error("output exists");if(!report.empty()&&fs::exists(report))throw std::runtime_error("report exists");if(!latentOut.empty()&&fs::exists(latentOut))throw std::runtime_error("latent output exists");std::vector<fs::path> runPaths;for(int r=0;r<runs;r++){fs::path rp=out.parent_path()/(out.stem().string()+".run"+std::to_string(r+1)+out.extension().string());if(fs::exists(rp))throw std::runtime_error("run output exists");runPaths.push_back(rp);}cudaDeviceProp prop{};CK(cudaGetDeviceProperties(&prop,0));
-    auto t0=std::chrono::steady_clock::now();Executor ex(pack,stream_weights,prerope);if(!debug.empty())ex.set_debug(debug);sync();double load=std::chrono::duration<double>(std::chrono::steady_clock::now()-t0).count();
+    auto t0=std::chrono::steady_clock::now();Executor ex(pack,stream_weights,prerope,warp_attention);if(!debug.empty())ex.set_debug(debug);sync();double load=std::chrono::duration<double>(std::chrono::steady_clock::now()-t0).count();
     std::vector<uint8_t>host(61ull*960*1280*3);std::vector<Result>all;
     for(int i=0;i<warmups+runs;i++){Result r=ex.run(host.data());std::printf("%s %d loop=%.6f prep=%.6f dit=%.6f dec+read=%.6f\n",i<warmups?"warmup":"steady",i+1,r.loop,r.prep,r.dit,r.dec);if(i>=warmups){std::ofstream rf(runPaths[i-warmups],std::ios::binary);rf.write((char*)host.data(),host.size());rf.close();}all.push_back(r);}
     std::ofstream f(out,std::ios::binary);f.write((char*)host.data(),host.size());f.close();
     if(!latentOut.empty()){if(fs::exists(latentOut))throw std::runtime_error("latent output exists");std::vector<float> lv(16ull*48*60*80);ex.copy_latents(lv.data());std::ofstream lf(latentOut,std::ios::binary);lf.write((char*)lv.data(),lv.size()*4);}
-    if(!report.empty()){std::ofstream j(report);j<<"{\n  \"device\": \""<<prop.name<<"\",\n  \"stream_weights\": "<<(stream_weights?"true":"false")<<",\n  \"decoder_prerope\": "<<(prerope?"true":"false")<<",\n  \"cc\": \""<<prop.major<<"."<<prop.minor<<"\",\n  \"load_s\": "<<load<<",\n  \"allocator_bytes\": "<<ex.allocated()<<",\n  \"runs\": [\n";
+    if(!report.empty()){std::ofstream j(report);j<<"{\n  \"device\": \""<<prop.name<<"\",\n  \"stream_weights\": "<<(stream_weights?"true":"false")<<",\n  \"decoder_prerope\": "<<(prerope?"true":"false")<<",\n  \"warp_attention\": "<<(warp_attention?"true":"false")<<",\n  \"cc\": \""<<prop.major<<"."<<prop.minor<<"\",\n  \"load_s\": "<<load<<",\n  \"allocator_bytes\": "<<ex.allocated()<<",\n  \"runs\": [\n";
       for(size_t i=0;i<all.size();i++){auto&r=all[i];j<<"    {\"warmup\": "<<(i<(size_t)warmups?"true":"false")<<", \"loop_s\": "<<r.loop<<", \"prep_s\": "<<r.prep<<", \"dit_s\": "<<r.dit<<", \"dit_steps_s\": [";for(size_t z=0;z<r.dit_steps.size();z++){if(z)j<<",";j<<r.dit_steps[z];}j<<"], \"decoder_readback_s\": "<<r.dec<<"}"<<(i+1<all.size()?",":"")<<"\n";}j<<"  ]\n}\n";}
     return 0;
   }catch(const std::exception&e){std::fprintf(stderr,"ERROR: %s\n",e.what());return 2;}

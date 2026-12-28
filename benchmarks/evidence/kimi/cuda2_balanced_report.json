@@ -1,0 +1,16 @@
+{
+  "device": "NVIDIA GeForce RTX 5060 Ti",
+  "stream_weights": false,
+  "decoder_prerope": false,
+  "warp_attention": true,
+  "cc": "12.0",
+  "load_s": 13.6281,
+  "allocator_bytes": 13681434160,
+  "runs": [
+    {"warmup": true, "loop_s": 13.7414, "prep_s": 1.32241, "dit_s": 9.73505, "dit_steps_s": [4.00402,1.12732,1.13712,1.15032,1.15334,1.16293], "decoder_readback_s": 2.68394},
+    {"warmup": true, "loop_s": 13.3807, "prep_s": 1.1099, "dit_s": 9.64247, "dit_steps_s": [3.91098,1.12757,1.13693,1.15031,1.15368,1.16301], "decoder_readback_s": 2.62832},
+    {"warmup": false, "loop_s": 13.2763, "prep_s": 1.01069, "dit_s": 9.6338, "dit_steps_s": [3.89797,1.12814,1.13751,1.15117,1.15459,1.16442], "decoder_readback_s": 2.63183},
+    {"warmup": false, "loop_s": 14.0764, "prep_s": 1.31046, "dit_s": 10.1288, "dit_steps_s": [4.24704,1.26805,1.14019,1.15248,1.15583,1.16523], "decoder_readback_s": 2.63713},
+    {"warmup": false, "loop_s": 13.7219, "prep_s": 1.31347, "dit_s": 9.74673, "dit_steps_s": [3.9996,1.13048,1.14018,1.15357,1.15651,1.16638], "decoder_readback_s": 2.66174}
+  ]
+}

@@ -1,0 +1,232 @@
+[
+  {
+    "name": "gemm.spv",
+    "bytes": 25912,
+    "sha256": "5436f64210ff80139d6982bac903cedea86e8fc34b822f53ed1b2f34fc0bfbe2"
+  },
+  {
+    "name": "epilogue.spv",
+    "bytes": 23188,
+    "sha256": "b5ba719ef104cdaf42e5dbcc02bd97bcf756f0824870b75180ad1c3a119f3ae1"
+  },
+  {
+    "name": "pointwise.spv",
+    "bytes": 24120,
+    "sha256": "a9fabb2ad48f8806f07cbda52a20c0fabdd56a1128d427c95e7c219f656295c8"
+  },
+  {
+    "name": "norm.spv",
+    "bytes": 31444,
+    "sha256": "7ed9489c21b15187d441688ff380b184fc10d185e0429dee26ed41a53c313ed6"
+  },
+  {
+    "name": "prepare_dit_qkv.spv",
+    "bytes": 27016,
+    "sha256": "8462b99df6e6543945c08c5d6636dfc6e3378602913dc3fba479db844b924ea3"
+  },
+  {
+    "name": "attention_dit.spv",
+    "bytes": 29496,
+    "sha256": "8baeb3e96db1a2210a3823cbf2f5cd486c586f15eff1770d0e08e792e6cdaaa0"
+  },
+  {
+    "name": "attention_flash.spv",
+    "bytes": 33624,
+    "sha256": "97bc38789563a77ae247bcb755cfe731f5b8f6e3469397dca74c47b9d546d1bb"
+  },
+  {
+    "name": "cross.spv",
+    "bytes": 21988,
+    "sha256": "43a21db380c645b96cdc46b18315024cc5e4ebb1a2947ddc0db4b880428dc764"
+  },
+  {
+    "name": "preprocess.spv",
+    "bytes": 15100,
+    "sha256": "c3fd710616733c3d728659636f670935094de1c01c18e95b0310ad60857e6742"
+  },
+  {
+    "name": "im2col.spv",
+    "bytes": 16768,
+    "sha256": "b27739c3196169ffe30969e05338c0a04df433eea9b02a485a6afbee31ce5273"
+  },
+  {
+    "name": "patch.spv",
+    "bytes": 17552,
+    "sha256": "ccd0fd24dab3d3e06fc9377ee51bd73e6347dfc125e6553a98b2ebf7c3b9fad9"
+  },
+  {
+    "name": "flash_prepare.spv",
+    "bytes": 23736,
+    "sha256": "a286fc4b29a400a5056fe95c1467e28b694494b4b1a13019f135326561b755f7"
+  },
+  {
+    "name": "finish_decoder.spv",
+    "bytes": 14076,
+    "sha256": "856f88f3c14b9b0bf4c053ab93e9ef7e94529c1c9d33912da915a16db7b0905b"
+  },
+  {
+    "name": "cache_dit.spv",
+    "bytes": 12900,
+    "sha256": "ad22ae1b5d5c86c6d74a69610bff0816f0869a8111c62d55ee3b78a360328269"
+  },
+  {
+    "name": "rope.spv",
+    "bytes": 25300,
+    "sha256": "7466e00e58bfdee67fa256f7d150cc67c1d0a851cff12705d9065cfe833ef379"
+  },
+  {
+    "name": "swiglu.spv",
+    "bytes": 18352,
+    "sha256": "234a85b70b66c35ae6dde885f601fe9349f85559becdbdde00bffb70b01dbd23"
+  },
+  {
+    "name": "attention_dit_warp.spv",
+    "bytes": 73444,
+    "sha256": "7b6b0197059bdb12fba8a50d432be7fb06215f646a1d8c51cdf04e9011befbe6"
+  },
+  {
+    "name": "attention_flash_warp.spv",
+    "bytes": 33624,
+    "sha256": "97bc38789563a77ae247bcb755cfe731f5b8f6e3469397dca74c47b9d546d1bb"
+  },
+  {
+    "name": "cross_fast.spv",
+    "bytes": 49228,
+    "sha256": "161d38c1e359b094c5ada6a4e8cf1488a9d7ba157f397e1dd48054a0eb8cc883"
+  },
+  {
+    "name": "gemmf_11_0.spv",
+    "bytes": 37620,
+    "sha256": "7fe20c849f1f97ef9bfed0c514ddde3f190eb0699c6c8d72731e4a53296c44f3"
+  },
+  {
+    "name": "gemmf_11_1.spv",
+    "bytes": 37620,
+    "sha256": "ce79622fe00cc1e9e6f1c32df2901468fd189eca57ea82c7211d07578f7cb6aa"
+  },
+  {
+    "name": "gemmf_11_2.spv",
+    "bytes": 37620,
+    "sha256": "a211ad2f88290dfe9bf00ff70109ba418b6ef10cf09326afcb4fcc14a76b051f"
+  },
+  {
+    "name": "gemmf_13_0.spv",
+    "bytes": 37620,
+    "sha256": "4c1d4b753c63a245c0a527011e54ff7565d58aab77f886b9d756895ab3852476"
+  },
+  {
+    "name": "gemmf_13_1.spv",
+    "bytes": 37620,
+    "sha256": "79752066037e81443dd3130205c9652de85536b6e48c7f344ca75e80fe69a09e"
+  },
+  {
+    "name": "gemmf_13_2.spv",
+    "bytes": 37620,
+    "sha256": "3b2b04e6e23abd5ccf13e1a161092ab94ae0cda603384ac50a1435742dc87d42"
+  },
+  {
+    "name": "gemmf_15_0.spv",
+    "bytes": 37620,
+    "sha256": "70459135bbe7a4e1e1fa95baaffaa3d86b9b12aa02275a3c97d3200533b1acc0"
+  },
+  {
+    "name": "gemmf_15_1.spv",
+    "bytes": 37620,
+    "sha256": "753a7ca3243a060b39316cad4762a103ca136fdd28e5064ed2038ac0d80e854e"
+  },
+  {
+    "name": "gemmf_15_2.spv",
+    "bytes": 37620,
+    "sha256": "1f7df25ff1564848c2768561c14ff27704c15f56f10f6630cd794cf3e00b21c1"
+  },
+  {
+    "name": "gemmf_21_0.spv",
+    "bytes": 37620,
+    "sha256": "31a3398f2165fedde7a417fbe8bba3c3cd5d43d2b002e5dd5d1a995c0082e7b2"
+  },
+  {
+    "name": "gemmf_21_1.spv",
+    "bytes": 37620,
+    "sha256": "0dec813daaea86d606f5bba789e4b5331dc5fc038bcc815856714a6fa6de50cc"
+  },
+  {
+    "name": "gemmf_21_2.spv",
+    "bytes": 37620,
+    "sha256": "569a1ac4ea8a5509a7083aa26631fb14703dee7fbf4682004b9a7aa72ca82201"
+  },
+  {
+    "name": "gemmf_22_0.spv",
+    "bytes": 37620,
+    "sha256": "711abbcb96c07f5bde8057e7bc7ff7ac10577192584044fdc32d372d6ade339d"
+  },
+  {
+    "name": "gemmf_22_1.spv",
+    "bytes": 37620,
+    "sha256": "de8046a91dea94b63aeacfae8a995d18b2c6b5c7f4bae2e2d4ba4ce16d0334e5"
+  },
+  {
+    "name": "gemmf_22_2.spv",
+    "bytes": 37620,
+    "sha256": "371f24f00691ee0e74e5576b2d17886f398099aaca0495920b9949ee3dd2589c"
+  },
+  {
+    "name": "gemmf_23_0.spv",
+    "bytes": 37620,
+    "sha256": "fa4924c6602aac0530a25a7b8c5e0904a72b4223fb081e54afd5b28d6c0b9a19"
+  },
+  {
+    "name": "gemmf_23_1.spv",
+    "bytes": 37620,
+    "sha256": "b526008f2107bf37cd4d70a4d9f27dce6628ce0fa251a93fedc8261ba2ebfe40"
+  },
+  {
+    "name": "gemmf_23_2.spv",
+    "bytes": 37620,
+    "sha256": "506c84af0a6e69685120a9f5a5e673473809ca4edc33a987156e96ae1009ac88"
+  },
+  {
+    "name": "gemmf_26_0.spv",
+    "bytes": 37620,
+    "sha256": "89047b1a9126e488847d3b17f9f161182d89db1843f81c4262dd6d5e65bcf518"
+  },
+  {
+    "name": "gemmf_26_1.spv",
+    "bytes": 37620,
+    "sha256": "02aef15440b8b0cc02b373a29357e10ff40c68f750e6cf701eadbf237295ceff"
+  },
+  {
+    "name": "gemmf_26_2.spv",
+    "bytes": 37620,
+    "sha256": "710b18e1eecc9d71b0d22452f4e4905d8b81ca8b90c271ba361ff77f2e51db30"
+  },
+  {
+    "name": "gemmf_27_0.spv",
+    "bytes": 37620,
+    "sha256": "403bcfdbf09384f9d65cf13cfd4dd448fd884448c5fd1f7e4ab4d3633b82c856"
+  },
+  {
+    "name": "gemmf_27_1.spv",
+    "bytes": 37620,
+    "sha256": "bd3639d93bba90e7add327d68e418488c8af4a4dc04d6485280d70602dd1d901"
+  },
+  {
+    "name": "gemmf_27_2.spv",
+    "bytes": 37620,
+    "sha256": "555de0f54270e0f24b17f0c56fd40318ab652c478ad982676df7159e4c33321a"
+  },
+  {
+    "name": "gemmf_28_0.spv",
+    "bytes": 37620,
+    "sha256": "d9b54cd4d73d3eb0e5c8a8a330912caf2ef7b2032e8a7e5cc1d0e928e29b4628"
+  },
+  {
+    "name": "gemmf_28_1.spv",
+    "bytes": 37620,
+    "sha256": "bd1c706b086c2d8d6c7fd1a79fada29d7ecad7e90b5fca733855721a316f7ea5"
+  },
+  {
+    "name": "gemmf_28_2.spv",
+    "bytes": 37620,
+    "sha256": "6bc9dc8f877171e4305cfdff7e1df8eb1fb41af74c2eae3eb24e8ee9ba5ea6a9"
+  }
+]

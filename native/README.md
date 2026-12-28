@@ -6,7 +6,7 @@
 - `common/score_output.py`: unmodified baseline quality functions and output-hash checks.
 - `common/bench_process.py`: independent NVIDIA memory and process-RSS sampling.
 - `cuda/`: complete B1 native C++/CUDA executor and unit/micro benchmarks.
-- `vulkan/`: dynamic Vulkan device probes and BF16 cooperative-matrix GEMM implementations/self-tests.
+- `vulkan/`: complete B1 native Vulkan executor, layered weight streaming, compute shaders, probes and unit tests.
 
 See `docs/原生性能与验收-kimi.md` for semantics, measured results, current Vulkan coverage and limitations. Microbenchmarks are not full-model results.
 
@@ -26,18 +26,27 @@ The release executable statically links cudart and the MSVC runtime. It does not
 
 ```powershell
 # Fast, resident BF16 DiT weights
-build\native-cuda\recavsr_cuda.exe --pack <PACK> --output <NEW.rgb> --warmups 2 --runs 3 --report <NEW.json>
+build\native-cuda\recavsr_cuda.exe --pack <PACK> --output <NEW.rgb> --warmups 2 --runs 3 --warp-attention --report <NEW.json>
 
 # Lower device memory, layer-streamed BF16 DiT weights
-build\native-cuda\recavsr_cuda.exe --pack <PACK> --output <NEW.rgb> --warmups 2 --runs 3 --stream-weights --report <NEW.json>
+build\native-cuda\recavsr_cuda.exe --pack <PACK> --output <NEW.rgb> --warmups 2 --runs 3 --stream-weights --warp-attention --report <NEW.json>
 
 # Quality-first decoder attention path
-build\native-cuda\recavsr_cuda.exe --pack <PACK> --output <NEW.rgb> --warmups 2 --runs 3 --no-decoder-prerope --report <NEW.json>
+build\native-cuda\recavsr_cuda.exe --pack <PACK> --output <NEW.rgb> --warmups 2 --runs 3 --no-decoder-prerope --warp-attention --report <NEW.json>
 ```
 
 Every steady run writes `<output>.runN.rgb`; the base output is the final steady frame set. Existing names are rejected. Use new paths for every experiment.
 
 The native plan currently targets only B1 (61 frames, 1280×960 output) and the released checkpoint. Do not pass other geometry.
+
+## Full Vulkan build and run
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native\vulkan\build_release.ps1
+recavsr_vulkan.exe --pack <PACK> --shaders <SHADERS_FULL> --output <NEW.rgb> --warmups 2 --runs 3 --report <NEW.json>
+```
+
+The RX 9060 XT full B1 implementation passes the 8 GB budget, 61-frame quality and three-run determinism gates. Its measured 26.468700 s median remains slower than the 13.868122 s speed target; see the main report for the remaining GEMM/FlashDecoder bottleneck.
 
 ## Vulkan tools
 

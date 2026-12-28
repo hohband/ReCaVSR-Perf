@@ -1,0 +1,12 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=256) in;shared float red[256];
+void main(){uint token=gl_WorkGroupID.x,tid=gl_LocalInvocationIndex;const uint C=3072,D=128;float sq=0,sk=0;
+ for(uint c=tid;c<C;c+=256){float a=float(b22.x[token*3*C+c])+float(rb(p.u[0],p.u[1]+c));float b=float(b22.x[token*3*C+C+c])+float(rb(p.u[0],p.u[1]+C+c));sq+=a*a;sk+=b*b;}
+ red[tid]=sq;barrier();for(int d=128;d>0;d>>=1){if(tid<d)red[tid]+=red[tid+d];barrier();}float qs=inversesqrt(red[0]/C+1e-6);barrier();red[tid]=sk;barrier();for(int d=128;d>0;d>>=1){if(tid<d)red[tid]+=red[tid+d];barrier();}float ks=inversesqrt(red[0]/C+1e-6);uint si=token%p.u[8];
+ for(uint c=tid;c<C;c+=256){uint d=c%D;float a=(float(b22.x[token*3*C+c])+float(rb(p.u[0],p.u[1]+c)))*qs*rf(p.u[2],p.u[3]+c);float b=(float(b22.x[token*3*C+C+c])+float(rb(p.u[0],p.u[1]+C+c)))*ks*rf(p.u[4],p.u[5]+c);uint cp=c-d+(d^1);
+  float ap=(float(b22.x[token*3*C+cp])+float(rb(p.u[0],p.u[1]+cp)))*qs*rf(p.u[2],p.u[3]+cp);float bp=(float(b22.x[token*3*C+C+cp])+float(rb(p.u[0],p.u[1]+C+cp)))*ks*rf(p.u[4],p.u[5]+cp);float sign=(d&1)!=0?1.:-1.;
+  a=a*rf(7,p.u[6]+si*D+d)+ap*rf(7,p.u[7]+si*D+d)*sign;b=b*rf(7,p.u[6]+si*D+d)+bp*rf(7,p.u[7]+si*D+d)*sign;
+  b24.x[token*C+c]=bfloat16_t(a);b25.x[token*C+c]=bfloat16_t(b);b26.x[token*C+c]=bfloat16_t(float(b22.x[token*3*C+2*C+c])+float(rb(p.u[0],p.u[1]+2*C+c)));}
+}

@@ -1,0 +1,5 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=256) in;
+void main(){uint i=gl_GlobalInvocationID.x,step=p.u[0],frames=step==0?1:4;if(i>=frames*960*1280*3)return;uint c=i%3,x=(i/3)%1280,y=(i/3)/1280%960,lt=(i/3)/1280/960,st=step==0?3:lt,ot=step==0?0:(step-1)*4+1+lt,ph=y%16,pw=x%16,sp=(y/16)*80+x/16,pc=c*256+ph*16+pw;float v=clamp(float(b26.x[(st*4800+sp)*768+pc]),-1.,1.);u20.x[(ot*960*1280+y*1280+x)*3+c]=uint8_t(clamp(int(roundEven((v+1)*127.5)),0,255));}

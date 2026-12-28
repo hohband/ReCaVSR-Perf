@@ -1,0 +1,11 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=256) in;shared float red[256];
+void main(){uint row=gl_WorkGroupID.x,tid=gl_LocalInvocationIndex,C=p.u[12];float eps=uintBitsToFloat(p.u[14]),sum=0;
+ if(p.u[13]<=1){for(uint c=tid;c<C;c+=256)sum+=float(rb(p.u[0],p.u[1]+row*C+c));red[tid]=sum;barrier();for(int d=128;d>0;d>>=1){if(tid<d)red[tid]+=red[tid+d];barrier();}float mean=red[0]/C;barrier();sum=0;
+  for(uint c=tid;c<C;c+=256){float v=float(rb(p.u[0],p.u[1]+row*C+c))-mean;sum+=v*v;}red[tid]=sum;barrier();for(int d=128;d>0;d>>=1){if(tid<d)red[tid]+=red[tid+d];barrier();}float inv=inversesqrt(red[0]/C+eps);
+  for(uint c=tid;c<C;c+=256){uint ix=row*C+c;float v=(float(rb(p.u[0],p.u[1]+ix))-mean)*inv;if(p.u[13]==1)v=v*rf(p.u[2],p.u[3]+c)+rf(p.u[4],p.u[5]+c);else v=v*(1+rf(p.u[6],p.u[7]+c))+rf(p.u[8],p.u[9]+c);wb(p.u[10],p.u[11]+ix,bfloat16_t(v));}
+ }else{for(uint c=tid;c<C;c+=256){float v=float(rb(p.u[0],p.u[1]+row*C+c));sum+=v*v;}red[tid]=sum;barrier();for(int d=128;d>0;d>>=1){if(tid<d)red[tid]+=red[tid+d];barrier();}float sc=inversesqrt(red[0]/C+eps);
+  for(uint c=tid;c<C;c+=256){uint ix=row*C+c;float v=float(rb(p.u[0],p.u[1]+ix))*sc*rf(p.u[2],p.u[3]+c);if(p.u[13]==3)v=silu(float(bfloat16_t(v)));wb(p.u[10],p.u[11]+ix,bfloat16_t(v));}}
+}

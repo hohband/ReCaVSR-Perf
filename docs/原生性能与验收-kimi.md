@@ -108,37 +108,59 @@ AMD 传输后的 weights/fixed/input 哈希与 win-home 一致，传输不计入
 | E20 | Pack staging 异步复制 | 跨进程权重损坏、质量失败；定位到 pinned buffer 覆盖竞态 | 全部作废并改为逐 chunk 同步复制后重新验收 |
 | E21 | staging 低显存流式 | 约 90.3 s，5,346 MiB | 功能正确但同步开销大 |
 | E22 | 页锁定主机权重 + 直接层 H2D | 24.3055 s，5,346 MiB，主机约 9.39 GB | 采纳为最低显存配置 |
+| E23 | CUDA fragment-warp local softmax | prefix 105.9→55.1 ms，body+6 49.5→25.5 ms | 采纳 |
+| E24 | CUDA fragment-warp cross-attention | prefix 16.6→3.05 ms，body 6.6→1.1 ms | 采纳；完整 CUDA 13.2326 s |
+| E25 | Vulkan 完整主机图与 16 个基础着色器 | 首版 76.5 s，逐层修复 Q/hidden 冲突后质量通过 | 采纳并继续优化 |
+| E26 | RDNA 矩阵数组 direct-softmax | 驱动 pipeline 编译崩溃 | 改为独立标量矩阵对象 |
+| E27 | Vulkan 256-query 分批 Q + fragment softmax | DiT attention 约 3.67 s | 采纳 |
+| E28 | Vulkan 分层 staging + 每 5 层提交 | DiT 32.6→22.37 s（当时组合） | 采纳 |
+| E29 | Vulkan buffer 特化 + bf16vec4 GEMM | 总时间约 31.8→27.6 s | 采纳 |
+| E30 | Vulkan 64×256 GEMM | 29.51 s，慢于 27.62 s | 回退 |
+| E31 | direct FlashDecoder attention | 最快约 2.8 s，但完整质量未过门禁 | 回退到高质量旧路径 |
+| E32 | 双 layer 预取 | 无可确认净收益，额外约 290 MiB | 回退 |
+| E33 | 直接全局 GEMM | `VK_ERROR_DEVICE_LOST` | 回退到 shared+fused GEMM |
+| E34 | Vulkan 融合 BF16 epilogue + cross-fast | 最终正确候选 26.4687 s | 采纳；AMD 速度仍未达标 |
 
 完整原始版本日志保留在独立实验目录，Git 只收小型摘要和最终证据。
 
 ## 7. 最终 CUDA 实测与 Pareto 前沿
 
-| 配置 | 稳态中位 | 外部显存峰值 | 分配器 | 主机内存 | PSNR-Y / SSIM-Y | 确定性 |
-| --- | ---: | ---: | ---: | ---: | --- | --- |
-| A 最快（resident + prerope） | **20.2108 s**（19.5795–20.5231） | 13,352 MiB | 13,681,434,160 B | 417 MiB | 44.0677 / 0.995385 | 两进程 6 轮同哈希 |
-| B 最低显存（pinned stream） | **24.3055 s**（23.6296–24.3252） | **5,346 MiB** | **5,282,633,264 B** | 9,391 MiB（含 9.41 GB pinned 权重） | 44.0677 / 0.995385 | 3 轮同哈希 |
-| C 推荐均衡/质量优先（no-prerope） | **20.5007 s**（20.0937–20.5200） | 13,352 MiB | 13,681,434,160 B | 417 MiB | **45.8213 / 0.996759** | 3 轮同哈希 |
+| 配置 | 稳态中位 | 外部显存峰值 | 主机内存 | PSNR-Y / SSIM-Y | 确定性 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| A 最快（warp local+cross，resident） | **13.232605 s**（12.8330–13.2618） | 13,356 MiB | 418 MiB | 44.0362 / 0.995374 | 两进程 6 轮同哈希 |
+| B 最低显存（warp + pinned stream） | **17.645148 s**（17.0523–17.6619） | **5,353 MiB** | 9,392 MiB | 44.0362 / 0.995374 | 3 轮同哈希 |
+| C 推荐均衡/质量优先（warp + no-prerope） | **13.721935 s**（13.2763–14.0764） | 13,356 MiB | 418 MiB | **45.7823 / 0.996746** | 3 轮同哈希 |
 
-- 最快配置 RGB SHA-256：`524072ebfb230e05beb10c571116388110585cc35f0ff00b698ed13fdc0e541f`。
-- 均衡配置 RGB SHA-256：`32b9ad6c84d0cf29942d05e9e4c7330a88f9dae6f8b7dd11baf58b537f35ae4c`。
-- 最快配置相对本次 TensorRT FP16（13.8681 s）吞吐比 **0.686×**，相对 PyTorch（12.6137 s）为 **0.624×**。**未达到超过 TensorRT FP16 的目标，不能宣称速度达标。**
-- 低显存每轮流式权重 H2D 为 52,130,488,320 B；页锁定主机权重为 9,409,207,552 B。它降低的是设备显存，不是消除权重存储。
-- 逐帧均值/最小值/最差帧与全部 61 帧数据见 `cuda_fast_quality.json`、`cuda_lowmem_quality.json`、`cuda_balanced_quality.json`。三者的最差 PSNR-Y 均在第 14 帧；均衡配置最低 PSNR-Y 37.6304、最低 SSIM-Y 0.985696（第 26 帧），RGB-PSNR 均值 45.3709、最低 37.4477（第 14 帧）。
-- 在仅含 `C:\\Windows\\system32;C:\\Windows` 的 PATH 下完整推理通过，输出与最快配置同哈希；dumpbin 仅 `KERNEL32.dll`。
-- 最终 MP4：`E:\\ReCaVSR_kimi_01\\final_cuda_B1.mp4`，61 帧、25 fps、libx264 CRF18/medium，编码 4.063 s。
+- A/B RGB SHA-256：`63882858fff21cac0ad41e1abac84c0495ad3bcb447ffebb23e2072d377223cd`。
+- C RGB SHA-256：`fa15e229923ce38b98cb894d4019d2ca3d5340e047b2071028098acf609a2467`。
+- A 相对本次 TensorRT FP16（13.868122 s）加速 **1.048×**，达到并超过速度目标；C 也有约 **1.011×** 加速。
+- B 每轮流式权重 H2D 为 52,130,488,320 B，主机页锁定权重为 9,409,207,552 B。
+- A 的主要突破是 WMMA fragment 内直接 warp softmax：local attention prefix 约 105.9→55.1 ms，cross-attention prefix 约 16.6→3.05 ms；完整稳态从上轮 20.21 s 降到 13.23 s。
+- 全部 61 帧逐帧指标见 `cuda2_fast_quality.json`、`cuda2_lowmem_quality.json`、`cuda2_balanced_quality.json`。
+- A 速度最优，B 设备显存独立最优，C 以约 0.49 s 的代价换取更高质量，三者都有独立 Pareto 价值。
 
-这些配置构成当前有限实测前沿：A 速度最优，B 设备显存独立最优，C 以约 0.29 s 的代价换取更高质量。没有将其他未验证版本列入前沿。
+## 8. 完整 AMD Vulkan 实测
 
-## 8. Vulkan 状态与实现约束
+完整自写 Vulkan 主机图和计算着色器已在真实 RX 9060 XT 跑通 B1，并完成 2 次预热和 3 次正式稳态：
 
-已完成真实 AMD 探测、权重包部署和两类 BF16 cooperative-matrix GEMM 自检：
+| 指标 | 实测 |
+| --- | ---: |
+| 正式三轮 | 26.449969 / 26.468700 / 26.483091 s |
+| 稳态中位 / FPS | **26.468700 s / 2.3045 fps** |
+| 程序设备分配 | 6,885,106,432 B |
+| 外部 dedicated/local 峰值 | 6,931,189,760 B |
+| heap budget / 最小预算余量 | 7,403,888,128 B / 约 472.7 MiB |
+| 主机 WorkingSet 峰值 | 18,959,392,768 B（含独立权重包与分层 staging） |
+| PSNR-Y / SSIM-Y | **45.8523 / 0.996785** |
+| RGB SHA-256 | `a598a3603e3c955cf97fc9ec51e7413392e7b34362cbdff9f5706aa0944d4bb7`（三轮一致） |
 
-- 16×16×16 基础 GEMM：最大误差 `1.19e-7`。
-- 64×128/K=64、8 wave64、约 27 KiB LDS 的生产 tile：最大误差 `2.38e-7`。
-- 大 GEMM 使用 FP32 scratch 输出，随后独立 BF16 epilogue，避免超过 32 KiB LDS。
-- 计划采用前段/FlashDecoder 常驻 + 最大 DiT 单层工作区，避免 9.41 GB 权重要求常驻 8 GB 显存。
-
-这些是**算子正确性证据，不是完整 B1 成绩**。完整 Vulkan 主机图、逐层数值验收和正式性能数据在对应证据文件存在之前不得宣称完成。
+- 运行时只动态加载 Vulkan loader/AMD 驱动，dumpbin 仅 `KERNEL32.dll`；不依赖 PyTorch、ORT、DirectML、TensorRT、ROCm 或第三方 GEMM/Attention 库。
+- 主机图包含完整 6 次 DiT、16 次 decoder step、静态 KV/recycle/RoPE、视频预处理和 RGB 回读。
+- 设备只保留前段、FlashDecoder 和最大 DiT 单层权重；全部 30 层主机 staging 初始化一次，每 5 层一批提交。
+- 生产优化包括 BF16 cooperative matrix、buffer/向量特化 GEMM、融合 BF16 epilogue、256-query fragment-softmax DiT、快速 cross-attention。
+- 逐层诊断修复了 DiT Q/hidden buffer 冲突；第 0 层 self/cross/FFN 均与基线逐层对齐后才接受完整结果。
+- **8 GB、完整帧数、质量和确定性目标已达到；26.4687 s 仍慢于 13.868 s 目标，AMD 速度目标尚未完成。**
+- 完整证据：`vulkan_final_report.json`、`vulkan_final_quality.json`、`vulkan_external_memory.json`、`vulkan_final_hashes.txt`。
 
 ## 9. 复现
 
@@ -152,13 +174,21 @@ python native\common\pack_weights.py --fixed-only  --model-dir <CHECKPOINTS> --o
 python native\common\pack_weights.py --input-only  --model-dir <CHECKPOINTS> --output-dir <NEW_PACK_DIR>
 
 # 最快：BF16 权重常驻
-build\native-cuda\recavsr_cuda.exe --pack <PACK> --output <NEW.rgb> --warmups 2 --runs 3 --report <NEW.json>
+build\native-cuda\recavsr_cuda.exe --pack <PACK> --output <NEW.rgb> --warmups 2 --runs 3 --warp-attention --report <NEW.json>
 
 # 低显存：逐层流式权重
-build\native-cuda\recavsr_cuda.exe --pack <PACK> --output <NEW.rgb> --warmups 2 --runs 3 --stream-weights --report <NEW.json>
+build\native-cuda\recavsr_cuda.exe --pack <PACK> --output <NEW.rgb> --warmups 2 --runs 3 --stream-weights --warp-attention --report <NEW.json>
 
 # 原始指标和确定性
 python native\common\score_output.py <RUN1.rgb> <RUN2.rgb> <RUN3.rgb> --gate --json-out <NEW.json>
+```
+
+### 完整 Vulkan 构建与 AMD 运行
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native\vulkan\build_release.ps1
+# 将 recavsr_vulkan.exe、shaders_full\ 和模型包部署到 AMD 专用目录后：
+recavsr_vulkan.exe --pack <PACK> --shaders <SHADERS_FULL> --output <NEW.rgb> --warmups 2 --runs 3 --report <NEW.json>
 ```
 
 ### Vulkan 工具自检
@@ -175,4 +205,9 @@ recavsr_vulkan_gemm_selftest.exe gemm_selftest.spv
 - 当前原生计划固定 B1 几何和 released checkpoint；B0/B2/B3 需要相应静态计划，不支持任意动态分辨率。
 - B1 总 latent 数小于 22，DiT 预旋转缓存使用该固定时间原点；更长视频需恢复滚动原点时的重旋转路径。
 - 不把微基准当作端到端成绩，不把 NVIDIA Vulkan 结果当作 AMD 结果，不把未实现的配置列为 Pareto 入选项。
-- 优化结果是有限实测前沿，不是数学意义的全局最优。
+- AMD 剩余瓶颈是共享/特化 GEMM 与高质量 FlashDecoder attention；直接全局 GEMM 和未通过质量的 direct-flash 候选均已回退，不能用于成绩。
+## 11. 最终交付包
+
+- `build/kimi-b1-win64-v3.zip`
+- SHA-256：`3e4def83b43e450286c55cb52df7b7ef083a8630b0eefef41f4591d9558bd320`
+- 62 个成员，ZIP 完整性及全部内部文件哈希已验证；包含完整 CUDA/Vulkan EXE、生产 SPIR-V、运行脚本和许可，不包含原始权重或可再生模型包。

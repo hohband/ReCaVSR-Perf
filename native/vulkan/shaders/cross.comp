@@ -1,0 +1,12 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x=64) in;shared bfloat16_t q[16*128],k[16*128],v[16*128],prob[16*16];shared float score[16*16],acc[16*128],mv[16],lv[16];
+void main(){int lane=int(gl_LocalInvocationIndex),D=128,H=24,m0=int(gl_WorkGroupID.x)*16,head=int(gl_WorkGroupID.y),tokens=int(p.u[0]);float ninf=uintBitsToFloat(0xff800000);
+ for(int i=lane;i<16*D;i+=64){int r=i/D,d=i%D;q[i]=(m0+r<tokens)?b24.x[((m0+r)*H+head)*D+d]:bfloat16_t(0);}for(int i=lane;i<16;i+=64){mv[i]=ninf;lv[i]=0;}for(int i=lane;i<16*D;i+=64)acc[i]=0;barrier();
+ for(int k0=0;k0<512;k0+=16){for(int i=lane;i<16*D;i+=64){int n=i/D,d=i%D;k[i]=b3.x[p.u[1]+((k0+n)*H+head)*D+d];v[i]=b3.x[p.u[2]+((k0+n)*H+head)*D+d];}barrier();
+  coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>sc=coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>(0.);for(int d=0;d<D;d+=16){coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>a;coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>b;coopMatLoad(a,q,d,D,gl_CooperativeMatrixLayoutRowMajor);coopMatLoad(b,k,d,D,gl_CooperativeMatrixLayoutColumnMajor);sc=coopMatMulAdd(a,b,sc);}coopMatStore(sc,score,0,16,gl_CooperativeMatrixLayoutRowMajor);barrier();
+  if(lane<16){int r=lane;float mx=mv[r];for(int n=0;n<16;n++){score[r*16+n]*=1.4426950408889634/sqrt(float(D));mx=max(mx,score[r*16+n]);}float safe=mx==ninf?0.:mx,c=mv[r]==ninf?0.:exp2(mv[r]-safe),sum=0;for(int n=0;n<16;n++){float x=exp2(score[r*16+n]-safe);prob[r*16+n]=bfloat16_t(x);sum+=x;}mv[r]=mx;lv[r]=lv[r]*c+sum;score[r*16]=c;}barrier();
+  for(int i=lane;i<16*D;i+=64){int r=i/D;acc[i]*=score[r*16];}barrier();for(int n=0;n<D;n+=16){coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>a;coopmat<bfloat16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>b;coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>c;coopMatLoad(a,prob,0,16,gl_CooperativeMatrixLayoutRowMajor);coopMatLoad(b,v,n,D,gl_CooperativeMatrixLayoutRowMajor);coopMatLoad(c,acc,n,D,gl_CooperativeMatrixLayoutRowMajor);c=coopMatMulAdd(a,b,c);coopMatStore(c,acc,n,D,gl_CooperativeMatrixLayoutRowMajor);}barrier();}
+ for(int i=lane;i<16*D;i+=64){int r=i/D,d=i%D;if(m0+r<tokens)b22.x[((m0+r)*H+head)*D+d]=bfloat16_t(acc[i]/max(lv[r],1e-20));}
+}

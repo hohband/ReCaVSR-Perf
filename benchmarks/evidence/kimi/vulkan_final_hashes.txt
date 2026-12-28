@@ -1,0 +1,17 @@
+
+
+Algorithm : SHA256
+Hash      : A598A3603E3C955CF97FC9EC51E7413392E7B34362CBDFF9F5706AA0944D4BB7
+Path      : C:\recavsr_kimi_01\vk_release.run1.rgb
+
+Algorithm : SHA256
+Hash      : A598A3603E3C955CF97FC9EC51E7413392E7B34362CBDFF9F5706AA0944D4BB7
+Path      : C:\recavsr_kimi_01\vk_release.run2.rgb
+
+Algorithm : SHA256
+Hash      : A598A3603E3C955CF97FC9EC51E7413392E7B34362CBDFF9F5706AA0944D4BB7
+Path      : C:\recavsr_kimi_01\vk_release.run3.rgb
+
+Algorithm : SHA256
+Hash      : D2B795748D27DBA0A95DC1BB733B051CE58F0EC25F4EFD5F85EEBD011C563AD4
+Path      : C:\recavsr_kimi_01\recavsr_vulkan_release.exe
