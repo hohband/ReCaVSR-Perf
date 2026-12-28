@@ -34,8 +34,22 @@ targets:
         buildPhase: resources
     info:
       path: Info.plist
+      properties:
+        CFBundleDisplayName: FrameSharp
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        NSPhotoLibraryAddUsageDescription: FrameSharp needs access to your photo library to save enhanced photos and videos.
+        NSPhotoLibraryUsageDescription: FrameSharp needs access to your photo library to import and save photos and videos.
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities:
+          - arm64
+          - metal
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
     entitlements:
       path: ReCaVSR.entitlements
+      properties:
+        com.apple.developer.kernel.increased-memory-limit: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.guanzhe.framesharp
