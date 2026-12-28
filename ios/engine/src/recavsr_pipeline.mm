@@ -28,6 +28,20 @@ static double current_phys_footprint_mib() {
     return -1.0;
 }
 
+static bool commit_and_check(id<MTLCommandBuffer> cmd, const char* tag) {
+    [cmd commit];
+    [cmd waitUntilCompleted];
+    if (cmd.status != MTLCommandBufferStatusCompleted) {
+        NSError* err = cmd.error;
+        std::fprintf(stderr, "[metal] ERROR in %s: status=%ld err=%s\n",
+                     tag ? tag : "?",
+                     long(cmd.status),
+                     err ? [[err localizedDescription] UTF8String] : "(none)");
+        return false;
+    }
+    return true;
+}
+
 struct RecaVSRContext {
     id<MTLDevice> device = nil;
     id<MTLCommandQueue> queue = nil;
@@ -103,7 +117,7 @@ struct RecaVSRContext {
     std::vector<id<MTLBuffer>> dit_k_cache;
     std::vector<id<MTLBuffer>> dit_v_cache;
     std::vector<uint32_t> dit_kv_cached_frames;
-    uint32_t dit_kv_max_frames = 6; // up to 4 recent + 2 anchor latents
+    uint32_t dit_kv_max_frames = 2; // 2 recent/anchor latents (saves 420+ MiB vs 6 on 6 GB iPhones)
 
     std::atomic<bool> cancelled{false};
 };
@@ -726,6 +740,16 @@ RecaVSRStatus recavsr_trim_memory(RecaVSRContext* ctx) {
     return RECAVSR_OK;
 }
 
+void recavsr_set_video_kv_frames(RecaVSRContext* ctx, uint32_t max_frames) {
+    if (!ctx) return;
+    ctx->dit_kv_max_frames = max_frames;
+    if (max_frames == 0) {
+        std::fill(ctx->dit_k_cache.begin(), ctx->dit_k_cache.end(), nil);
+        std::fill(ctx->dit_v_cache.begin(), ctx->dit_v_cache.end(), nil);
+        std::fill(ctx->dit_kv_cached_frames.begin(), ctx->dit_kv_cached_frames.end(), 0);
+    }
+}
+
 RecaVSRStatus recavsr_reset_stream(RecaVSRContext* ctx, uint32_t padded_height, uint32_t padded_width, uint32_t seed) {
     if (!ctx) return RECAVSR_ERR_INVALID_ARG;
     if (padded_height % 32 != 0 || padded_width % 32 != 0) return RECAVSR_ERR_INVALID_ARG;
@@ -1006,8 +1030,10 @@ RecaVSRStatus recavsr_process_tiles_batch(
                         [e dispatchThreads:MTLSizeMake(cnt, 1, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
                         [e endEncoding];
                     }
-                    [cmd commit];
-                    [cmd waitUntilCompleted];
+                    if (!commit_and_check(cmd, "LQ4xProj_PatchEmbed")) {
+                        ctx->streamer.wait();
+                        return RECAVSR_ERR_METAL;
+                    }
                 }
             }
             ctx->weights.release_range(sa.file_offset, sa.byte_size);
@@ -1088,9 +1114,14 @@ RecaVSRStatus recavsr_process_tiles_batch(
             }
 
             // ----- 3A: Attention + Cross-Attention + AdaLN2 across all tile micro-batches -----
-            @autoreleasepool {
-                id<MTLCommandBuffer> cmd = [queue commandBuffer];
-                for (uint32_t b0 = 0; b0 < tile_count; b0 += L.dit_micro_batch) {
+            // Commit per micro-batch so mobile GPUs (A16/A17/A18) never hit the iOS GPU command-buffer watchdog!
+            for (uint32_t b0 = 0; b0 < tile_count; b0 += L.dit_micro_batch) {
+                @autoreleasepool {
+                    if (ctx->cancelled.load()) {
+                        ctx->streamer.wait();
+                        return RECAVSR_ERR_CANCELLED;
+                    }
+                    id<MTLCommandBuffer> cmd = [queue commandBuffer];
                     uint32_t bn = std::min(L.dit_micro_batch, tile_count - b0);
                     uint32_t BTOK = bn * TOK;
                     size_t h_off = L.hidden.offset + size_t(b0) * hidden_tile_bytes;
@@ -1231,9 +1262,11 @@ RecaVSRStatus recavsr_process_tiles_batch(
                         [e dispatchThreads:MTLSizeMake(cnt, 1, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
                         [e endEncoding];
                     }
+                    if (!commit_and_check(cmd, "DiT_3A_attn")) {
+                        ctx->streamer.wait();
+                        return RECAVSR_ERR_METAL;
+                    }
                 }
-                [cmd commit];
-                [cmd waitUntilCompleted];
             }
 
             // ----- 3B & 3C: Zero-Bubble 3-Slot Ring FFN (overlaps ffn2 pread with ffn0 chunk 0, and next-layer attn with ffn2!) -----
@@ -1272,8 +1305,10 @@ RecaVSRStatus recavsr_process_tiles_batch(
                                        A, L.dit_norm.offset, A, L.dit_ffn_chunk.offset, cm0, /*act_mode=*/1)) {
                         return RECAVSR_ERR_IO;
                     }
-                    [cmd0 commit];
-                    [cmd0 waitUntilCompleted];
+                    if (!commit_and_check(cmd0, "DiT_3B_ffn0_chunk0")) {
+                        ctx->streamer.wait();
+                        return RECAVSR_ERR_METAL;
+                    }
                 }
 
                 // Wait for ffn2 in slot[2] (already mostly/fully completed during cmd0!)
@@ -1287,7 +1322,8 @@ RecaVSRStatus recavsr_process_tiles_batch(
                     }
                 }
 
-                // Finish chunk 0's ffn2 (fused gated_res!) + remaining chunks of micro-batch 0 + all remaining micro-batches
+                // Finish micro-batch 0 (chunk 0 ffn2 + remaining chunks), then commit each subsequent micro-batch separately
+                // to stay well under the iOS GPU watchdog timeout.
                 @autoreleasepool {
                     id<MTLCommandBuffer> cmd = [queue commandBuffer];
                     if (!enc_w8_linear_gated_res(ctx, cmd, lm, ffn2_buf, ffn2_base, "ffn.net.2",
@@ -1304,7 +1340,18 @@ RecaVSRStatus recavsr_process_tiles_batch(
                             return RECAVSR_ERR_IO;
                         }
                     }
-                    for (uint32_t b0 = L.dit_micro_batch; b0 < tile_count; b0 += L.dit_micro_batch) {
+                    if (!commit_and_check(cmd, "DiT_3B_mb0")) {
+                        ctx->streamer.wait();
+                        return RECAVSR_ERR_METAL;
+                    }
+                }
+                for (uint32_t b0 = L.dit_micro_batch; b0 < tile_count; b0 += L.dit_micro_batch) {
+                    @autoreleasepool {
+                        if (ctx->cancelled.load()) {
+                            ctx->streamer.wait();
+                            return RECAVSR_ERR_CANCELLED;
+                        }
+                        id<MTLCommandBuffer> cmd = [queue commandBuffer];
                         uint32_t bn = std::min(L.dit_micro_batch, tile_count - b0);
                         uint32_t BTOK = bn * TOK;
                         size_t h_off = L.hidden.offset + size_t(b0) * hidden_tile_bytes;
@@ -1329,9 +1376,11 @@ RecaVSRStatus recavsr_process_tiles_batch(
                                 return RECAVSR_ERR_IO;
                             }
                         }
+                        if (!commit_and_check(cmd, "DiT_3B_mb")) {
+                            ctx->streamer.wait();
+                            return RECAVSR_ERR_METAL;
+                        }
                     }
-                    [cmd commit];
-                    [cmd waitUntilCompleted];
                 }
             }
 
@@ -1355,37 +1404,38 @@ RecaVSRStatus recavsr_process_tiles_batch(
                 if (!tom || !tpw || !tpb) return RECAVSR_ERR_IO;
 
                 uint32_t C48 = 48;
-                id<MTLCommandBuffer> cmd = [queue commandBuffer];
                 for (uint32_t ti = 0; ti < tile_count; ++ti) {
-                    size_t h_off = L.hidden.offset + size_t(ti) * hidden_tile_bytes;
-                    size_t lat_off = L.lat_out.offset + size_t(ti) * lat_tile_bytes;
-                    {
-                        id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
-                        [e setComputePipelineState:ctx->pso_adaln];
-                        [e setBuffer:A offset:h_off atIndex:0];
-                        [e setBuffer:sa_buf offset:tom->offset + 0ULL * D * sizeof(float) atIndex:1];
-                        [e setBuffer:sa_buf offset:tom->offset + 1ULL * D * sizeof(float) atIndex:2];
-                        [e setBuffer:A offset:L.dit_norm.offset atIndex:3];
-                        [e setBytes:&D length:4 atIndex:4]; [e setBytes:&eps_dit length:4 atIndex:5];
-                        [e dispatchThreadgroups:MTLSizeMake(TOK, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
-                        [e endEncoding];
-                    }
-                    enc_linear_f16(ctx, cmd, A, L.dit_norm.offset, sa_buf, tpw->offset, sa_buf, tpb->offset,
-                                   A, L.dit_pred.offset, TOK, 192, D);
-                    {
-                        id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
-                        [e setComputePipelineState:ctx->pso_unpatchify];
-                        [e setBuffer:A offset:L.dit_pred.offset atIndex:0];
-                        [e setBuffer:A offset:L.noise.offset atIndex:1];
-                        [e setBuffer:A offset:lat_off atIndex:2];
-                        [e setBytes:&T_lat length:4 atIndex:3]; [e setBytes:&Hp length:4 atIndex:4];
-                        [e setBytes:&Wp length:4 atIndex:5]; [e setBytes:&C48 length:4 atIndex:6];
-                        [e dispatchThreads:MTLSizeMake(Wlat, Hlat, C48) threadsPerThreadgroup:MTLSizeMake(4, 4, 16)];
-                        [e endEncoding];
+                    @autoreleasepool {
+                        id<MTLCommandBuffer> cmd = [queue commandBuffer];
+                        size_t h_off = L.hidden.offset + size_t(ti) * hidden_tile_bytes;
+                        size_t lat_off = L.lat_out.offset + size_t(ti) * lat_tile_bytes;
+                        {
+                            id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
+                            [e setComputePipelineState:ctx->pso_adaln];
+                            [e setBuffer:A offset:h_off atIndex:0];
+                            [e setBuffer:sa_buf offset:tom->offset + 0ULL * D * sizeof(float) atIndex:1];
+                            [e setBuffer:sa_buf offset:tom->offset + 1ULL * D * sizeof(float) atIndex:2];
+                            [e setBuffer:A offset:L.dit_norm.offset atIndex:3];
+                            [e setBytes:&D length:4 atIndex:4]; [e setBytes:&eps_dit length:4 atIndex:5];
+                            [e dispatchThreadgroups:MTLSizeMake(TOK, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+                            [e endEncoding];
+                        }
+                        enc_linear_f16(ctx, cmd, A, L.dit_norm.offset, sa_buf, tpw->offset, sa_buf, tpb->offset,
+                                       A, L.dit_pred.offset, TOK, 192, D);
+                        {
+                            id<MTLComputeCommandEncoder> e = [cmd computeCommandEncoder];
+                            [e setComputePipelineState:ctx->pso_unpatchify];
+                            [e setBuffer:A offset:L.dit_pred.offset atIndex:0];
+                            [e setBuffer:A offset:L.noise.offset atIndex:1];
+                            [e setBuffer:A offset:lat_off atIndex:2];
+                            [e setBytes:&T_lat length:4 atIndex:3]; [e setBytes:&Hp length:4 atIndex:4];
+                            [e setBytes:&Wp length:4 atIndex:5]; [e setBytes:&C48 length:4 atIndex:6];
+                            [e dispatchThreads:MTLSizeMake(Wlat, Hlat, C48) threadsPerThreadgroup:MTLSizeMake(4, 4, 16)];
+                            [e endEncoding];
+                        }
+                        if (!commit_and_check(cmd, "DiT_3.6_proj_out")) return RECAVSR_ERR_METAL;
                     }
                 }
-                [cmd commit];
-                [cmd waitUntilCompleted];
             }
             ctx->weights.release_range(sa.file_offset, sa.byte_size);
         }
@@ -1592,23 +1642,21 @@ RecaVSRStatus recavsr_process_tiles_batch(
                             [e dispatchThreads:MTLSizeMake(cnt, 1, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
                             [e endEncoding];
                         }
-                        [cmd commit];
-                        [cmd waitUntilCompleted];
+                        if (!commit_and_check(cmd, "FDec_prelude")) return RECAVSR_ERR_METAL;
                     }
 
-                    // 4.2 Backbone 12 blocks (batched 6 per cmd buffer)
-                    for (int bi = 0; bi < 12; bi += 6) {
+                    // 4.2 Backbone 12 blocks (batched 2 per cmd buffer for iOS GPU watchdog safety)
+                    for (int bi = 0; bi < 12; bi += 2) {
                         if (ctx->cancelled.load()) return RECAVSR_ERR_CANCELLED;
                         id<MTLCommandBuffer> bc = [queue commandBuffer];
-                        for (int k = 0; k < 6 && (bi + k) < 12; ++k) {
+                        for (int k = 0; k < 2 && (bi + k) < 12; ++k) {
                             enc_fblk(bc, "backbone.blocks." + std::to_string(bi + k) + ".",
                                      L.f_fh.offset, M, 1,
                                      L.f_fq.offset, L.f_fk.offset, L.f_fv.offset,
                                      L.f_fa.offset, L.f_fn.offset, L.f_fg.offset, L.f_fu.offset,
                                      L.fdec_bb_ffn_chunk);
                         }
-                        [bc commit];
-                        [bc waitUntilCompleted];
+                        if (!commit_and_check(bc, "FDec_backbone")) return RECAVSR_ERR_METAL;
                     }
 
                     // 4.3 Temporal + 2 Refine blocks + Spatial + PixelShuffle
@@ -1650,8 +1698,7 @@ RecaVSRStatus recavsr_process_tiles_batch(
                             [e dispatchThreads:MTLSizeMake(padded_w, padded_h, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
                             [e endEncoding];
                         }
-                        [cmd commit];
-                        [cmd waitUntilCompleted];
+                        if (!commit_and_check(cmd, "FDec_refine_spatial")) return RECAVSR_ERR_METAL;
                     }
                     std::memcpy(rgb_out_tiles[ti], static_cast<const uint8_t*>(A.contents) + L.f_rgb_out.offset, rgb_bytes);
                 }
@@ -1700,7 +1747,7 @@ RecaVSRStatus recavsr_process_video_block(
         const uint32_t Hlat = padded_h / 16, Wlat = padded_w / 16;
         const uint32_t Hp = Hlat / 2, Wp = Wlat / 2;
         const uint32_t M = Hlat * Wlat, M4 = M * 4, HWp = Hp * Wp;
-        const bool is_prefix = (ctx->latent_offset == 0);
+        const bool is_prefix = (ctx->latent_offset == 0 && in_frames > 8u);
         const uint32_t Tout1 = is_prefix ? ((in_frames + 1u) / 2u) : (in_frames / 2u);
         const uint32_t T_lat = std::max(1u, is_prefix ? ((Tout1 + 1u) / 2u) : (Tout1 / 2u));
         const uint32_t TOK = T_lat * HWp;
@@ -1715,14 +1762,17 @@ RecaVSRStatus recavsr_process_video_block(
         id<MTLDevice> dev = ctx->device;
         id<MTLCommandQueue> queue = ctx->queue;
 
-        // Allocate compact multi-frame buffers
+        // Allocate compact multi-frame buffers (Stage 1+2 temps are freed inside the block scope below)
         id<MTLBuffer> b_rgb_in = [dev newBufferWithBytes:rgb_in length:size_t(in_frames) * frame_rgb_bytes options:MTLResourceStorageModeShared];
         id<MTLBuffer> b_noise  = [dev newBufferWithLength:48ULL * T_lat * M * sizeof(float) options:MTLResourceStorageModeShared];
         id<MTLBuffer> b_noiseh = [dev newBufferWithLength:48ULL * T_lat * M * sizeof(__fp16) options:MTLResourceStorageModeShared];
         id<MTLBuffer> b_hidden = [dev newBufferWithLength:size_t(TOK) * D * sizeof(__fp16) options:MTLResourceStorageModeShared];
         id<MTLBuffer> b_lat    = [dev newBufferWithLength:48ULL * T_lat * M * sizeof(float) options:MTLResourceStorageModeShared];
         id<MTLBuffer> b_mod    = [dev newBufferWithLength:6ULL * D * sizeof(float) options:MTLResourceStorageModeShared];
-        if (!b_rgb_in || !b_noise || !b_noiseh || !b_hidden || !b_lat || !b_mod) return RECAVSR_ERR_OOM;
+        if (!b_rgb_in || !b_noise || !b_noiseh || !b_hidden || !b_lat || !b_mod) {
+            std::fprintf(stderr, "[video] OOM allocating base buffers | foot=%.1f MiB\n", current_phys_footprint_mib());
+            return RECAVSR_ERR_OOM;
+        }
 
         // Stage 1+2: Multi-frame causal LQ4xProj + PatchEmbed
         if (cb) cb(user_data, 0, total_steps, "LQ4xProj(Video)", 0.02f);
@@ -1866,8 +1916,7 @@ RecaVSRStatus recavsr_process_video_block(
                     [e dispatchThreads:MTLSizeMake(cnt, 1, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
                     [e endEncoding];
                 }
-                [cmd commit];
-                [cmd waitUntilCompleted];
+                if (!commit_and_check(cmd, "Video_LQ4xProj")) return RECAVSR_ERR_METAL;
             }
             ctx->weights.release_range(sa.file_offset, sa.byte_size);
         }
@@ -1896,7 +1945,15 @@ RecaVSRStatus recavsr_process_video_block(
             }
         }
         if (!ctx->stream_buf[0] || !ctx->stream_buf[1] || !ctx->stream_buf[2] || ctx->stream_buf_capacity < max_sub_bytes) {
-            for (int s = 0; s < 3; ++s) ctx->stream_buf[s] = [dev newBufferWithLength:max_sub_bytes options:MTLResourceStorageModeShared];
+            if (max_sub_bytes == 0) return RECAVSR_ERR_IO;
+            for (int s = 0; s < 3; ++s) {
+                ctx->stream_buf[s] = [dev newBufferWithLength:max_sub_bytes options:MTLResourceStorageModeShared];
+                if (!ctx->stream_buf[s] || !ctx->stream_buf[s].contents) {
+                    std::fprintf(stderr, "[video] OOM allocating stream_buf[%d] (%.2f MiB) | foot=%.1f MiB\n",
+                                 s, max_sub_bytes / (1024.0 * 1024.0), current_phys_footprint_mib());
+                    return RECAVSR_ERR_OOM;
+                }
+            }
             ctx->stream_buf_capacity = max_sub_bytes;
         }
         if (!ctx->manifest.layers.empty()) {
@@ -1911,6 +1968,10 @@ RecaVSRStatus recavsr_process_video_block(
             const auto& sp = spans[li];
             if (!ctx->streamer.wait()) return RECAVSR_ERR_IO;
             id<MTLBuffer> attn_buf = ctx->stream_buf[0];
+            if (!attn_buf || !attn_buf.contents) {
+                std::fprintf(stderr, "[video] null attn_buf at layer %u\n", li);
+                return RECAVSR_ERR_OOM;
+            }
             const auto* t_mod = lm.find("pre.modulation");
             const auto* t_nq  = lm.find("attn1.norm_q.weight");
             const auto* t_nk  = lm.find("attn1.norm_k.weight");
@@ -1919,12 +1980,15 @@ RecaVSRStatus recavsr_process_video_block(
             const auto* t_nq2 = lm.find("attn2.norm_q.weight");
             const auto* t_ck  = lm.find("pre.cross_k");
             const auto* t_cv  = lm.find("pre.cross_v");
+            if (!t_mod || !t_nq || !t_nk || !t_n2w || !t_n2b || !t_nq2 || !t_ck || !t_cv) {
+                return RECAVSR_ERR_IO;
+            }
             std::memcpy(b_mod.contents, static_cast<const uint8_t*>(attn_buf.contents) + t_mod->offset, 6ULL * D * sizeof(float));
             if (sp.valid) ctx->streamer.read_async(ctx->stream_buf[1].contents, lm.file_offset + sp.ffn0_off, sp.ffn0_len);
 
             // Prepend historical KV-cache frames if this layer's StaticKVRouter retains history
             uint32_t hist_frames = 0;
-            bool uses_kv = (li < ctx->routers.size() && ctx->routers[li].action() != recavsr::KVCacheAction::None);
+            bool uses_kv = (ctx->dit_kv_max_frames > 0 && li < ctx->routers.size() && ctx->routers[li].action() != recavsr::KVCacheAction::None);
             if (uses_kv && ctx->dit_kv_cached_frames[li] > 0 && ctx->dit_k_cache[li] && ctx->dit_v_cache[li]) {
                 hist_frames = std::min(ctx->dit_kv_cached_frames[li], ctx->dit_kv_max_frames);
                 std::memcpy(b_k.contents, ctx->dit_k_cache[li].contents, size_t(hist_frames) * kv_frame_bytes);
@@ -2028,8 +2092,10 @@ RecaVSRStatus recavsr_process_video_block(
                     [e dispatchThreads:MTLSizeMake(cnt, 1, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
                     [e endEncoding];
                 }
-                [cmd commit];
-                [cmd waitUntilCompleted];
+                if (!commit_and_check(cmd, "Video_DiT_attn")) {
+                    ctx->streamer.wait();
+                    return RECAVSR_ERR_METAL;
+                }
             }
 
             // Persist most recent KV frames into per-layer KV-cache for next video block
@@ -2070,7 +2136,10 @@ RecaVSRStatus recavsr_process_video_block(
                     [e endEncoding];
                 }
                 enc_w8_linear(ctx, cmd0, lm, f0_buf, f0_base, "ffn.net.0.proj", b_norm, 0, b_ffn, 0, cm0, 1);
-                [cmd0 commit]; [cmd0 waitUntilCompleted];
+                if (!commit_and_check(cmd0, "Video_DiT_ffn0_chunk0")) {
+                    ctx->streamer.wait();
+                    return RECAVSR_ERR_METAL;
+                }
             }
             if (sp.valid) {
                 if (!ctx->streamer.wait()) return RECAVSR_ERR_IO;
@@ -2088,7 +2157,10 @@ RecaVSRStatus recavsr_process_video_block(
                     enc_w8_linear(ctx, cmd, lm, f0_buf, f0_base, "ffn.net.0.proj", b_norm, ro, b_ffn, 0, cm, 1);
                     enc_w8_linear_gated_res(ctx, cmd, lm, f2_buf, f2_base, "ffn.net.2", b_ffn, 0, b_mod, m_cg, b_hidden, ro, cm);
                 }
-                [cmd commit]; [cmd waitUntilCompleted];
+                if (!commit_and_check(cmd, "Video_DiT_ffn")) {
+                    ctx->streamer.wait();
+                    return RECAVSR_ERR_METAL;
+                }
             }
             if (cb) cb(user_data, li + 2, total_steps, "DiT(Video)", float(li + 2) / float(total_steps));
         }
@@ -2121,7 +2193,7 @@ RecaVSRStatus recavsr_process_video_block(
                     [e dispatchThreads:MTLSizeMake(Wlat, Hlat, C48 * T_lat) threadsPerThreadgroup:MTLSizeMake(4, 4, 16)];
                     [e endEncoding];
                 }
-                [cmd commit]; [cmd waitUntilCompleted];
+                if (!commit_and_check(cmd, "Video_DiT_proj_out")) return RECAVSR_ERR_METAL;
             }
             ctx->weights.release_range(sa.file_offset, sa.byte_size);
         }
@@ -2301,10 +2373,22 @@ RecaVSRStatus recavsr_process_video_block(
                             [e dispatchThreads:MTLSizeMake(cnt, 1, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
                             [e endEncoding];
                         }
-                        for (int bi = 0; bi < 12; ++bi) {
-                            run_fblk_vid(cmd, "backbone.blocks." + std::to_string(bi) + ".", L.f_fh.offset, M, 1,
-                                         L.f_fq.offset, L.f_fk.offset, L.f_fv.offset, L.f_fa.offset, L.f_fn.offset, L.f_fg.offset, L.f_fu.offset, L.fdec_bb_ffn_chunk);
+                        if (!commit_and_check(cmd, "Video_FDec_prelude")) return RECAVSR_ERR_METAL;
+                    }
+                    // Commit FlashDecoder backbone in small 2-block batches for A16 watchdog safety
+                    for (int bi = 0; bi < 12; bi += 2) {
+                        @autoreleasepool {
+                            if (ctx->cancelled.load()) return RECAVSR_ERR_CANCELLED;
+                            id<MTLCommandBuffer> bc = [queue commandBuffer];
+                            for (int k = 0; k < 2 && (bi + k) < 12; ++k) {
+                                run_fblk_vid(bc, "backbone.blocks." + std::to_string(bi + k) + ".", L.f_fh.offset, M, 1,
+                                             L.f_fq.offset, L.f_fk.offset, L.f_fv.offset, L.f_fa.offset, L.f_fn.offset, L.f_fg.offset, L.f_fu.offset, L.fdec_bb_ffn_chunk);
+                            }
+                            if (!commit_and_check(bc, "Video_FDec_backbone")) return RECAVSR_ERR_METAL;
                         }
+                    }
+                    @autoreleasepool {
+                        id<MTLCommandBuffer> cmd = [queue commandBuffer];
                         enc_linear_f16(ctx, cmd, A, L.f_fh.offset, fd_buf, fd_off("temporal_projection.weight"), fd_buf, fd_off("temporal_projection.bias"), A, L.f_tp.offset, M, 2048, FD);
                         enc_linear_f16(ctx, cmd, A, L.f_lr_48.offset, fd_buf, fd_off("lr_late_projection.weight"), nil, 0, A, L.f_ll.offset, M, FD, 48);
                         {
@@ -2319,7 +2403,7 @@ RecaVSRStatus recavsr_process_video_block(
                             run_fblk_vid(cmd, "temporal_refinement.blocks." + std::to_string(ri) + ".", L.f_rh.offset, M4, 4,
                                          L.f_rq.offset, L.f_rk.offset, L.f_rv.offset, L.f_ra.offset, L.f_rn.offset, L.f_rg.offset, L.f_ru.offset, L.fdec_rf_ffn_chunk);
                         }
-                        [cmd commit]; [cmd waitUntilCompleted];
+                        if (!commit_and_check(cmd, "Video_FDec_refine")) return RECAVSR_ERR_METAL;
                     }
 
                     // Decode 1 frame (frame 3) for prefix latent 0, or all 4 temporal frames for subsequent latents
@@ -2345,7 +2429,7 @@ RecaVSRStatus recavsr_process_video_block(
                             [e dispatchThreads:MTLSizeMake(padded_w, padded_h, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
                             [e endEncoding];
                         }
-                        [cmd commit]; [cmd waitUntilCompleted];
+                        if (!commit_and_check(cmd, "Video_FDec_spatial")) return RECAVSR_ERR_METAL;
                         std::memcpy(rgb_out + size_t(out_emitted) * frame_rgb_bytes,
                                     static_cast<const uint8_t*>(A.contents) + L.f_rgb_out.offset,
                                     frame_rgb_bytes);
@@ -2427,8 +2511,7 @@ RecaVSRStatus recavsr_blend_tiles_gpu(
             [e dispatchThreads:MTLSizeMake(out_w, out_h, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
             [e endEncoding];
         }
-        [cmd commit];
-        [cmd waitUntilCompleted];
+        if (!commit_and_check(cmd, "blend_tiles_gpu")) return RECAVSR_ERR_METAL;
         std::memcpy(rgb_out, b_out.contents, out_bytes);
         return RECAVSR_OK;
     }

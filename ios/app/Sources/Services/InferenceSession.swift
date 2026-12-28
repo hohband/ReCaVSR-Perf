@@ -1,8 +1,10 @@
 import Foundation
 import UIKit
+import os
 
 @MainActor
 final class InferenceSession: ObservableObject {
+    nonisolated private static let logger = Logger(subsystem: "com.example.recavsr", category: "inference")
     @Published var isRunning = false
     @Published var progress: SRJobProgress?
     @Published var memoryTier: SRMemoryTier = .lowMem8GB
@@ -18,29 +20,64 @@ final class InferenceSession: ObservableObject {
         observeSystemHealth()
     }
 
-    /// Automatically detects available memory and picks the largest safe 32-aligned tile size.
-    /// Uses Metal C ABI profile (os_proc_available_memory on iOS) with physical-memory fallback.
-    func selectMaxSafeTileSize() -> Int {
-        var availBytes: UInt64 = 0
+    /// Real safe available memory budget on iOS/macOS (prefers tighter Jetsam budget when reported).
+    func availableMemoryBytes() -> UInt64 {
         #if RECAVSR_WITH_METAL_C_API
         var profile = RecaVSRDeviceProfile()
         if recavsr_query_device_profile(&profile) == RECAVSR_OK {
-            availBytes = max(profile.process_available_bytes, profile.recommended_max_working_set_bytes)
+            let proc = profile.process_available_bytes
+            let rec = profile.recommended_max_working_set_bytes
+            if proc > 0 && rec > 0 {
+                return min(proc, rec)
+            }
+            if proc > 0 { return proc }
+            if rec > 0 { return rec }
         }
         #endif
-        if availBytes == 0 {
-            availBytes = ProcessInfo.processInfo.physicalMemory
-        }
-        let availGiB = Double(availBytes) / (1024.0 * 1024.0 * 1024.0)
+        return ProcessInfo.processInfo.physicalMemory
+    }
+
+    /// Automatically detects available memory and picks the largest safe 32-aligned tile size.
+    func selectMaxSafeTileSize() -> Int {
+        let availGiB = Double(availableMemoryBytes()) / (1024.0 * 1024.0 * 1024.0)
+        Self.logger.info("availableMemoryGiB=\(availGiB, privacy: .public)")
         if availGiB >= 10.0 {
-            return 1152
-        } else if availGiB >= 6.5 {
             return 1024
-        } else if availGiB >= 4.5 {
+        } else if availGiB >= 6.0 {
             return 768
-        } else {
+        } else if availGiB >= 3.2 {
             return 512
+        } else {
+            return 384
         }
+    }
+
+    /// Pre-flight check returning safe video `(tileSize, kvMaxFrames)` for the given target resolution.
+    private func selectVideoProfile(encW: Int, encH: Int, requestedTile: Int) -> (tileSize: Int, kvMaxFrames: UInt32) {
+        let safeBudget = Double(availableMemoryBytes()) * 0.70
+        let estStreamAndBase = 290.0 * 1024.0 * 1024.0 // 3-slot streamer + Stage 1/2 + codecs
+        let candidates: [(Int, UInt32)] = [
+            (min(requestedTile, 768), 2),
+            (min(requestedTile, 512), 2),
+            (min(requestedTile, 512), 0),
+            (384, 0),
+        ]
+        for (ts, kv) in candidates {
+            let padW = ImageTilePipeline.alignUp(encW)
+            let padH = ImageTilePipeline.alignUp(encH)
+            let tw = min(ts, padW)
+            let th = min(ts, padH)
+            let hwp = Double((tw / 32) * (th / 32))
+            let kvBytes = (kv > 0 && tw == padW && th == padH) ? (30.0 * 2.0 * Double(kv) * hwp * 3072.0 * 2.0) : 0.0
+            let blendBytes = (tw < padW || th < padH) ? Double(padW * padH * 16) : 0.0
+            let actBytes = 6.0 * hwp * 3072.0 * 2.0 * 4.0
+            let total = estStreamAndBase + kvBytes + blendBytes + actBytes
+            if total <= safeBudget {
+                let effectiveKV: UInt32 = (tw == padW && th == padH) ? kv : 0
+                return (ts, effectiveKV)
+            }
+        }
+        return (384, 0)
     }
 
     private func detectMemoryTier() {
@@ -328,6 +365,29 @@ final class InferenceSession: ObservableObject {
             throw NSError(domain: "FrameSharp", code: -5, userInfo: [NSLocalizedDescriptionKey: "已取消"])
         }
         guard result.0 == 0, !result.1.isEmpty else {
+            Self.logger.error("image inference failed code=\(result.0, privacy: .public) tile=\(tileW, privacy: .public)x\(tileH, privacy: .public) count=\(tileCount, privacy: .public)")
+            if result.0 == RECAVSR_ERR_OOM.rawValue && tileSize > 384 {
+                let nextTile = (tileSize > 512) ? 512 : 384
+                Self.logger.warning("image OOM -> retrying with tile=\(nextTile, privacy: .public)")
+                progress = SRJobProgress(
+                    stage: "正在优化内存并继续…",
+                    currentStep: 0,
+                    totalSteps: tileCount * 32,
+                    fraction: 0.02,
+                    elapsedSeconds: Date().timeIntervalSince(startTime),
+                    estimatedRemainingSeconds: nil
+                )
+                return try await runTiledSuperResolution(
+                    packageURL: packageURL,
+                    inputImage: inputImage,
+                    scale: scale,
+                    tileSize: nextTile,
+                    minOverlap: minOverlap,
+                    feather: feather,
+                    previewSingleTile: previewSingleTile,
+                    seed: seed
+                )
+            }
             throw NSError(domain: "FrameSharp", code: Int(result.0), userInfo: [NSLocalizedDescriptionKey: "处理失败，请重试"])
         }
 
@@ -374,15 +434,21 @@ final class InferenceSession: ObservableObject {
         let meta = try await VideoStreamPipeline.probeMetadata(url: inputURL)
         let outW = max(2, Int((Double(meta.width) * scale.rawValue).rounded()))
         let outH = max(2, Int((Double(meta.height) * scale.rawValue).rounded()))
-        // Ensure H.264 even dimensions
         let encW = (outW % 2 == 0) ? outW : outW + 1
         let encH = (outH % 2 == 0) ? outH : outH + 1
-        let padW = ImageTilePipeline.alignUp(encW)
-        let padH = ImageTilePipeline.alignUp(encH)
         let estTotalFrames = VideoStreamPipeline.estimateFrameCount(durationSec: meta.durationSec, fps: meta.fps)
+        let requestedTile = selectMaxSafeTileSize()
+        let initial = selectVideoProfile(encW: encW, encH: encH, requestedTile: requestedTile)
 
-        let reader = try await VideoFrameReader(url: inputURL, targetWidth: encW, targetHeight: encH)
-        let writer = try VideoFrameWriter(width: encW, height: encH, fps: Double(meta.fps))
+        let ladder: [(tileSize: Int, kvMaxFrames: UInt32)] = {
+            var list: [(Int, UInt32)] = [initial]
+            for opt in [(512, UInt32(0)), (384, UInt32(0))] {
+                if !list.contains(where: { $0.0 == opt.0 && $0.1 == opt.1 }) && opt.0 <= initial.tileSize {
+                    list.append(opt)
+                }
+            }
+            return list
+        }()
 
         cancelled = false
         isRunning = true
@@ -391,207 +457,356 @@ final class InferenceSession: ObservableObject {
         let startTime = Date()
         let resident = UInt32(memoryTier.defaultResidentLayers)
 
-        progress = SRJobProgress(
-            stage: "正在准备视频…",
-            currentStep: 0,
-            totalSteps: estTotalFrames,
-            fraction: 0.01,
-            elapsedSeconds: 0,
-            estimatedRemainingSeconds: nil
-        )
-
         defer {
             isRunning = false
             activeContext = nil
         }
 
         #if RECAVSR_WITH_METAL_C_API
-        let result = await Task.detached(priority: .userInitiated) { [weak self] () -> (Int32, [UInt8], [UInt8], Int, Double) in
-            var firstBefore: [UInt8] = []
-            var firstAfter: [UInt8] = []
-            var processedFrames = 0
+        var lastCode: Int32 = -1
+        for (attempt, profile) in ladder.enumerated() {
+            let plan = ImageTilePipeline.buildPlan(
+                inputWidth: encW,
+                inputHeight: encH,
+                scale: .x1,
+                tileSize: profile.tileSize,
+                minOverlap: SRConstants.defaultMinOverlap
+            )
+            let tileCount = plan.tiles.count
+            let tileW = plan.tiles.first?.width ?? min(profile.tileSize, plan.padW)
+            let tileH = plan.tiles.first?.height ?? min(profile.tileSize, plan.padH)
+            let useSpatialTiling = (tileCount > 1)
+            let effectiveKV: UInt32 = useSpatialTiling ? 0 : profile.kvMaxFrames
 
-            let status: Int32 = packageURL.path.withCString { pPtr in
-                manURL.path.withCString { mPtr in
-                    var cfg = RecaVSRConfig()
-                    cfg.package_path = pPtr
-                    cfg.manifest_path = mPtr
-                    cfg.resident_layers = resident
-                    cfg.spatial_window_h = 22
-                    cfg.spatial_window_w = 40
-                    cfg.seed = seed
+            Self.logger.info("video attempt=\(attempt, privacy: .public) size=\(encW, privacy: .public)x\(encH, privacy: .public) tile=\(tileW, privacy: .public)x\(tileH, privacy: .public) count=\(tileCount, privacy: .public) kv=\(effectiveKV, privacy: .public) availMiB=\(self.availableMemoryBytes() / (1024 * 1024), privacy: .public)")
 
-                    var ctx: OpaquePointer?
-                    let st = recavsr_create(&cfg, &ctx)
-                    if st != RECAVSR_OK || ctx == nil { return st.rawValue }
-                    let handle = ctx!
-                    defer { recavsr_destroy(handle) }
+            progress = SRJobProgress(
+                stage: attempt == 0 ? "正在准备视频…" : "正在优化内存并继续…",
+                currentStep: 0,
+                totalSteps: estTotalFrames,
+                fraction: 0.01,
+                elapsedSeconds: Date().timeIntervalSince(startTime),
+                estimatedRemainingSeconds: nil
+            )
 
-                    Task { @MainActor in self?.activeContext = handle }
-                    _ = recavsr_reset_stream(handle, UInt32(padH), UInt32(padW), seed)
+            let reader = try await VideoFrameReader(url: inputURL, targetWidth: encW, targetHeight: encH)
+            let writer = try VideoFrameWriter(width: encW, height: encH, fps: Double(meta.fps))
 
-                    final class VideoProgressBox {
-                        weak var session: InferenceSession?
-                        let start: Date
-                        let estTotal: Int
-                        var baseFrames: Int = 0
-                        var blockValid: Int = 1
-                        init(session: InferenceSession?, start: Date, estTotal: Int) {
-                            self.session = session
-                            self.start = start
-                            self.estTotal = max(1, estTotal)
+            let result = await Task.detached(priority: .userInitiated) { [weak self] () -> (Int32, [UInt8], [UInt8], Int, Double) in
+                var firstBefore: [UInt8] = []
+                var firstAfter: [UInt8] = []
+                var processedFrames = 0
+
+                let status: Int32 = packageURL.path.withCString { pPtr in
+                    manURL.path.withCString { mPtr in
+                        var cfg = RecaVSRConfig()
+                        cfg.package_path = pPtr
+                        cfg.manifest_path = mPtr
+                        cfg.resident_layers = resident
+                        cfg.spatial_window_h = 22
+                        cfg.spatial_window_w = 40
+                        cfg.seed = seed
+
+                        var ctx: OpaquePointer?
+                        let st = recavsr_create(&cfg, &ctx)
+                        if st != RECAVSR_OK || ctx == nil { return st.rawValue }
+                        let handle = ctx!
+                        defer { recavsr_destroy(handle) }
+
+                        Task { @MainActor in self?.activeContext = handle }
+                        recavsr_set_video_kv_frames(handle, effectiveKV)
+                        _ = recavsr_reset_stream(handle, UInt32(tileH), UInt32(tileW), seed)
+
+                        final class VideoProgressBox {
+                            weak var session: InferenceSession?
+                            let start: Date
+                            let estTotal: Int
+                            var baseFrames: Int = 0
+                            var blockValid: Int = 1
+                            var tileIdx: Int = 0
+                            var tileTotal: Int = 1
+                            init(session: InferenceSession?, start: Date, estTotal: Int) {
+                                self.session = session
+                                self.start = start
+                                self.estTotal = max(1, estTotal)
+                            }
                         }
-                    }
-                    let box = VideoProgressBox(session: self, start: startTime, estTotal: estTotalFrames)
-                    let boxPtr = Unmanaged.passRetained(box).toOpaque()
-                    defer { Unmanaged<VideoProgressBox>.fromOpaque(boxPtr).release() }
+                        let box = VideoProgressBox(session: self, start: startTime, estTotal: estTotalFrames)
+                        box.tileTotal = tileCount
+                        let boxPtr = Unmanaged.passRetained(box).toOpaque()
+                        defer { Unmanaged<VideoProgressBox>.fromOpaque(boxPtr).release() }
 
-                    let cb: RecaVSRProgressCallback = { userData, _, _, _, blockFrac in
-                        guard let userData else { return }
-                        let b = Unmanaged<VideoProgressBox>.fromOpaque(userData).takeUnretainedValue()
-                        let done = Double(b.baseFrames) + Double(b.blockValid) * Double(blockFrac)
-                        let overallFrac = min(0.99, max(0.01, done / Double(b.estTotal)))
-                        let elapsed = Date().timeIntervalSince(b.start)
-                        let eta = (overallFrac > 0.05) ? elapsed * (1.0 - overallFrac) / overallFrac : nil
-                        let shownFrame = min(b.estTotal, Int(done.rounded()))
-                        let tot = b.estTotal
-                        Task { @MainActor in
-                            b.session?.progress = SRJobProgress(
-                                stage: "正在增强视频 \(shownFrame)/\(tot) 帧…",
-                                currentStep: shownFrame,
-                                totalSteps: tot,
-                                fraction: overallFrac,
-                                elapsedSeconds: elapsed,
-                                estimatedRemainingSeconds: eta
-                            )
-                        }
-                        let therm = ProcessInfo.processInfo.thermalState
-                        if therm == .serious || therm == .critical {
-                            Thread.sleep(forTimeInterval: 0.02)
-                        }
-                    }
-
-                    let frameBytesPad = padW * padH * 3
-                    var isPrefix = true
-                    while true {
-                        if let selfRef = self {
-                            var isCanc = false
-                            let sem = DispatchSemaphore(value: 0)
+                        let cb: RecaVSRProgressCallback = { userData, _, _, _, blockFrac in
+                            guard let userData else { return }
+                            let b = Unmanaged<VideoProgressBox>.fromOpaque(userData).takeUnretainedValue()
+                            let tileProg = (Double(b.tileIdx) + Double(blockFrac)) / Double(max(1, b.tileTotal))
+                            let done = Double(b.baseFrames) + Double(b.blockValid) * tileProg
+                            let overallFrac = min(0.99, max(0.01, done / Double(b.estTotal)))
+                            let elapsed = Date().timeIntervalSince(b.start)
+                            let eta = (overallFrac > 0.05) ? elapsed * (1.0 - overallFrac) / overallFrac : nil
+                            let shownFrame = min(b.estTotal, Int(done.rounded()))
+                            let tot = b.estTotal
                             Task { @MainActor in
-                                isCanc = selfRef.cancelled
-                                sem.signal()
-                            }
-                            sem.wait()
-                            if isCanc {
-                                reader.cancel()
-                                return RECAVSR_ERR_CANCELLED.rawValue
-                            }
-                        }
-
-                        let blockFrames = isPrefix ? SRConstants.prefixRGBFrames : SRConstants.bodyRGBFrames
-                        var validFrames: [[UInt8]] = []
-                        validFrames.reserveCapacity(blockFrames)
-                        for _ in 0..<blockFrames {
-                            if let f = reader.nextFrameRGB24() {
-                                validFrames.append(f)
-                            } else {
-                                break
-                            }
-                        }
-                        if validFrames.isEmpty { break }
-
-                        if isPrefix && firstBefore.isEmpty {
-                            firstBefore = validFrames[0]
-                        }
-
-                        // Build padded NHWC input buffer [blockFrames, padH, padW, 3]
-                        var inBatch = [UInt8]()
-                        inBatch.reserveCapacity(blockFrames * frameBytesPad)
-                        for i in 0..<blockFrames {
-                            let src = (i < validFrames.count) ? validFrames[i] : validFrames.last!
-                            let padded = Self.reflectPadRGB24(src, width: encW, height: encH, padW: padW, padH: padH)
-                            inBatch.append(contentsOf: padded)
-                        }
-
-                        let validCount = validFrames.count
-                        var outBatch = [UInt8](repeating: 0, count: validCount * frameBytesPad)
-                        box.baseFrames = processedFrames
-                        box.blockValid = validCount
-
-                        let bSt: RecaVSRStatus = inBatch.withUnsafeBufferPointer { inBuf in
-                            outBatch.withUnsafeMutableBufferPointer { outBuf in
-                                recavsr_process_video_block(
-                                    handle,
-                                    inBuf.baseAddress,
-                                    UInt32(blockFrames),
-                                    UInt32(padH),
-                                    UInt32(padW),
-                                    UInt32(validCount),
-                                    outBuf.baseAddress,
-                                    cb,
-                                    boxPtr
+                                b.session?.progress = SRJobProgress(
+                                    stage: "正在增强视频 \(shownFrame)/\(tot) 帧…",
+                                    currentStep: shownFrame,
+                                    totalSteps: tot,
+                                    fraction: overallFrac,
+                                    elapsedSeconds: elapsed,
+                                    estimatedRemainingSeconds: eta
                                 )
                             }
-                        }
-                        if bSt != RECAVSR_OK { return bSt.rawValue }
-
-                        for fi in 0..<validCount {
-                            let start = fi * frameBytesPad
-                            let cropped = Self.cropTileRGB24(
-                                Array(outBatch[start..<(start + frameBytesPad)]),
-                                fullW: padW,
-                                fullH: padH,
-                                originX: 0,
-                                originY: 0,
-                                tileW: encW,
-                                tileH: encH
-                            )
-                            if isPrefix && fi == 0 && firstAfter.isEmpty {
-                                firstAfter = cropped
-                            }
-                            do {
-                                try writer.appendRGB24(cropped)
-                            } catch {
-                                return RECAVSR_ERR_INVALID_ARG.rawValue
+                            let therm = ProcessInfo.processInfo.thermalState
+                            if therm == .serious || therm == .critical {
+                                Thread.sleep(forTimeInterval: 0.03)
                             }
                         }
 
-                        processedFrames += validCount
-                        isPrefix = false
+                        let tileFrameBytes = tileW * tileH * 3
+                        var isPrefix = true
+                        while true {
+                            if let selfRef = self {
+                                var isCanc = false
+                                let sem = DispatchSemaphore(value: 0)
+                                Task { @MainActor in
+                                    isCanc = selfRef.cancelled
+                                    sem.signal()
+                                }
+                                sem.wait()
+                                if isCanc {
+                                    reader.cancel()
+                                    return RECAVSR_ERR_CANCELLED.rawValue
+                                }
+                            }
+
+                            let blockFrames = isPrefix ? SRConstants.prefixRGBFrames : SRConstants.bodyRGBFrames
+                            var validFrames: [[UInt8]] = []
+                            validFrames.reserveCapacity(blockFrames)
+                            for _ in 0..<blockFrames {
+                                if let f = reader.nextFrameRGB24() {
+                                    validFrames.append(f)
+                                } else {
+                                    break
+                                }
+                            }
+                            if validFrames.isEmpty { break }
+
+                            if isPrefix && firstBefore.isEmpty {
+                                firstBefore = validFrames[0]
+                            }
+
+                            let validCount = validFrames.count
+                            box.baseFrames = processedFrames
+                            box.blockValid = validCount
+
+                            if !useSpatialTiling {
+                                box.tileIdx = 0
+                                var inBatch = [UInt8]()
+                                inBatch.reserveCapacity(blockFrames * tileFrameBytes)
+                                for i in 0..<blockFrames {
+                                    let src = (i < validCount) ? validFrames[i] : validFrames.last!
+                                    inBatch.append(contentsOf: Self.reflectPadRGB24(src, width: encW, height: encH, padW: plan.padW, padH: plan.padH))
+                                }
+                                var outBatch = [UInt8](repeating: 0, count: validCount * tileFrameBytes)
+                                let bSt: RecaVSRStatus = inBatch.withUnsafeBufferPointer { inBuf in
+                                    outBatch.withUnsafeMutableBufferPointer { outBuf in
+                                        recavsr_process_video_block(
+                                            handle,
+                                            inBuf.baseAddress,
+                                            UInt32(blockFrames),
+                                            UInt32(tileH),
+                                            UInt32(tileW),
+                                            UInt32(validCount),
+                                            outBuf.baseAddress,
+                                            cb,
+                                            boxPtr
+                                        )
+                                    }
+                                }
+                                if bSt != RECAVSR_OK { return bSt.rawValue }
+
+                                for fi in 0..<validCount {
+                                    let start = fi * tileFrameBytes
+                                    let cropped = Self.cropTileRGB24(
+                                        Array(outBatch[start..<(start + tileFrameBytes)]),
+                                        fullW: plan.padW,
+                                        fullH: plan.padH,
+                                        originX: 0,
+                                        originY: 0,
+                                        tileW: encW,
+                                        tileH: encH
+                                    )
+                                    if isPrefix && fi == 0 && firstAfter.isEmpty {
+                                        firstAfter = cropped
+                                    }
+                                    do {
+                                        try writer.appendRGB24(cropped)
+                                    } catch {
+                                        Self.logger.error("VideoFrameWriter append failed: \(error.localizedDescription, privacy: .public)")
+                                        return -101
+                                    }
+                                }
+                            } else {
+                                // Spatial tiling per video block with deterministic coordinate-bound seed & GPU feather blend
+                                let paddedFrames = validFrames.map {
+                                    Self.reflectPadRGB24($0, width: encW, height: encH, padW: plan.padW, padH: plan.padH)
+                                }
+                                var tileOutputs = [[UInt8]](repeating: [], count: tileCount)
+                                for (ti, spec) in plan.tiles.enumerated() {
+                                    box.tileIdx = ti
+                                    let tileSeed = seed &+ UInt32(spec.row * 7919 + spec.col * 104729)
+                                    _ = recavsr_reset_stream(handle, UInt32(tileH), UInt32(tileW), tileSeed)
+
+                                    var inBatch = [UInt8]()
+                                    inBatch.reserveCapacity(blockFrames * tileFrameBytes)
+                                    for i in 0..<blockFrames {
+                                        let src = (i < validCount) ? paddedFrames[i] : paddedFrames.last!
+                                        inBatch.append(contentsOf: Self.cropTileRGB24(
+                                            src,
+                                            fullW: plan.padW,
+                                            fullH: plan.padH,
+                                            originX: spec.originX,
+                                            originY: spec.originY,
+                                            tileW: spec.width,
+                                            tileH: spec.height
+                                        ))
+                                    }
+                                    var outBatch = [UInt8](repeating: 0, count: validCount * tileFrameBytes)
+                                    let bSt: RecaVSRStatus = inBatch.withUnsafeBufferPointer { inBuf in
+                                        outBatch.withUnsafeMutableBufferPointer { outBuf in
+                                            recavsr_process_video_block(
+                                                handle,
+                                                inBuf.baseAddress,
+                                                UInt32(blockFrames),
+                                                UInt32(tileH),
+                                                UInt32(tileW),
+                                                UInt32(validCount),
+                                                outBuf.baseAddress,
+                                                cb,
+                                                boxPtr
+                                            )
+                                        }
+                                    }
+                                    if bSt != RECAVSR_OK { return bSt.rawValue }
+                                    tileOutputs[ti] = outBatch
+                                }
+
+                                // Blend each valid frame across all spatial tiles on GPU and write immediately
+                                let outFrameBytes = encW * encH * 3
+                                for fi in 0..<validCount {
+                                    var blended = [UInt8](repeating: 0, count: outFrameBytes)
+                                    let frameOff = fi * tileFrameBytes
+                                    let sliceHolders: [[UInt8]] = tileOutputs.map { Array($0[frameOff..<(frameOff + tileFrameBytes)]) }
+                                    let blendSt: RecaVSRStatus = blended.withUnsafeMutableBufferPointer { dstBuf in
+                                        var descs: [RecaVSRTileBlendDesc] = []
+                                        descs.reserveCapacity(tileCount)
+                                        return Self.withPinnedByteSlices(sliceHolders) { ptrs in
+                                            for (ti, spec) in plan.tiles.enumerated() {
+                                                descs.append(RecaVSRTileBlendDesc(
+                                                    rgb: ptrs[ti],
+                                                    origin_x: UInt32(spec.originX),
+                                                    origin_y: UInt32(spec.originY),
+                                                    tile_w: UInt32(spec.width),
+                                                    tile_h: UInt32(spec.height),
+                                                    blend_l: spec.blendLeft ? 1 : 0,
+                                                    blend_r: spec.blendRight ? 1 : 0,
+                                                    blend_t: spec.blendTop ? 1 : 0,
+                                                    blend_b: spec.blendBottom ? 1 : 0
+                                                ))
+                                            }
+                                            return descs.withUnsafeBufferPointer { dArr in
+                                                recavsr_blend_tiles_gpu(
+                                                    handle,
+                                                    dArr.baseAddress,
+                                                    UInt32(tileCount),
+                                                    UInt32(plan.padW),
+                                                    UInt32(plan.padH),
+                                                    UInt32(encW),
+                                                    UInt32(encH),
+                                                    UInt32(SRConstants.defaultFeather),
+                                                    dstBuf.baseAddress
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if blendSt != RECAVSR_OK { return blendSt.rawValue }
+                                    if isPrefix && fi == 0 && firstAfter.isEmpty {
+                                        firstAfter = blended
+                                    }
+                                    do {
+                                        try writer.appendRGB24(blended)
+                                    } catch {
+                                        Self.logger.error("VideoFrameWriter append failed: \(error.localizedDescription, privacy: .public)")
+                                        return -101
+                                    }
+                                }
+                            }
+
+                            processedFrames += validCount
+                            isPrefix = false
+                        }
+
+                        return processedFrames > 0 ? RECAVSR_OK.rawValue : RECAVSR_ERR_INVALID_ARG.rawValue
                     }
-
-                    return processedFrames > 0 ? RECAVSR_OK.rawValue : RECAVSR_ERR_INVALID_ARG.rawValue
                 }
+                return (status, firstBefore, firstAfter, processedFrames, Date().timeIntervalSince(startTime))
+            }.value
+
+            if result.0 == RECAVSR_ERR_CANCELLED.rawValue {
+                reader.cancel()
+                try? FileManager.default.removeItem(at: writer.outputURL)
+                throw NSError(domain: "FrameSharp", code: -5, userInfo: [NSLocalizedDescriptionKey: "已取消"])
             }
-            return (status, firstBefore, firstAfter, processedFrames, Date().timeIntervalSince(startTime))
-        }.value
 
-        if result.0 == RECAVSR_ERR_CANCELLED.rawValue {
-            throw NSError(domain: "FrameSharp", code: -5, userInfo: [NSLocalizedDescriptionKey: "已取消"])
-        }
-        guard result.0 == 0, result.3 > 0 else {
-            throw NSError(domain: "FrameSharp", code: Int(result.0), userInfo: [NSLocalizedDescriptionKey: "视频处理失败，请重试"])
-        }
+            if result.0 == 0 && result.3 > 0 {
+                progress = SRJobProgress(
+                    stage: "正在封装视频…",
+                    currentStep: result.3,
+                    totalSteps: result.3,
+                    fraction: 0.99,
+                    elapsedSeconds: result.4,
+                    estimatedRemainingSeconds: nil
+                )
+                try await writer.finish()
+                let finalVideoURL = try await VideoStreamPipeline.muxAudio(from: inputURL, into: writer.outputURL)
+                guard let bImg = Self.rgb24ToImage(result.1, width: encW, height: encH),
+                      let aImg = Self.rgb24ToImage(result.2, width: encW, height: encH) else {
+                    throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: "画面输出失败，请重试"])
+                }
+                return (bImg, aImg, finalVideoURL, Date().timeIntervalSince(startTime), (encW, encH), result.3)
+            }
 
-        progress = SRJobProgress(
-            stage: "正在封装视频…",
-            currentStep: result.3,
-            totalSteps: result.3,
-            fraction: 0.99,
-            elapsedSeconds: result.4,
-            estimatedRemainingSeconds: nil
-        )
-        try await writer.finish()
-        let finalVideoURL = try await VideoStreamPipeline.muxAudio(from: inputURL, into: writer.outputURL)
-
-        guard let bImg = Self.rgb24ToImage(result.1, width: encW, height: encH),
-              let aImg = Self.rgb24ToImage(result.2, width: encW, height: encH) else {
-            throw NSError(domain: "FrameSharp", code: -1, userInfo: [NSLocalizedDescriptionKey: "画面输出失败，请重试"])
+            // Failure: clean up partial temp MP4 and retry if OOM and lower rung remains
+            reader.cancel()
+            try? FileManager.default.removeItem(at: writer.outputURL)
+            lastCode = result.0
+            Self.logger.error("video attempt=\(attempt, privacy: .public) failed code=\(result.0, privacy: .public)")
+            if result.0 != RECAVSR_ERR_OOM.rawValue {
+                break
+            }
         }
-        return (bImg, aImg, finalVideoURL, Date().timeIntervalSince(startTime), (encW, encH), result.3)
+        Self.logger.error("video exhausted retries lastCode=\(lastCode, privacy: .public)")
+        throw NSError(domain: "FrameSharp", code: Int(lastCode), userInfo: [NSLocalizedDescriptionKey: "视频处理失败，请重试"])
         #else
         throw NSError(domain: "FrameSharp", code: -6, userInfo: [NSLocalizedDescriptionKey: "当前构建未启用处理引擎"])
         #endif
+    }
+
+    nonisolated private static func withPinnedByteSlices<R>(
+        _ arrays: [[UInt8]],
+        body: ([UnsafePointer<UInt8>?]) -> R
+    ) -> R {
+        var ptrs = [UnsafePointer<UInt8>?](repeating: nil, count: arrays.count)
+        func recurse(_ idx: Int) -> R {
+            if idx == arrays.count {
+                return body(ptrs)
+            }
+            return arrays[idx].withUnsafeBufferPointer { buf in
+                ptrs[idx] = buf.baseAddress
+                return recurse(idx + 1)
+            }
+        }
+        return recurse(0)
     }
 
     nonisolated static func reflectPadRGB24(_ src: [UInt8], width: Int, height: Int, padW: Int, padH: Int) -> [UInt8] {

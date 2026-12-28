@@ -71,6 +71,9 @@ void recavsr_cancel(RecaVSRContext* ctx);
 void recavsr_reset_cancel(RecaVSRContext* ctx);
 RecaVSRStatus recavsr_trim_memory(RecaVSRContext* ctx);
 
+// Configure max DiT KV-cache frames for streaming video (0 disables KV-cache for OOM fallback / spatial tiling).
+void recavsr_set_video_kv_frames(RecaVSRContext* ctx, uint32_t max_frames);
+
 // Streaming state reset before a new video or image tile
 RecaVSRStatus recavsr_reset_stream(
     RecaVSRContext* ctx,

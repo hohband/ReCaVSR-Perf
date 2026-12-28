@@ -24,5 +24,9 @@
 	<string>清帧需要访问您的相册，用于保存增强后的照片和视频。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>清帧需要访问您的相册，用于读取和保存照片与视频。</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 </dict>
 </plist>
