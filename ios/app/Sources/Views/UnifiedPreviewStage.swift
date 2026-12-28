@@ -808,10 +808,51 @@ struct UnifiedPreviewStage: View {
 
         ZStack {
             if let img = displayedImg {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: viewportSize.width, height: viewportSize.height)
+                if let lp = livePreview,
+                   lp.stitchPhase == .processingTiles,
+                   lp.tiles.count > 1,
+                   !lp.activeTileIndices.isEmpty {
+                    // 1. Outside unprocessed region: dimmed & blurred
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: viewportSize.width, height: viewportSize.height)
+                        .blur(radius: 10)
+                        .overlay(Color.black.opacity(0.55))
+                        .clipped()
+
+                    // 2. Already completed tiles: sharp enhanced pixels clearly visible
+                    if !lp.completedTileIndices.isEmpty {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: viewportSize.width, height: viewportSize.height)
+                            .overlay(Color.black.opacity(0.12))
+                            .mask(
+                                TileRegionMask(
+                                    tiles: lp.tiles.filter { lp.completedTileIndices.contains($0.id) },
+                                    fittedRect: fitRect
+                                )
+                            )
+                    }
+
+                    // 3. Currently processing tile(s): bright & unblurred spotlight under mosaic shimmer
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: viewportSize.width, height: viewportSize.height)
+                        .mask(
+                            TileRegionMask(
+                                tiles: lp.tiles.filter { lp.activeTileIndices.contains($0.id) },
+                                fittedRect: fitRect
+                            )
+                        )
+                } else {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: viewportSize.width, height: viewportSize.height)
+                }
             }
 
             if let lp = livePreview {
@@ -1226,6 +1267,28 @@ struct UnifiedPreviewStage: View {
         let m = total / 60
         let s = total % 60
         return String(format: "%d:%02d", m, s)
+    }
+}
+
+/// Mask shape covering a subset of normalized tile rects inside the fitted media rect.
+private struct TileRegionMask: Shape {
+    let tiles: [SRTileRect]
+    let fittedRect: CGRect
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard fittedRect.width > 0, fittedRect.height > 0 else { return path }
+        for tile in tiles {
+            let nr = tile.normalizedRect
+            let r = CGRect(
+                x: fittedRect.minX + nr.minX * fittedRect.width,
+                y: fittedRect.minY + nr.minY * fittedRect.height,
+                width: nr.width * fittedRect.width,
+                height: nr.height * fittedRect.height
+            )
+            path.addRect(r)
+        }
+        return path
     }
 }
 

@@ -251,42 +251,17 @@ final class InferenceSession: ObservableObject {
                         let start: Date
                         var tileIdx: Int = 0
                         let tileTotal: Int
-                        let activeTiles: [ImageTileSpec]
-                        let outW: Int
-                        let outH: Int
-                        let tileBytes: Int
-                        var previewRGB: [UInt8]
-                        var outBase: UnsafePointer<UInt8>?
-                        init(
-                            session: InferenceSession?,
-                            start: Date,
-                            tileTotal: Int,
-                            activeTiles: [ImageTileSpec],
-                            outW: Int,
-                            outH: Int,
-                            tileBytes: Int,
-                            initialRGB: [UInt8]
-                        ) {
+                        init(session: InferenceSession?, start: Date, tileTotal: Int) {
                             self.session = session
                             self.start = start
-                            self.tileTotal = tileTotal
-                            self.activeTiles = activeTiles
-                            self.outW = outW
-                            self.outH = outH
-                            self.tileBytes = tileBytes
-                            self.previewRGB = initialRGB
+                            self.tileTotal = max(1, tileTotal)
                         }
                     }
                     let tileBytes = tileW * tileH * 3
                     let box = ProgressBox(
                         session: self,
                         start: startTime,
-                        tileTotal: tileCount,
-                        activeTiles: activeTiles,
-                        outW: plan.outW,
-                        outH: plan.outH,
-                        tileBytes: tileBytes,
-                        initialRGB: scaledRGB
+                        tileTotal: tileCount
                     )
                     let boxPtr = Unmanaged.passRetained(box).toOpaque()
                     defer { Unmanaged<ProgressBox>.fromOpaque(boxPtr).release() }
@@ -294,91 +269,33 @@ final class InferenceSession: ObservableObject {
                     let cb: RecaVSRProgressCallback = { userData, step, total, stageC, frac in
                         guard let userData else { return }
                         let b = Unmanaged<ProgressBox>.fromOpaque(userData).takeUnretainedValue()
-                        let overallFrac = Double(frac)
+                        let ti = b.tileIdx
+                        let tileFrac = max(0.0, min(1.0, Double(frac)))
+                        let overallFrac = min(0.96, (Double(ti) + tileFrac) / Double(b.tileTotal) * 0.96)
                         let elapsed = Date().timeIntervalSince(b.start)
                         let eta = (overallFrac > 0.05) ? elapsed * (1.0 - overallFrac) / overallFrac : nil
-                        let s = Int(step), tot = Int(total)
-                        let rawStage = stageC.map { String(cString: $0) } ?? ""
-
-                        if rawStage == "TileDecodeStart" {
-                            let ti = min(max(0, s), max(0, b.tileTotal - 1))
-                            let stageText = b.tileTotal > 1
-                                ? L10n.tr("processing.tile_progress", ti + 1, b.tileTotal)
-                                : L10n.tr("processing.synthesizing_hd")
-                            Task { @MainActor in
-                                b.session?.progress = SRJobProgress(
-                                    stage: stageText,
-                                    currentStep: ti + 1,
-                                    totalSteps: b.tileTotal,
-                                    fraction: overallFrac,
-                                    elapsedSeconds: elapsed,
-                                    estimatedRemainingSeconds: eta
-                                )
-                                b.session?.livePreview?.activeTileIndices = [ti]
-                                b.session?.livePreview?.stitchPhase = .processingTiles
-                            }
-                        } else if rawStage == "TileDecodeDone" {
-                            let ti = min(max(0, s), max(0, b.tileTotal - 1))
-                            var updatedImg: UIImage?
-                            if let base = b.outBase, ti < b.activeTiles.count {
-                                let spec = b.activeTiles[ti]
-                                InferenceSession.compositeTileIntoRGB24(
-                                    canvas: &b.previewRGB,
-                                    canvasW: b.outW,
-                                    canvasH: b.outH,
-                                    tileRGB: base.advanced(by: ti * b.tileBytes),
-                                    spec: spec
-                                )
-                                updatedImg = InferenceSession.rgb24ToPreviewImage(b.previewRGB, width: b.outW, height: b.outH)
-                            }
-                            let stageText = b.tileTotal > 1
-                                ? L10n.tr("processing.tile_progress", ti + 1, b.tileTotal)
-                                : L10n.tr("processing.synthesizing_hd")
-                            Task { @MainActor in
-                                b.session?.progress = SRJobProgress(
-                                    stage: stageText,
-                                    currentStep: ti + 1,
-                                    totalSteps: b.tileTotal,
-                                    fraction: overallFrac,
-                                    elapsedSeconds: elapsed,
-                                    estimatedRemainingSeconds: eta
-                                )
-                                if let updatedImg {
-                                    b.session?.livePreview?.progressiveImage = updatedImg
-                                }
-                                b.session?.livePreview?.completedTileIndices.insert(ti)
-                                b.session?.livePreview?.activeTileIndices.remove(ti)
-                            }
+                        let stageText: String
+                        if b.tileTotal > 1 {
+                            stageText = L10n.tr("processing.tile_progress", ti + 1, b.tileTotal)
+                        } else if overallFrac < 0.12 {
+                            stageText = L10n.tr("processing.analyzing_image")
+                        } else if overallFrac < 0.88 {
+                            stageText = L10n.tr("processing.enhancing_details")
                         } else {
-                            let stageText: String
-                            if overallFrac < 0.12 {
-                                stageText = L10n.tr("processing.analyzing_image")
-                            } else if overallFrac < 0.88 {
-                                stageText = L10n.tr("processing.enhancing_details")
-                            } else {
-                                stageText = L10n.tr("processing.synthesizing_hd")
-                            }
-                            let activeIdx: Set<Int>
-                            if rawStage == "DiT" && b.tileTotal > 1 {
-                                activeIdx = [s % b.tileTotal]
-                            } else if b.tileTotal > 0 {
-                                activeIdx = [0]
-                            } else {
-                                activeIdx = []
-                            }
-                            Task { @MainActor in
-                                b.session?.progress = SRJobProgress(
-                                    stage: stageText,
-                                    currentStep: s,
-                                    totalSteps: tot,
-                                    fraction: overallFrac,
-                                    elapsedSeconds: elapsed,
-                                    estimatedRemainingSeconds: eta
-                                )
-                                if b.session?.livePreview?.completedTileIndices.isEmpty == true {
-                                    b.session?.livePreview?.activeTileIndices = activeIdx
-                                }
-                            }
+                            stageText = L10n.tr("processing.synthesizing_hd")
+                        }
+                        let s = Int(step), tot = Int(total)
+                        Task { @MainActor in
+                            b.session?.progress = SRJobProgress(
+                                stage: stageText,
+                                currentStep: b.tileTotal > 1 ? (ti + 1) : s,
+                                totalSteps: b.tileTotal > 1 ? b.tileTotal : tot,
+                                fraction: overallFrac,
+                                elapsedSeconds: elapsed,
+                                estimatedRemainingSeconds: eta
+                            )
+                            b.session?.livePreview?.activeTileIndices = [ti]
+                            b.session?.livePreview?.stitchPhase = .processingTiles
                         }
                         // Thermal-aware brief yield under serious/critical iOS thermal pressure
                         let therm = ProcessInfo.processInfo.thermalState
@@ -387,11 +304,31 @@ final class InferenceSession: ObservableObject {
                         }
                     }
 
-                    // Layer-major multi-tile batch execution (streams each DiT layer ONCE across all tiles).
-                    var inFlat = [UInt8]()
-                    inFlat.reserveCapacity(tileCount * tileBytes)
-                    for spec in activeTiles {
-                        inFlat.append(contentsOf: Self.cropTileRGB24(
+                    // Tile-by-tile execution: keeps progress bar, active tile highlight, and sharp
+                    // tile reveal 100% synchronized while minimizing peak activation memory.
+                    var outFlat = [UInt8](repeating: 0, count: tileCount * tileBytes)
+                    var previewRGB = scaledRGB
+
+                    for (ti, spec) in activeTiles.enumerated() {
+                        box.tileIdx = ti
+                        let startFrac = (Double(ti) / Double(max(1, tileCount))) * 0.96
+                        let elapsedStart = Date().timeIntervalSince(startTime)
+                        Task { @MainActor in
+                            self?.livePreview?.activeTileIndices = [ti]
+                            self?.livePreview?.stitchPhase = .processingTiles
+                            self?.progress = SRJobProgress(
+                                stage: tileCount > 1
+                                    ? L10n.tr("processing.tile_progress", ti + 1, tileCount)
+                                    : L10n.tr("processing.analyzing_image"),
+                                currentStep: ti + 1,
+                                totalSteps: max(1, tileCount),
+                                fraction: max(0.02, startFrac),
+                                elapsedSeconds: elapsedStart,
+                                estimatedRemainingSeconds: nil
+                            )
+                        }
+
+                        let tileIn = Self.cropTileRGB24(
                             paddedRGB,
                             fullW: plan.padW,
                             fullH: plan.padH,
@@ -399,38 +336,70 @@ final class InferenceSession: ObservableObject {
                             originY: spec.originY,
                             tileW: spec.width,
                             tileH: spec.height
-                        ))
-                    }
-                    var outFlat = [UInt8](repeating: 0, count: tileCount * tileBytes)
-                    _ = recavsr_reset_stream(handle, UInt32(tileH), UInt32(tileW), seed)
+                        )
+                        var tileOut = [UInt8](repeating: 0, count: tileBytes)
+                        _ = recavsr_reset_stream(handle, UInt32(tileH), UInt32(tileW), seed)
 
-                    let rSt: RecaVSRStatus = inFlat.withUnsafeBufferPointer { inBuf in
-                        outFlat.withUnsafeMutableBufferPointer { outBuf in
-                            box.outBase = UnsafePointer(outBuf.baseAddress)
-                            defer { box.outBase = nil }
-                            var inPtrs: [UnsafePointer<UInt8>?] = (0..<tileCount).map { i in
-                                inBuf.baseAddress?.advanced(by: i * tileBytes)
-                            }
-                            var outPtrs: [UnsafeMutablePointer<UInt8>?] = (0..<tileCount).map { i in
-                                outBuf.baseAddress?.advanced(by: i * tileBytes)
-                            }
-                            return inPtrs.withUnsafeBufferPointer { inArr in
-                                outPtrs.withUnsafeBufferPointer { outArr in
-                                    recavsr_process_tiles_batch(
-                                        handle,
-                                        inArr.baseAddress,
-                                        UInt32(tileCount),
-                                        UInt32(tileH),
-                                        UInt32(tileW),
-                                        outArr.baseAddress,
-                                        cb,
-                                        boxPtr
-                                    )
+                        let rSt: RecaVSRStatus = tileIn.withUnsafeBufferPointer { inBuf in
+                            tileOut.withUnsafeMutableBufferPointer { outBuf in
+                                var inPtr: UnsafePointer<UInt8>? = inBuf.baseAddress
+                                var outPtr: UnsafeMutablePointer<UInt8>? = outBuf.baseAddress
+                                return withUnsafePointer(to: &inPtr) { inArr in
+                                    withUnsafePointer(to: &outPtr) { outArr in
+                                        recavsr_process_tiles_batch(
+                                            handle,
+                                            inArr,
+                                            1,
+                                            UInt32(tileH),
+                                            UInt32(tileW),
+                                            outArr,
+                                            cb,
+                                            boxPtr
+                                        )
+                                    }
                                 }
                             }
                         }
+                        if rSt != RECAVSR_OK { return rSt.rawValue }
+
+                        // Store tile output and immediately reveal the sharp enhanced tile in livePreview
+                        outFlat.replaceSubrange((ti * tileBytes)..<((ti + 1) * tileBytes), with: tileOut)
+                        tileOut.withUnsafeBufferPointer { ob in
+                            if let base = ob.baseAddress {
+                                Self.compositeTileIntoRGB24(
+                                    canvas: &previewRGB,
+                                    canvasW: plan.outW,
+                                    canvasH: plan.outH,
+                                    tileRGB: base,
+                                    spec: spec
+                                )
+                            }
+                        }
+                        let updatedPreview = Self.rgb24ToPreviewImage(previewRGB, width: plan.outW, height: plan.outH)
+                        let doneFrac = (Double(ti + 1) / Double(max(1, tileCount))) * 0.96
+                        let elapsedDone = Date().timeIntervalSince(startTime)
+                        Task { @MainActor in
+                            if let updatedPreview {
+                                self?.livePreview?.progressiveImage = updatedPreview
+                            }
+                            self?.livePreview?.completedTileIndices.insert(ti)
+                            if ti + 1 < tileCount {
+                                self?.livePreview?.activeTileIndices = [ti + 1]
+                            } else {
+                                self?.livePreview?.activeTileIndices = []
+                            }
+                            self?.progress = SRJobProgress(
+                                stage: tileCount > 1
+                                    ? L10n.tr("processing.tile_progress", ti + 1, tileCount)
+                                    : L10n.tr("processing.synthesizing_hd"),
+                                currentStep: ti + 1,
+                                totalSteps: max(1, tileCount),
+                                fraction: doneFrac,
+                                elapsedSeconds: elapsedDone,
+                                estimatedRemainingSeconds: nil
+                            )
+                        }
                     }
-                    if rSt != RECAVSR_OK { return rSt.rawValue }
 
                     if previewSingleTile, let firstSpec = activeTiles.first {
                         finalSize = (w: firstSpec.width, h: firstSpec.height)
