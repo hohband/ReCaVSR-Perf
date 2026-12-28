@@ -4,7 +4,7 @@ import os
 
 @MainActor
 final class InferenceSession: ObservableObject {
-    nonisolated private static let logger = Logger(subsystem: "com.example.recavsr", category: "inference")
+    nonisolated private static let logger = Logger(subsystem: "com.guanzhe.framesharp", category: "inference")
     @Published var isRunning = false
     @Published var progress: SRJobProgress?
     @Published var livePreview: SRLivePreview?

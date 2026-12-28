@@ -30,7 +30,7 @@
           "locale" : "zh_CN"
         }
       ],
-      "productID" : "com.example.recavsr.pro.lifetime",
+      "productID" : "com.guanzhe.framesharp.pro.lifetime",
       "referenceName" : "FrameSharp Pro Lifetime",
       "type" : "NonConsumable"
     }

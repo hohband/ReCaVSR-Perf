@@ -1,6 +1,6 @@
 name: ReCaVSR
 options:
-  bundleIdPrefix: com.example
+  bundleIdPrefix: com.guanzhe
   deploymentTarget:
     iOS: "17.0"
   developmentLanguage: en
@@ -38,7 +38,7 @@ targets:
       path: ReCaVSR.entitlements
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.recavsr
+        PRODUCT_BUNDLE_IDENTIFIER: com.guanzhe.framesharp
         CODE_SIGN_ENTITLEMENTS: ReCaVSR.entitlements
         ENABLE_BITCODE: NO
     dependencies:

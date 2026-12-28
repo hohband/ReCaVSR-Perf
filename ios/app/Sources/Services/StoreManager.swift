@@ -5,11 +5,11 @@ import os
 /// Manages the one-time non-consumable Pro purchase (2x & 4x super-resolution) via StoreKit 2.
 @MainActor
 final class StoreManager: ObservableObject {
-    nonisolated private static let logger = Logger(subsystem: "com.example.recavsr", category: "store")
+    nonisolated private static let logger = Logger(subsystem: "com.guanzhe.framesharp", category: "store")
 
     /// App Store Connect Non-Consumable Product ID.
     /// Update this identifier to match your App Store Connect product when changing the bundle ID.
-    static let proLifetimeProductID = "com.example.recavsr.pro.lifetime"
+    static let proLifetimeProductID = "com.guanzhe.framesharp.pro.lifetime"
     static let fallbackDisplayPrice = "$9.99"
 
     @Published private(set) var product: Product?
