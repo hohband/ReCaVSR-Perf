@@ -55,8 +55,10 @@ struct SettingsSheet: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        Button(L10n.tr("settings.model.remove"), role: .destructive) {
-                            modelManager.deletePackage()
+                        if !modelManager.isBundled {
+                            Button(L10n.tr("settings.model.remove"), role: .destructive) {
+                                modelManager.deletePackage()
+                            }
                         }
                     case .failed(let msg):
                         Label(msg, systemImage: "exclamationmark.triangle.fill")

@@ -24,6 +24,12 @@ targets:
       - path: ../engine/src/recavsr_pipeline.mm
       - path: ../engine/shaders
         buildPhase: resources
+      - path: ../work/pkg_v3_sub3g/recavsr_ios_v3_sub3g.bin
+        buildPhase: resources
+        optional: true
+      - path: ../work/pkg_v3_sub3g/manifest.json
+        buildPhase: resources
+        optional: true
       - path: Resources
         buildPhase: resources
     info:

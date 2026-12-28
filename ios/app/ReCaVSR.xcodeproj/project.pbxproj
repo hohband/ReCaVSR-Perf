@@ -7,8 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		003EDA5897CD59C3CE61FDBB /* recavsr_ios_v3_sub3g.bin in Resources */ = {isa = PBXBuildFile; fileRef = B832A4CC7FD87546A3EC286C /* recavsr_ios_v3_sub3g.bin */; };
 		01494077E2AF0950C09A165B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B115B09058EF7806F8FA64D /* ContentView.swift */; };
 		0C94243AE38AC08655ADCD8B /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BB0DE0D7F661CA2962671FA7 /* CoreVideo.framework */; };
+		1A7BF3F76586789DA0884C1E /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 32BDA1F985B72A61EE625DF5 /* manifest.json */; };
 		2011AD68FCD0EB7EFAB59477 /* LanguageManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759842FB021B8FA0FCDF1B03 /* LanguageManager.swift */; };
 		2E3E840457FC80FD4D093F7B /* SettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9A2B608E274206264D03469 /* SettingsSheet.swift */; };
 		37BD486F93DFD48F85CF2165 /* CryptoKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 46452782B3AC619C11FCF467 /* CryptoKit.framework */; };
@@ -54,6 +56,7 @@
 		29BF5792F9F065AF7606CA5B /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = es.lproj/Localizable.strings; sourceTree = "<group>"; };
 		2B95137C886298F068186FAC /* ModelManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelManager.swift; sourceTree = "<group>"; };
 		30F80899A149D2C98806859A /* quant_dequant.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = quant_dequant.metal; sourceTree = "<group>"; };
+		32BDA1F985B72A61EE625DF5 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
 		34584F360C4CA8E7C6D487DF /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		378549FDF653F375B36F5C63 /* simd_gemm.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = simd_gemm.metal; sourceTree = "<group>"; };
 		3855660183EC1155F5EB2CFB /* full_layers.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = full_layers.metal; sourceTree = "<group>"; };
@@ -78,6 +81,7 @@
 		9CB7673DB3DB83C57F95E42F /* pt */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = pt; path = pt.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		9E1E1382E515A78EDD53369C /* VideoStreamPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoStreamPipeline.swift; sourceTree = "<group>"; };
 		B66960A7C0BCB2DEFB47BEB6 /* demo_b0_lr.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = demo_b0_lr.png; sourceTree = "<group>"; };
+		B832A4CC7FD87546A3EC286C /* recavsr_ios_v3_sub3g.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = recavsr_ios_v3_sub3g.bin; sourceTree = "<group>"; };
 		B9A2B608E274206264D03469 /* SettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSheet.swift; sourceTree = "<group>"; };
 		BB0DE0D7F661CA2962671FA7 /* CoreVideo.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreVideo.framework; path = System/Library/Frameworks/CoreVideo.framework; sourceTree = SDKROOT; };
 		BE3C1176CDCEBDCE1B66D523 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -182,6 +186,7 @@
 		B61215E622F787EC2EFD8EC6 = {
 			isa = PBXGroup;
 			children = (
+				F13A5A50153005D79F1E6946 /* pkg_v3_sub3g */,
 				AF7FD15B9AA5436DCFFBDC4E /* Resources */,
 				8329E018A2CD01E76C81B570 /* shaders */,
 				EFF1EECE2ECD9063E173535F /* Sources */,
@@ -230,6 +235,16 @@
 				DF465C524852E8CE3D5A1B1F /* Views */,
 			);
 			path = Sources;
+			sourceTree = "<group>";
+		};
+		F13A5A50153005D79F1E6946 /* pkg_v3_sub3g */ = {
+			isa = PBXGroup;
+			children = (
+				32BDA1F985B72A61EE625DF5 /* manifest.json */,
+				B832A4CC7FD87546A3EC286C /* recavsr_ios_v3_sub3g.bin */,
+			);
+			name = pkg_v3_sub3g;
+			path = ../work/pkg_v3_sub3g;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -305,7 +320,9 @@
 				7D648C97DA704F4D26820067 /* demo_b0_sr.png in Resources */,
 				C77A05074F24FB579E035A51 /* flash_decoder.metal in Resources */,
 				ADF1B4644891CF81F173803D /* full_layers.metal in Resources */,
+				1A7BF3F76586789DA0884C1E /* manifest.json in Resources */,
 				651C9CC2A27D0AF6CE5C4414 /* quant_dequant.metal in Resources */,
+				003EDA5897CD59C3CE61FDBB /* recavsr_ios_v3_sub3g.bin in Resources */,
 				59179D534C9C62C43373B409 /* recavsr_ops.metal in Resources */,
 				89DC5E9065F25D9B34688B0D /* simd_gemm.metal in Resources */,
 			);

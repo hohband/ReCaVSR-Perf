@@ -13,6 +13,7 @@ final class ModelManager: ObservableObject {
 
     @Published var state: State = .missing
     @Published var packageURL: URL?
+    @Published var isBundled: Bool = false
 
     private let fm = FileManager.default
 
@@ -33,22 +34,40 @@ final class ModelManager: ObservableObject {
         var mutableDir = dir
         try? mutableDir.setResourceValues(rv)
 
-        let candidates = [
-            dir.appendingPathComponent(SRConstants.expectedPackageName),
-            dir.appendingPathComponent(SRConstants.legacyV2PackageName),
-            dir.appendingPathComponent(SRConstants.legacyV1PackageName),
+        let packageNames = [
+            SRConstants.expectedPackageName,
+            SRConstants.legacyV2PackageName,
+            SRConstants.legacyV1PackageName,
         ]
-        for binURL in candidates {
+        // 1. Prefer user-imported model in Documents/Models/ if present.
+        for name in packageNames {
+            let binURL = dir.appendingPathComponent(name)
             if fm.fileExists(atPath: binURL.path),
                let attrs = try? fm.attributesOfItem(atPath: binURL.path),
                let size = attrs[.size] as? Int64 {
                 packageURL = binURL
+                isBundled = false
+                state = .ready(bytes: size)
+                return
+            }
+        }
+        // 2. Fall back to model bundled inside the app package (read-only mmap, zero copy).
+        for name in packageNames {
+            let binURL = Bundle.main.bundleURL.appendingPathComponent(name)
+            let manURL = binURL.deletingLastPathComponent().appendingPathComponent(SRConstants.expectedManifestName)
+            if fm.fileExists(atPath: binURL.path),
+               fm.fileExists(atPath: manURL.path),
+               let attrs = try? fm.attributesOfItem(atPath: binURL.path),
+               let size = attrs[.size] as? Int64 {
+                packageURL = binURL
+                isBundled = true
                 state = .ready(bytes: size)
                 return
             }
         }
         state = .missing
         packageURL = nil
+        isBundled = false
     }
 
     func availableDiskBytes() -> Int64 {
@@ -110,6 +129,7 @@ final class ModelManager: ObservableObject {
                 let attrs = try fm.attributesOfItem(atPath: url.path)
                 let size = (attrs[.size] as? Int64) ?? SRConstants.expectedPackageBytes
                 packageURL = url
+                isBundled = false
                 state = .ready(bytes: size)
             } else {
                 state = .failed(message: L10n.tr("error.invalid_package"))
@@ -120,11 +140,14 @@ final class ModelManager: ObservableObject {
     }
 
     func deletePackage() {
-        for name in [SRConstants.expectedPackageName, SRConstants.legacyV1PackageName] {
+        for name in [
+            SRConstants.expectedPackageName,
+            SRConstants.legacyV2PackageName,
+            SRConstants.legacyV1PackageName,
+        ] {
             let binURL = modelsDirectory.appendingPathComponent(name)
             try? fm.removeItem(at: binURL)
         }
-        packageURL = nil
-        state = .missing
+        checkLocalPackage()
     }
 }
