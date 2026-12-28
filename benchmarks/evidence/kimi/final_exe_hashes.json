@@ -1,4 +1,12 @@
 {
-  "cuda": {"path": "build/native-cuda/recavsr_cuda.exe", "sha256": "7f644093659212cd50e5dd9fbdab4dde399d179332ea45a06b396d6adce9aab7", "bytes": 2823168},
-  "vulkan": {"path": "build/native-vulkan/recavsr_vulkan.exe", "sha256": "84a04188f35a42320ea989fb24e5c6eb5b8da2632c178a33214e9361d45c9bbd", "bytes": 460800}
+  "cuda": {
+    "path": "build/native-cuda/recavsr_cuda.exe",
+    "sha256": "7f644093659212cd50e5dd9fbdab4dde399d179332ea45a06b396d6adce9aab7",
+    "bytes": 2823168
+  },
+  "vulkan": {
+    "path": "build/native-vulkan/recavsr_vulkan.exe",
+    "sha256": "aab622d78cb3b3d4f2cacd44f007784bfe86c50879322ec0f4717c0912615bc2",
+    "bytes": 462336
+  }
 }

@@ -128,6 +128,8 @@ AMD 传输后的 weights/fixed/input 哈希与 win-home 一致，传输不计入
 | E40 | GEMM 128×128 / K16 | 20.53 / 22.11 s | 回退到 256×64/K32 |
 | E41 | 独立 transfer queue 双层预取 | 20.19 s，fence 开销抵消收益 | 回退 |
 | E42 | 最佳组合正式复验 | **19.7687 s**，45.8044 dB，三轮一致 | 采纳；AMD 速度仍未达标 |
+| E43 | 源码可重建性复验 | 19.783733 / 19.796395 / 19.774541 s，中位 19.783733 s；三轮哈希与 E42 完全相同 | 通过；与 E42 差约 0.08%，不替换最佳中位 |
+| E44 | 第二 compute queue 重叠 decoder | 21.983345 s 且质量失败 | 拒绝；未进入生产源码、Pareto 或交付包 |
 
 完整原始版本日志保留在独立实验目录，Git 只收小型摘要和最终证据。
 
@@ -217,6 +219,7 @@ recavsr_vulkan_gemm_selftest.exe gemm_selftest.spv
 - AMD 剩余瓶颈是共享/特化 GEMM 与高质量 FlashDecoder attention；直接全局 GEMM 和未通过质量的 direct-flash 候选均已回退，不能用于成绩。
 ## 11. 最终交付包
 
-- `build/kimi-b1-win64-v4.zip`
-- SHA-256：`f67b3ba78f0dfa2bedb1228ce9eff281712d2f60a463149599ee4eaead3fd0ea`
+- `build/kimi-b1-win64-v5.zip`
+- SHA-256 与完整性结果记录于 `build/kimi-b1-win64-v5.zip.json` 和 `benchmarks/evidence/kimi/package_v5.json`。
 - 62 个成员，ZIP 完整性及全部内部文件哈希已验证；包含完整 CUDA/Vulkan EXE、生产 SPIR-V、运行脚本和许可，不包含原始权重或可再生模型包。
+- v5 相对 v4 仅修复 Vulkan 源码中一行注释吞掉后续语句导致的不可重建问题，并更新重建后的 EXE；E43 已验证其输出与 v4 正式结果逐位一致。

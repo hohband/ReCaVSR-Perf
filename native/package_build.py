@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "build/kimi-b1-win64-v4.zip"
+OUT = ROOT / "build/kimi-b1-win64-v5.zip"
 MEMBERS = [
     (ROOT / "build/native-cuda/recavsr_cuda.exe", "bin/recavsr_cuda.exe"),
     (ROOT / "build/native-cuda/recavsr_cuda_selftest.exe", "bin/recavsr_cuda_selftest.exe"),
@@ -61,7 +61,7 @@ def main():
             assert len(data) == item["bytes"]
             assert hashlib.sha256(data).hexdigest() == item["sha256"]
     result = {"zip": str(OUT), "bytes": OUT.stat().st_size, "sha256": sha(OUT), "members": len(manifest["files"]) + 2, "verified": True}
-    (ROOT / "build/kimi-b1-win64-v4.zip.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    (ROOT / "build/kimi-b1-win64-v5.zip.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result, indent=2))
 
 

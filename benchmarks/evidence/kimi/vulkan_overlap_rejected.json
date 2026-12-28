@@ -1,0 +1,15 @@
+{
+  "experiment": "decoder_on_second_compute_queue",
+  "status": "rejected",
+  "device": "AMD Radeon RX 9060 XT",
+  "measured_loop_seconds": 21.983345,
+  "baseline_median_seconds": 19.768693,
+  "psnr_y_mean": 18.87033284616824,
+  "ssim_y_mean": 0.5289868768838412,
+  "quality_gate_pass": false,
+  "notes": [
+    "Independent decoder buffers and alternate queue increased device allocation to 7158207232 bytes.",
+    "Concurrent execution increased measured DiT-plus-decoder wall time and produced incorrect output.",
+    "No result from this experiment is included in the Pareto frontier or release binaries."
+  ]
+}
