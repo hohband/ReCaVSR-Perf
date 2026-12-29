@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FrameSharp — App Review Guideline 1.2 Compliance Documentation</title>
+<style>
+  @page {
+    size: letter;
+    margin: 0.45in 0.55in;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    color: #1d1d1f;
+    font-size: 9pt;
+    line-height: 1.4;
+    margin: 0;
+    padding: 0;
+  }
+  .header {
+    border-bottom: 2px solid #1d1d1f;
+    padding-bottom: 12px;
+    margin-bottom: 18px;
+  }
+  .header-kicker {
+    font-size: 8.2pt;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #6e6e73;
+    margin-bottom: 4px;
+  }
+  h1 {
+    font-size: 19pt;
+    font-weight: 700;
+    margin: 0 0 4px 0;
+    letter-spacing: -0.02em;
+  }
+  .subtitle {
+    font-size: 10pt;
+    color: #424245;
+    margin: 0;
+  }
+  .meta-grid {
+    display: table;
+    width: 100%;
+    border: 1px solid #d2d2d7;
+    border-radius: 6px;
+    background: #f5f5f7;
+    margin: 14px 0 18px 0;
+    padding: 8px 12px;
+  }
+  .meta-row { display: table-row; }
+  .meta-cell {
+    display: table-cell;
+    padding: 3px 10px 3px 0;
+    vertical-align: top;
+    font-size: 8.8pt;
+  }
+  .meta-label {
+    font-weight: 600;
+    color: #515154;
+    white-space: nowrap;
+  }
+  h2 {
+    font-size: 11.2pt;
+    font-weight: 700;
+    margin: 13px 0 6px 0;
+    padding-bottom: 3px;
+    border-bottom: 1px solid #d2d2d7;
+    color: #1d1d1f;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  h3 {
+    font-size: 10pt;
+    font-weight: 600;
+    margin: 11px 0 4px 0;
+    color: #1d1d1f;
+  }
+  p { margin: 5px 0 8px 0; }
+  ul { margin: 4px 0 8px 0; padding-left: 18px; }
+  li { margin-bottom: 3px; }
+  .callout {
+    background: #f0f6ff;
+    border-left: 3px solid #0071e3;
+    padding: 10px 12px;
+    margin: 12px 0 14px 0;
+    border-radius: 0 4px 4px 0;
+    font-size: 9.3pt;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0 12px 0;
+    font-size: 8.8pt;
+  }
+  th, td {
+    border: 1px solid #d2d2d7;
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: #f5f5f7;
+    font-weight: 600;
+    color: #1d1d1f;
+  }
+  code {
+    font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+    font-size: 8.4pt;
+    background: #f5f5f7;
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 7.8pt;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 10px;
+    background: #e8e8ed;
+    color: #1d1d1f;
+    text-transform: uppercase;
+  }
+  .badge-na {
+    background: #f5f5f7;
+    color: #515154;
+    border: 1px solid #d2d2d7;
+  }
+  .footer {
+    margin-top: 20px;
+    padding-top: 8px;
+    border-top: 1px solid #d2d2d7;
+    font-size: 8pt;
+    color: #6e6e73;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-kicker">App Store Review Response · Guideline 1.2 (Safety — User Generated Content)</div>
+  <h1>FrameSharp — Compliance &amp; Technical Architecture Documentation</h1>
+  <p class="subtitle">Confirmation of non-UGC, non-prompt-based, 100% on-device photo &amp; video super-resolution utility architecture</p>
+</div>
+
+<div class="meta-grid">
+  <div class="meta-row">
+    <div class="meta-cell"><span class="meta-label">iOS App:</span> FrameSharp · App ID <code>6853073142</code></div>
+    <div class="meta-cell"><span class="meta-label">iOS Bundle / Version:</span> <code>com.guanzhe.framesharp</code> · 1.0 (1)</div>
+  </div>
+  <div class="meta-row">
+    <div class="meta-cell"><span class="meta-label">macOS App:</span> FrameSharp Mac · App ID <code>6853217208</code></div>
+    <div class="meta-cell"><span class="meta-label">macOS Bundle / Version:</span> <code>com.guanzhe.framesharp.mac</code> · 1.0 (2)</div>
+  </div>
+  <div class="meta-row">
+    <div class="meta-cell"><span class="meta-label">iOS IAP (Non-Consumable):</span> <code>com.guanzhe.framesharp.pro.lifetime</code> ($9.99)</div>
+    <div class="meta-cell"><span class="meta-label">macOS IAP (Non-Consumable):</span> <code>com.guanzhe.framesharp.mac.pro.lifetime</code> ($9.99)</div>
+  </div>
+  <div class="meta-row">
+    <div class="meta-cell"><span class="meta-label">Document Date:</span> December 29, 2026</div>
+    <div class="meta-cell"><span class="meta-label">Sales Region Update:</span> China Mainland removed on both apps</div>
+  </div>
+</div>
+
+<div class="callout">
+  <strong>Executive Summary:</strong> FrameSharp is <strong>not</strong> a text-to-image generator, face-swap/deepfake tool, template-based content creator, or User-Generated Content (UGC) platform. It is a <strong>100% offline, on-device photo and video super-resolution &amp; denoising utility</strong> (analogous to sharpening/upscaling a user's own local media). It has <strong>zero text prompts</strong>, <strong>zero creative templates</strong>, <strong>zero remote content delivery</strong>, <strong>zero cloud AI inference</strong>, <strong>zero user accounts</strong>, and <strong>zero social/community viewing or sharing features</strong>.
+</div>
+
+<h2>1. Complete Index of Available Templates (Including Remotely Delivered)</h2>
+<p><strong>Result: None (0 templates).</strong> FrameSharp does not contain any creative, portrait, style, pose, intimate, or generative templates — neither bundled locally nor delivered remotely. The app cannot fetch or download remote templates because it contains no backend API client, no remote config endpoint, and no <code>WKWebView</code>.</p>
+<p>For complete transparency, the <strong>only</strong> processing parameters exposed to the user are deterministic image-restoration settings shown below:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width:20%;">Parameter</th>
+      <th style="width:22%;">Available Options</th>
+      <th style="width:16%;">Delivery</th>
+      <th style="width:14%;">Access Tier</th>
+      <th style="width:28%;">Technical Function</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Upscale Factor</strong><br>(<code>SRScale</code>)</td>
+      <td><code>1×</code> (Denoise)<br><code>2×</code> (Recommended)<br><code>4×</code> (Ultra HD)</td>
+      <td>Hardcoded locally in binary</td>
+      <td>1×: Free<br>2×, 4×: Pro IAP</td>
+      <td>Upsamples and denoises the user's existing local photo or video frames without semantic alteration.</td>
+    </tr>
+    <tr>
+      <td><strong>Color Style</strong><br>(<code>SRColorFix</code>)</td>
+      <td><code>Original</code> (none)<br><code>Natural</code> (wavelet)<br><code>Vivid</code> (adain)</td>
+      <td>Hardcoded locally in binary</td>
+      <td>All free</td>
+      <td>Standard mathematical color-matching post-process (wavelet or AdaIN tone alignment) to preserve original input colors.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>2. Templates Removed in Response to This Review</h2>
+<p><span class="badge badge-na">Not Applicable — 0 Removed</span></p>
+<p>Because FrameSharp contains <strong>zero</strong> templates (no local templates and no remotely delivered templates), no templates were present to remove and no template-related changes were required.</p>
+
+<h2>3. Blocked Prompts, Keywords, Patterns, and Image Characteristics</h2>
+<p><span class="badge badge-na">Not Applicable — No Prompt or Generative Input</span></p>
+<p>FrameSharp does <strong>not</strong> accept text prompts, negative prompts, captions, URLs, or semantic editing instructions, and does <strong>not</strong> perform image-to-image semantic editing, inpainting, outpainting, undressing, body alteration, face swapping, or subject replacement.</p>
+<ul>
+  <li><strong>Text prompt blocklist:</strong> None (no text input field exists anywhere in the app for media processing).</li>
+  <li><strong>Template / style blocklist:</strong> None (no templates exist).</li>
+  <li><strong>Server-side moderation rules:</strong> None (no server or cloud inference exists; all computation runs offline on Apple Silicon Metal).</li>
+  <li><strong>Intrinsic architectural constraint:</strong> The bundled/locally imported ReCaVSR model is a strict <strong>LR-conditioned super-resolution &amp; denoising restoration model</strong> (fixed scale factor 1×/2×/4×). It performs local tile-by-tile pixel restoration anchored directly to the user's input image/video frames and cannot synthesize new scenes, alter clothing, swap identities, or follow natural-language instructions.</li>
+</ul>
+
+<h2>4. Adversarial Testing Approach and Most Recent Results</h2>
+<p>Because the app has no prompt parser, template engine, remote content pipeline, or UGC sharing layer, prompt-injection and template-abuse vectors do not exist by architecture. Our verification instead focuses on confirming the <strong>hard architectural boundaries</strong> of the submitted builds:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width:26%;">Verification Check</th>
+      <th style="width:40%;">Method Performed (Source &amp; Entitlement Audit)</th>
+      <th style="width:14%;">Status</th>
+      <th style="width:20%;">Findings / Action</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>No prompt / text generation UI</strong></td>
+      <td>Inspected all SwiftUI views in <code>ios/app/Sources/Views/</code> and localized strings in <code>Localizable.strings</code>.</td>
+      <td>Pass</td>
+      <td>Confirmed zero text fields or prompt parameters exist.</td>
+    </tr>
+    <tr>
+      <td><strong>No remote content / cloud AI</strong></td>
+      <td>Audited <code>ios/app/Sources/</code> for <code>URLSession</code>, HTTP/HTTPS URLs, <code>WKWebView</code>, and third-party SDKs.</td>
+      <td>Pass</td>
+      <td>Zero network requests in app source; 100% offline Metal inference.</td>
+    </tr>
+    <tr>
+      <td><strong>No UGC / user-to-user features</strong></td>
+      <td>Audited app views, entitlements, and data storage for accounts, logins, feeds, comments, or uploads.</td>
+      <td>Pass</td>
+      <td>Zero accounts or social features. Output can only be saved to the local Photo Library or passed to the OS share sheet (<code>ShareLink</code>).</td>
+    </tr>
+    <tr>
+      <td><strong>iOS / macOS entitlements check</strong></td>
+      <td>Reviewed <code>ReCaVSR.entitlements</code> and <code>ReCaVSRMac.entitlements</code>.</td>
+      <td>Pass (note)</td>
+      <td>iOS has only <code>increased-memory-limit</code>. macOS includes <code>network.client</code> solely in sandbox defaults (no app code makes outbound connections).</td>
+    </tr>
+    <tr>
+      <td><strong>Strict restoration behavior</strong></td>
+      <td>Verified input/output pipelines (<code>ImageTilePipeline.swift</code>, <code>VideoStreamPipeline.swift</code>) preserve input frame dimensions scaled by 1×/2×/4× with optional wavelet/AdaIN color alignment.</td>
+      <td>Pass</td>
+      <td>Confirmed app performs faithful local upscaling/denoising only; cannot perform semantic or intimate edits.</td>
+    </tr>
+    <tr>
+      <td><strong>External promotion alignment</strong></td>
+      <td>Reviewed Support and Privacy pages (<code>docs/support.html</code>, <code>docs/privacy.html</code>).</td>
+      <td>Pass</td>
+      <td>Features (1× free; 2×/4× one-time Pro IAP at $9.99 USD) and offline-only claim match the submitted apps.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>5. Summary Answers to App Store Connect Compliance Questions</h2>
+<ul>
+  <li><strong>Content filtering (text/image/output):</strong> Not applicable as a generative filter because there are no text prompts, templates, cloud uploads, or server-generated results. The app exclusively performs local deterministic super-resolution/denoising on media explicitly selected by the user from their own device.</li>
+  <li><strong>Preventing sexually explicit / nonconsensual intimate edits:</strong> The ReCaVSR super-resolution model cannot accept instructions to modify clothing, body parts, poses, or identities, and cannot swap faces or synthesize new scenes. It only increases sharpness/resolution of existing frames.</li>
+  <li><strong>Consistency across templates / remote content:</strong> The app has zero templates and zero remotely delivered content. The same hardcoded local restoration controls (1×/2×/4× and Original/Natural/Vivid color fix) apply uniformly offline.</li>
+  <li><strong>Enforcement actions against violating users/content:</strong> There are no user accounts, cloud servers, public feeds, or inter-user visibility. Nothing processed in the app is uploaded to our servers or visible to any other user.</li>
+  <li><strong>External promotion &amp; pricing consistency:</strong> Official website pages are prepared on <code>https://artligent.com/framesharp.html</code> (Support: <code>https://artligent.com/framesharp-support.html</code>, Privacy: <code>https://artligent.com/framesharp-privacy.html</code>), alongside the currently configured App Store Connect URLs (<code>https://hohband.github.io/ReCaVSR-Perf/support.html</code>, <code>https://hohband.github.io/ReCaVSR-Perf/privacy.html</code>) and GitHub Issues tracker (<code>https://github.com/hohband/ReCaVSR-Perf/issues</code>). Features and pricing ($9.99 USD one-time non-consumable Pro purchase unlocking 2× and 4×; 1× free forever) match both App Store listings.</li>
+</ul>
+
+<div class="footer">
+  FrameSharp (iOS: <code>com.guanzhe.framesharp</code> · macOS: <code>com.guanzhe.framesharp.mac</code>) — Guideline 1.2 Compliance Documentation · Prepared December 30, 2026. All technical claims verified against the submitted source code.
+</div>
+
+</body>
+</html>
