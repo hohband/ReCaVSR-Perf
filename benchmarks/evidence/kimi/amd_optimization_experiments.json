@@ -61,31 +61,63 @@
       "median_s": 19.6,
       "result": "rejected as a measurement tool",
       "reason": "TOP_OF_PIPE timestamps are emitted too early by the driver, so per-dispatch attribution was shifted by one dispatch and overstated the normalization cost by 16x. The final cost model was obtained with a dispatch-differential sweep (skip one pipeline at a time) plus host-side submit-wait accounting."
+    },
+    {
+      "id": "A6",
+      "hypothesis": "Keeping the first N DiT layer weights resident in device memory removes part of the 9.41 GB per-step PCIe weight traffic (56 GB per B1) that the AMD host must move.",
+      "change": "RVK_RESIDENT_LAYERS=N: the resident buffer (binding 54/55/56) holds N layer slices (stride rounded to 8 B for the bf16vec4 GEMM operand), the streaming path keeps the remaining layers in the layer buffer",
+      "results": {
+        "N=0": {
+          "median_s": 19.6099,
+          "device_allocated_bytes": 5286945536
+        },
+        "N=3": {
+          "median_s": 19.182,
+          "device_allocated_bytes": 6155787008
+        },
+        "N=5": {
+          "median_s": 18.9119,
+          "device_allocated_bytes": 6735014656
+        }
+      },
+      "delta_s": -0.698,
+      "result": "accepted (three Pareto points)",
+      "reason": "-0.70 s (-3.6%) for +1.45 GB device memory; the RGB output stays byte-identical (SHA-256 e23bf26a...) for all N, so the change is numerically neutral. The PCIe traffic was measured at the PCIe 3.0 x16 limit, so residency is the only lever left on this path."
     }
   ],
   "final_cost_model_seconds": {
-    "note": "measured with the dispatch-differential sweep on the final build",
+    "note": "measured with the dispatch-differential sweep on the 2026-12-31 build (RVK_RESIDENT_LAYERS=0)",
     "bf16_coopmat_gemm": 6.15,
     "flashdecoder_attention": 4.32,
     "dit_attention": 3.66,
     "weight_streaming_and_framework": 4.95,
     "cross_attention": 0.32,
     "pointwise": 0.15,
-    "prepare_qkv": 0.10,
+    "prepare_qkv": 0.1,
     "im2col": 0.08,
     "all_other": 0.02,
     "total": 19.65
   },
   "final": {
-    "executor_sha256": "BD7B1C73845D22AE62162F2E09D11FDACB9F8FBAB13BA04C5B923E003C16636D",
-    "times_s": {"warmups": [19.6123, 19.6172], "steady": [19.6327, 19.8884, 19.6071]},
-    "median_s": 19.6327,
-    "min_s": 19.6071,
-    "max_s": 19.8884,
-    "fps": 3.0649,
+    "executor_sha256": "33BA88855D0BAB5D5E444D3BFD7E02EB28F2EE54E5ACCB9B41C38217A42B5478",
+    "times_s": {
+      "warmups": [
+        19.6223,
+        19.6161
+      ],
+      "steady": [
+        19.6013,
+        19.6316,
+        19.6099
+      ]
+    },
+    "median_s": 19.6099,
+    "min_s": 19.6013,
+    "max_s": 19.6316,
+    "fps": 3.0604,
     "device_allocated_bytes": 5286945536,
-    "external_dedicated_peak_bytes": 5338865664,
-    "host_working_set_peak_bytes": 18972798976,
+    "external_dedicated_peak_bytes": 5339398144,
+    "host_working_set_peak_bytes": 18999275520,
     "psnr_y_mean": 45.8415650302904,
     "ssim_y_mean": 0.9967747840491813,
     "rgb_sha256": "e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873",
@@ -93,6 +125,37 @@
     "quality_gate_pass": true,
     "speed_target_pass": false,
     "memory_target_pass": true,
-    "speed_target_note": "The measured target for this case is the TensorRT FP16 retest of this branch (13.868122 s). The AMD Vulkan executor stays above it; the memory target (<= 8 GB) is met with a 2.07 GB margin."
+    "speed_target_note": "The measured target for this case is the TensorRT FP16 retest of this branch (13.868122 s). The AMD Vulkan executor stays above it; the memory target (<= 8 GB) is met with a 2.07 GB margin.",
+    "common_to_all_configs": {
+      "rgb_sha256": "e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873",
+      "psnr_y_mean": 45.8415650302904,
+      "ssim_y_mean": 0.9967747840491813,
+      "psnr_rgb_mean": 45.38731556652172,
+      "deterministic_runs": "4 identical outputs per configuration",
+      "quality_gate_pass": true,
+      "speed_target_pass": false,
+      "speed_target_note": "TensorRT FP16 retest of this branch is 13.868122 s; no AMD configuration reaches it.",
+      "memory_target_pass": true
+    }
+  },
+  "configs": {
+    "amd_fastest_resident5": {
+      "median_s": 18.9119,
+      "device_allocated_bytes": 6735014656,
+      "external_dedicated_peak_bytes": 6789611520,
+      "fps": 3.1874
+    },
+    "amd_balanced_resident3": {
+      "median_s": 19.182,
+      "device_allocated_bytes": 6155787008,
+      "external_dedicated_peak_bytes": 6209470464,
+      "fps": 3.13
+    },
+    "amd_lowmem_resident0": {
+      "median_s": 19.6099,
+      "device_allocated_bytes": 5286945536,
+      "external_dedicated_peak_bytes": 5339398144,
+      "fps": 3.0604
+    }
   }
 }

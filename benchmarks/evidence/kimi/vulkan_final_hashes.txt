@@ -1,4 +1,10 @@
-e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem.run1.rgb
-e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem.run2.rgb
-e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem.run3.rgb
-e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem.rgb
+e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem0.run1.rgb   (RVK_RESIDENT_LAYERS=0)
+e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem0.run2.rgb
+e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem0.run3.rgb
+e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem3.run1.rgb   (RVK_RESIDENT_LAYERS=3)
+e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem3.run2.rgb
+e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem3.run3.rgb
+e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem5.run1.rgb   (RVK_RESIDENT_LAYERS=5)
+e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem5.run2.rgb
+e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem5.run3.rgb
+e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873  C:\recavsr_kimi_01\run\out_mem5.rgb         (final output, all configs)

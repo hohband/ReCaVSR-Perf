@@ -4,7 +4,7 @@
   "deterministic": true,
   "runs": [
     {
-      "path": "E:\\ReCaVSR_kimi_01\\out_mem.rgb",
+      "path": "E:\\ReCaVSR_kimi_01\\out_mem5.rgb",
       "bytes": 224870400,
       "sha256": "e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873",
       "quality": {
@@ -484,7 +484,7 @@
       }
     },
     {
-      "path": "E:\\ReCaVSR_kimi_01\\out_mem.run1.rgb",
+      "path": "E:\\ReCaVSR_kimi_01\\out_mem5.run1.rgb",
       "bytes": 224870400,
       "sha256": "e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873",
       "quality": {
@@ -964,7 +964,7 @@
       }
     },
     {
-      "path": "E:\\ReCaVSR_kimi_01\\out_mem.run2.rgb",
+      "path": "E:\\ReCaVSR_kimi_01\\out_mem5.run2.rgb",
       "bytes": 224870400,
       "sha256": "e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873",
       "quality": {
@@ -1444,7 +1444,7 @@
       }
     },
     {
-      "path": "E:\\ReCaVSR_kimi_01\\out_mem.run3.rgb",
+      "path": "E:\\ReCaVSR_kimi_01\\out_mem5.run3.rgb",
       "bytes": 224870400,
       "sha256": "e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873",
       "quality": {

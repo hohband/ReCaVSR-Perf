@@ -2,13 +2,14 @@
   "host": "win-6800xt",
   "device": "AMD Radeon RX 9060 XT",
   "method": "Windows GPU Adapter Memory performance counters sampled every 50 ms around the full 2 warmup + 3 steady run; host working set from Get-Process",
-  "pid": 4768,
-  "samples": 109,
-  "external_dedicated_peak_bytes": 5338865664,
-  "external_local_peak_bytes": 5338865664,
-  "host_working_set_peak_bytes": 18972798976,
-  "allocator_device_allocated_bytes": 5286945536,
-  "allocator_host_allocated_bytes": 8688414720,
+  "configs": {
+    "resident_5_fastest": {"pid": 2928, "samples": 106, "external_dedicated_peak_bytes": 6789611520, "host_working_set_peak_bytes": 18972909568, "allocator_device_allocated_bytes": 6735014656},
+    "resident_3_balanced": {"pid": 1632, "samples": 108, "external_dedicated_peak_bytes": 6209470464, "host_working_set_peak_bytes": 18966147072, "allocator_device_allocated_bytes": 6155787008},
+    "resident_0_lowmem": {"pid": 6476, "samples": 109, "external_dedicated_peak_bytes": 5339398144, "host_working_set_peak_bytes": 18999275520, "allocator_device_allocated_bytes": 5286945536}
+  },
   "heap_budget_bytes": 7403888128,
-  "budget_margin_bytes": 2065022464
+  "budget_margin_bytes_lowmem": 2064489984,
+  "budget_margin_bytes_balanced": 1194417664,
+  "budget_margin_bytes_fastest": 614276608,
+  "note": "All three configurations produce byte-identical RGB output (SHA-256 e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873) and pass the quality gate; they differ only in how many DiT layer weights stay resident in device memory instead of being streamed over PCIe each step."
 }

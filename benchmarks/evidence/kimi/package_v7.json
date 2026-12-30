@@ -1,0 +1,11 @@
+{
+  "package": "kimi-b1-win64-v7.zip",
+  "sha256": "d9c1123353077ea663260395284ca02efe106caafe4494fbcf5fcc269df3f3a1",
+  "bytes": 3184741,
+  "members": 94,
+  "zip_integrity_ok": true,
+  "internal_hash_mismatches": [],
+  "manifest_entries_missing_from_zip": [],
+  "contains_model_weights": false,
+  "note": "CUDA and Vulkan executables (CUDA rebuilt 2026-12-31, Vulkan 33BA8885...), production SPIR-V, operator microbenchmark, run scripts, docs and licence. No checkpoints, no regenerable weight pack, no video or reference output."
+}

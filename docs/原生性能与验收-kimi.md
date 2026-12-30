@@ -153,6 +153,7 @@ AMD 传输后的 weights/fixed/input 哈希与 win-home 一致，传输不计入
 | E47 | 续作：归一化改为 wave shuffle 归约 + 编译期 buffer 特化 | 19.62 s（省约 0.35 s） | 采纳；**首版数值错误**（单遍方差 + 4 路展开只累加 2 个累加器，质量 17.1 dB），经质量门禁发现并修复为两遍方差 + 4 累加器 |
 | E48 | 续作：FlashDecoder attention BN16→BN32 | 19.11 s，与基线同档 | 回退（中性） |
 | E49 | 续作：DiT KV cache 按 router 容量精确分配、通用 GEMM 暂存降为 4 MB | 设备分配 6.885→5.287 GB，时间不变 | 采纳（-23% 显存） |
+| E51 | 续作：前 N 层 DiT 权重常驻设备内存（RVK_RESIDENT_LAYERS） | N=5：18.9119 s / 6,735,014,656 B；N=3：19.1820 s / 6,155,787,008 B；N=0：19.6099 s / 5,286,945,536 B；三者输出逐位一致 | 采纳，形成 AMD 的最快/均衡/最低显存三个 Pareto 点 |
 | E50 | 续作：逐管线“跳过法”差分剖析 | 得到真实成本模型：GEMM 6.15 s、FlashDecoder 注意力 4.32 s、DiT 注意力 3.66 s、权重流式+框架 4.95 s | 采纳为测量方法（时间戳归属不可靠，见 `amd_optimization_experiments.json`） |
 
 完整原始版本日志保留在独立实验目录，Git 只收小型摘要和最终证据。
@@ -179,13 +180,15 @@ AMD 传输后的 weights/fixed/input 哈希与 win-home 一致，传输不计入
 
 | 指标 | 实测 |
 | --- | ---: |
-| 正式三轮（2026-12-30 续作） | 19.6327 / 19.8884 / 19.6071 s |
-| 稳态中位 / FPS | **19.6327 s / 3.0649 fps** |
+| 正式三轮（2026-12-31 续作，RVK_RESIDENT_LAYERS=0） | 19.6013 / 19.6316 / 19.6099 s |
+| 稳态中位 / FPS | **19.6099 s / 3.0604 fps** |
+| 最快配置（RVK_RESIDENT_LAYERS=5） | **18.9119 s / 3.1874 fps**，设备分配 6,735,014,656 B，外部峰值 6,789,611,520 B |
+| 均衡配置（RVK_RESIDENT_LAYERS=3） | **19.1820 s / 3.1300 fps**，设备分配 6,155,787,008 B，外部峰值 6,209,470,464 B |
 | 同机同分支基线（HEAD 构建） | 19.791 / 19.811 s，6,931,189,760 B |
-| 程序设备分配 | **5,286,945,536 B**（续作前 6,885,106,432 B，-23%） |
-| 外部 dedicated/local 峰值 | **5,338,865,664 B** |
-| heap budget / 最小预算余量 | 7,403,888,128 B / 约 1,968.9 MiB |
-| 主机 WorkingSet 峰值 | 18,972,798,976 B（含独立权重包与分层 staging） |
+| 程序设备分配（最低显存配置） | **5,286,945,536 B**（续作前 6,885,106,432 B，-23%） |
+| 外部 dedicated/local 峰值（最低显存配置） | **5,339,398,144 B** |
+| heap budget / 最小预算余量 | 7,403,888,128 B / 约 1,968.6 MiB（最低显存）/ 585.9 MiB（最快配置） |
+| 主机 WorkingSet 峰值 | 18,999,275,520 B（含独立权重包与分层 staging） |
 | PSNR-Y / SSIM-Y | **45.841565 / 0.996775**（最差帧 14：37.4741 dB / 0.985857） |
 | RGB-PSNR 均值 | 45.387316 dB（最差帧 14） |
 | RGB SHA-256 | `e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873`（三轮 + 最终输出 4 份一致） |
@@ -198,7 +201,9 @@ AMD 传输后的 weights/fixed/input 哈希与 win-home 一致，传输不计入
 - **8 GB、完整帧数、质量和确定性目标已达到；19.77 s 仍慢于 13.868 s 目标，AMD 速度目标尚未完成。**
 - 最新优化将旧 FlashDecoder 改为 32-query/两 wave64 共享 K/V，并将 GEMM 调整为 256×64/K32；AMD 中位从 26.47 s 降至 19.77 s。
 - 完整证据：`vulkan_final_report.json`、`vulkan_final_quality.json`、`vulkan_external_memory.json`、`vulkan_final_hashes.txt`、`amd_optimization_experiments.json`。
-- 续作新增：真实成本模型（差分法）、归一化专用化、显存下降 1.60 GB；速度仍为 19.63 s，**AMD 速度目标仍未达成**。
+- 续作新增：真实成本模型（差分法）、归一化专用化、显存下降 1.60 GB、前 N 层权重常驻（再省 0.70 s）；最快 18.9119 s，**AMD 速度目标仍未达成**。
+- 三个配置的 RGB 输出完全一致（`e23bf26a…`）：常驻只改变权重放在显存还是走 PCIe，不改变任何数值。
+- 常驻层数与显存/速度的关系（N=0/3/5）：19.6099 s / 5.29 GB、19.1820 s / 6.16 GB、18.9119 s / 6.74 GB。
 
 ## 9. 复现
 
@@ -237,6 +242,9 @@ powershell -ExecutionPolicy Bypass -File native\vulkan\build_micro.ps1
 build\native-vulkan-g16\recavsr_vulkan_micro.exe --shader <SPV> --iters 20 --dispatch 224 --dispatch_y 29 \
   --buf 26=44175360 --buf 1=88080384 --buf 5=4194304 --u0 26 --u2 1 --u4 7200 --u5 14336 --u6 3072 --u8 26 --u11 1
 
+# 常驻前 N 层 DiT 权重（默认 0；N=3/N=5 为 AMD 的均衡/最快配置）
+set RVK_RESIDENT_LAYERS=5 & recavsr_vulkan.exe ...
+
 # 差分成本模型：逐个跳过一类 dispatch，测总时间差
 set RVK_SKIP_DISPATCH=0   &  recavsr_vulkan.exe ...   # 0=GEMM 16=DiT attention 17=FlashDecoder attention
 set RVK_SKIP_DISPATCH=-2  &  recavsr_vulkan.exe ...   # 跳过全部 dispatch，只剩权重流式与框架开销
@@ -273,10 +281,11 @@ recavsr_vulkan_gemm_selftest.exe gemm_selftest.spv
 - **本次续作无法验证 CUDA 侧**：win-home 的 RTX 5060 Ti 在系统层为幻影设备（第 2 节）。CUDA 结论沿用本分支此前同实现的验收数据。
 ## 11. 最终交付包
 
-- `build/kimi-b1-win64-v5.zip`（上一轮）与 `build/kimi-b1-win64-v6.zip`（本轮续作）。
+- `build/kimi-b1-win64-v5.zip`（上一轮）、`build/kimi-b1-win64-v6.zip` 与 `build/kimi-b1-win64-v7.zip`（本轮续作，最终）。
 - SHA-256 与完整性结果记录于 `build/kimi-b1-win64-v*.zip.json` 和 `benchmarks/evidence/kimi/package_v*.json`。
 - ZIP 完整性及全部内部文件哈希均已验证；包含完整 CUDA/Vulkan EXE、生产 SPIR-V、算子微基准、运行脚本和许可，不包含原始权重或可再生模型包。
 - v6 相对 v5：更新 Vulkan EXE（归一化专用化 + 显存下降）、新增 `recavsr_vulkan_micro.exe` 与新增 SPIR-V（`norm_s_*`、`attention_flash_v2`）、更新说明与哈希清单。CUDA EXE 由同一份源码在本轮重新编译（源码未改动），其成绩仍沿用第 7 节。
 - v6 ZIP：SHA-256 `289869a9d2285a547d89fd342c263cb437444cacedc344d21b5747394b9364e8`，3,181,485 B，94 个成员，ZIP 完整性与全部内部文件哈希均已校验。
-- 本轮重新编译的 EXE 哈希：`recavsr_cuda.exe` = `0F58E86543B2F00638F571AA972DC7114AF9A404BDD077D0EC79896FC40CEE2C`，`recavsr_vulkan.exe` = `BD7B1C73845D22AE62162F2E09D11FDACB9F8FBAB13BA04C5B923E003C16636D`。
+- **v7 ZIP（最终）**：SHA-256 `d9c1123353077ea663260395284ca02efe106caafe4494fbcf5fcc269df3f3a1`，3,184,741 B，94 个成员，ZIP 完整性与全部内部文件哈希均已校验；内含常驻层数（`RVK_RESIDENT_LAYERS`）三个 AMD 配置所需的同一份可执行文件。
+- 最终 EXE 哈希：`recavsr_cuda.exe` = `0F58E86543B2F00638F571AA972DC7114AF9A404BDD077D0EC79896FC40CEE2C`，`recavsr_vulkan.exe` = `33BA88855D0BAB5D5E444D3BFD7E02EB28F2EE54E5ACCB9B41C38217A42B5478`，`recavsr_vulkan_micro.exe` = `1A922E23EE66441CBA604CDD0548AAE6C3D66825ED032796E015007B6903953E`。
 - 依赖审计：三个 EXE 的 `dumpbin /dependents` 均只列出 `KERNEL32.dll`（Vulkan 加载器在运行时按名显式加载，CUDA 运行时与 MSVC 运行时静态链接）。
