@@ -17,8 +17,13 @@
   "tensorrt": "11.1.0.106",
   "onnx": "1.22.0",
   "onnxruntime": "1.25.1",
-  "initial_gpu_state": {"memory_used_mib": 62, "utilization_percent": 0, "pstate": "P8"},
   "module_source": "E:\\ReCaVSR-kimi-perf\\recavsr_infer\\__init__.py",
   "disk_initial_free_bytes": {"C": 173967069184, "E": 127279316992},
-  "counter_permission_note": "Nsight Compute returned ERR_NVGPUCTRPERM; no security policy was changed."
+  "counter_permission_note": "Nsight Compute returned ERR_NVGPUCTRPERM; no security policy was changed.",
+  "continuation_2026_12_30": {
+    "nvidia_dgpu_state": "CM_PROB_PHANTOM / nvlddmkm stopped / nvidia-smi reports insufficient permissions; the display adapter is not enumerated since the 2026-12-30 13:59 boot and the session is not administrative, so it cannot be re-enabled from here.",
+    "consequence": "No CUDA kernel could be compiled-run or benchmarked in this continuation. All CUDA numbers in this branch remain the earlier validated measurements of the same branch (see cuda2_*.json, unchanged). The AMD Vulkan work was executed entirely on the real RX 9060 XT.",
+    "toolchain_used_for_vulkan": "glslang 16.2.0 (conda-forge binary, pre-installed on this host) and Vulkan-Headers 1.4.363 (third-party Khronos headers copied from an unrelated local SDK); the previous session used a self-built glslang 16.7.0, so the SPIR-V binaries differ in producer version while the shaders are semantically unchanged.",
+    "pack_regeneration": "weights.bin regenerated with an identical SHA-256; fixed.bin regenerated on CPU with the seed=42 noise taken from benchmarks/reference/B1/noise (bit-identical to the CUDA generator stream)."
+  }
 }

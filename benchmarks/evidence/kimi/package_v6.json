@@ -1,0 +1,12 @@
+{
+  "package": "kimi-b1-win64-v6.zip",
+  "sha256": "289869a9d2285a547d89fd342c263cb437444cacedc344d21b5747394b9364e8",
+  "bytes": 3181485,
+  "members": 94,
+  "zip_integrity_ok": true,
+  "internal_hash_mismatches": [],
+  "manifest_entries_missing_from_zip": [],
+  "contains_model_weights": false,
+  "note": "CUDA and Vulkan executables plus production SPIR-V, the operator microbenchmark, run scripts, docs and licence. No original checkpoints, no regenerable weight pack, no video or reference output.",
+  "source_staging": "E:\\ReCaVSR_kimi_01\\pkg_v6"
+}

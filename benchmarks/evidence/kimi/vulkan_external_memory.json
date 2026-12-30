@@ -1,8 +1,14 @@
 {
-    "pid":  6448,
-    "exit":  null,
-    "samples":  40,
-    "external_dedicated_peak_bytes":  6931189760,
-    "external_local_peak_bytes":  6931189760,
-    "host_working_set_peak_bytes":  18959392768
+  "host": "win-6800xt",
+  "device": "AMD Radeon RX 9060 XT",
+  "method": "Windows GPU Adapter Memory performance counters sampled every 50 ms around the full 2 warmup + 3 steady run; host working set from Get-Process",
+  "pid": 4768,
+  "samples": 109,
+  "external_dedicated_peak_bytes": 5338865664,
+  "external_local_peak_bytes": 5338865664,
+  "host_working_set_peak_bytes": 18972798976,
+  "allocator_device_allocated_bytes": 5286945536,
+  "allocator_host_allocated_bytes": 8688414720,
+  "heap_budget_bytes": 7403888128,
+  "budget_margin_bytes": 2065022464
 }

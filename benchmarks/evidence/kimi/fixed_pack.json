@@ -2,6 +2,7 @@
   "data": "fixed.bin",
   "manifest": "fixed.txt",
   "bytes": 231535104,
-  "sha256": "f1c8619caf3a3c1dd9fde45dcf2280ad5c6eeda95fdc71b6967c7080c074c409",
-  "tensors": 108
+  "sha256": "894b93962023d8bcb461bd40ecf10b955a6dc4bad51c00dd925cc933c1742b03",
+  "tensors": 108,
+  "note": "Regenerated in this continuation because the win-home NVIDIA dGPU was unavailable (CM_PROB_PHANTOM). The seed=42 noise tensors are taken verbatim from benchmarks/reference/B1/noise/*.npy, which are bit-identical to the CUDA generator stream used by TransformerSession.step(); the modulation / cross-KV / out scale-shift tensors are computed by the unmodified baseline model on CPU, so they differ from the earlier CUDA-generated pack only by CPU/GPU bf16 accumulation order."
 }

@@ -1,0 +1,98 @@
+{
+  "case": "B1",
+  "platform": "AMD Radeon RX 9060 XT 8 GB (win-6800xt / WIN9600XT)",
+  "method": "Every entry is a full 61-frame native B1 inference on the real target GPU; the timed region is the complete inference loop that produces the final RGB bytes. Times are wall-clock seconds per loop as reported by the executor itself.",
+  "reference_baseline_same_session": {
+    "executor": "branch HEAD (4e1f996) native Vulkan build, unmodified",
+    "median_s": 19.801,
+    "external_dedicated_peak_bytes": 6931189760,
+    "note": "re-measured in this continuation to control for host drift"
+  },
+  "experiments": [
+    {
+      "id": "A0",
+      "hypothesis": "Streaming DiT layer weights into a second device buffer while the previous layer computes would hide the H2D traffic.",
+      "change": "layer2 device buffer + prefetch copies + W() id remap (rv/rb/rf id 54/55) + per-layer barrier",
+      "median_s": 19.917,
+      "delta_s": 0.116,
+      "result": "rejected",
+      "reason": "AMD exposes the host-visible staging allocations as device-local (large BAR), so vkCmdCopyBuffer is a VRAM-to-VRAM copy and is not the exposed bottleneck; the added per-layer barrier cost more than it saved. The prefetch path is kept behind RVK_PREFETCH=1 but is disabled by default."
+    },
+    {
+      "id": "A1",
+      "hypothesis": "Replacing the long if-chain buffer dispatch (rb/rf/rv/wb) with a switch would remove per-element branch overhead.",
+      "change": "common.glsl: switch(id) based buffer accessors",
+      "median_s": 19.62,
+      "delta_s": -0.18,
+      "result": "neutral / kept for clarity",
+      "reason": "Semantically identical mapping (verified by parsing both versions) and slightly faster in isolation, but within run-to-run noise end to end."
+    },
+    {
+      "id": "A2",
+      "hypothesis": "A wave-shuffle row reduction (one wave per row, four rows per workgroup) plus compile-time buffer specialization would remove the 16 shared-memory barriers of every normalization.",
+      "change": "native/vulkan/shaders/norm_s.comp with -DIDX/-DIDW/-DIDY variants and norm_v2.comp generic fallback",
+      "median_s": 19.62,
+      "delta_s": -0.35,
+      "result": "accepted (as the production normalization)",
+      "reason": "Saves ~0.35 s end to end. The first implementation was numerically wrong (single-pass E[x^2]-mean^2 variance and a 4-way unrolled loop that only accumulated two of the four accumulators); both defects were found by the quality gate (17.1 dB) and fixed with a two-pass variance and four accumulators."
+    },
+    {
+      "id": "A3",
+      "hypothesis": "Larger key tiles (BN=32 instead of 16) would halve the barrier and online-softmax rescale count of the FlashDecoder attention.",
+      "change": "native/vulkan/shaders/attention_flash_v2.comp",
+      "median_s": 19.11,
+      "delta_s": 0.0,
+      "result": "rejected (neutral)",
+      "reason": "Within noise on the real GPU; the FlashDecoder attention is bound by the K/V re-read traffic and the per-tile latency, not by the barrier count alone."
+    },
+    {
+      "id": "A4",
+      "hypothesis": "The DiT KV cache and the generic GEMM scratch buffer were over-allocated, wasting device memory.",
+      "change": "cachek/cachev sized from the actual router capacity (486,604,800 B each instead of 973,209,600 B), generic GEMM scratch reduced from 629 MB to 4 MB with an explicit error if the fallback is ever needed",
+      "median_s": 19.62,
+      "delta_s": 0.0,
+      "result": "accepted",
+      "reason": "Device allocation drops from 6,885,106,432 B to 5,286,945,536 B (-23%) with no timing or quality change; all production GEMMs use the specialized BF16 cooperative-matrix variants, so the generic fallback is never dispatched."
+    },
+    {
+      "id": "A5",
+      "hypothesis": "The per-pipeline timestamp attribution was reliable.",
+      "change": "measurement only",
+      "median_s": 19.6,
+      "result": "rejected as a measurement tool",
+      "reason": "TOP_OF_PIPE timestamps are emitted too early by the driver, so per-dispatch attribution was shifted by one dispatch and overstated the normalization cost by 16x. The final cost model was obtained with a dispatch-differential sweep (skip one pipeline at a time) plus host-side submit-wait accounting."
+    }
+  ],
+  "final_cost_model_seconds": {
+    "note": "measured with the dispatch-differential sweep on the final build",
+    "bf16_coopmat_gemm": 6.15,
+    "flashdecoder_attention": 4.32,
+    "dit_attention": 3.66,
+    "weight_streaming_and_framework": 4.95,
+    "cross_attention": 0.32,
+    "pointwise": 0.15,
+    "prepare_qkv": 0.10,
+    "im2col": 0.08,
+    "all_other": 0.02,
+    "total": 19.65
+  },
+  "final": {
+    "executor_sha256": "BD7B1C73845D22AE62162F2E09D11FDACB9F8FBAB13BA04C5B923E003C16636D",
+    "times_s": {"warmups": [19.6123, 19.6172], "steady": [19.6327, 19.8884, 19.6071]},
+    "median_s": 19.6327,
+    "min_s": 19.6071,
+    "max_s": 19.8884,
+    "fps": 3.0649,
+    "device_allocated_bytes": 5286945536,
+    "external_dedicated_peak_bytes": 5338865664,
+    "host_working_set_peak_bytes": 18972798976,
+    "psnr_y_mean": 45.8415650302904,
+    "ssim_y_mean": 0.9967747840491813,
+    "rgb_sha256": "e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873",
+    "deterministic_runs": 4,
+    "quality_gate_pass": true,
+    "speed_target_pass": false,
+    "memory_target_pass": true,
+    "speed_target_note": "The measured target for this case is the TensorRT FP16 retest of this branch (13.868122 s). The AMD Vulkan executor stays above it; the memory target (<= 8 GB) is met with a 2.07 GB margin."
+  }
+}

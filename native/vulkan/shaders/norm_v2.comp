@@ -1,0 +1,35 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#include "common.glsl"
+// LayerNorm/RMSNorm over rows. One wave (64 lanes) owns one row, four rows per
+// workgroup; the row reductions use wave shuffles instead of a shared-memory tree,
+// which removes the 16 barrier round trips of the previous implementation.
+layout(local_size_x=256) in;
+void main(){
+ uint wave=gl_LocalInvocationID.x/64,lane=gl_LocalInvocationID.x%64;
+ uint rows=p.u[15],C=p.u[12],row=gl_WorkGroupID.x*4+wave;
+ if(row>=rows)return;
+ uint base=p.u[1]+row*C;
+ float eps=uintBitsToFloat(p.u[14]);
+ if(p.u[13]<=1){
+  float sum=0.;
+  for(uint c=lane;c<C;c+=64)sum+=float(rb(p.u[0],base+c));
+  float mean=subgroupAdd(sum)/float(C);
+  float sq=0.;
+  for(uint c=lane;c<C;c+=64){float v=float(rb(p.u[0],base+c))-mean;sq+=v*v;}
+  float inv=inversesqrt(subgroupAdd(sq)/float(C)+eps);
+  for(uint c=lane;c<C;c+=64){uint ix=row*C+c;float v=(float(rb(p.u[0],base+c))-mean)*inv;
+   if(p.u[13]==1)v=v*rf(p.u[2],p.u[3]+c)+rf(p.u[4],p.u[5]+c);
+   else v=v*(1+rf(p.u[6],p.u[7]+c))+rf(p.u[8],p.u[9]+c);
+   wb(p.u[10],p.u[11]+ix,bfloat16_t(v));}
+ }else{
+  float sq=0.;
+  for(uint c=lane;c<C;c+=64){float v=float(rb(p.u[0],base+c));sq+=v*v;}
+  float sc=inversesqrt(subgroupAdd(sq)/float(C)+eps);
+  for(uint c=lane;c<C;c+=64){uint ix=row*C+c;float v=float(rb(p.u[0],base+c))*sc*rf(p.u[2],p.u[3]+c);
+   if(p.u[13]==3)v=silu(float(bfloat16_t(v)));
+   wb(p.u[10],p.u[11]+ix,bfloat16_t(v));}
+ }
+}

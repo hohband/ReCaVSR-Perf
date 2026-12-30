@@ -149,12 +149,12 @@ def pack_weights(model_dir: Path, out_dir: Path):
     w.close()
 
 
-def pack_fixed(model_dir: Path, out_dir: Path):
+def pack_fixed(model_dir: Path, out_dir: Path, device_name: str = "cuda:0", noise_dir: Path | None = None):
     from recavsr_infer.runtime.transformer import TransformerSession
     from recavsr_infer.weights import load_model
 
     w = Writer(out_dir, "fixed")
-    device = torch.device("cuda:0")
+    device = torch.device(device_name)
     model = load_model(model_dir, device=device)
     prompt = load_file(model_dir / "prompt.safetensors")["positive"]
     session = TransformerSession(model, prompt, 960, 1280, seed=42, window=(22, 40), compile_blocks=False)
@@ -174,7 +174,15 @@ def pack_fixed(model_dir: Path, out_dir: Path):
     w.add("latent_std", torch.tensor(vae["latents_std"]), "f32")
     # Input-independent seed=42 noise, identical to TransformerSession.step().
     for step, frames in enumerate([6, 2, 2, 2, 2, 2]):
-        noise = torch.randn((1, 48, frames, 60, 80), generator=session.generator, device=device, dtype=torch.float32)
+        if noise_dir is not None:
+            # Reuse the seed=42 noise tensors frozen by benchmarks/scripts/freeze_reference.py.
+            # They are bit-identical to the CUDA generator stream used by TransformerSession.step().
+            arr = np.load(Path(noise_dir) / f"noise_{step:02d}.npy")
+            if tuple(arr.shape) != (1, 48, frames, 60, 80):
+                raise ValueError(f"noise_{step:02d} shape {arr.shape}")
+            noise = torch.from_numpy(np.ascontiguousarray(arr))
+        else:
+            noise = torch.randn((1, 48, frames, 60, 80), generator=session.generator, device=device, dtype=torch.float32)
         w.add(f"noise.{step}", noise, "f32")
     # Decoder RoPE tables for its bounded relative two-block window.
     inv = []
@@ -226,13 +234,15 @@ def main():
     p.add_argument("--weights-only", action="store_true")
     p.add_argument("--fixed-only", action="store_true")
     p.add_argument("--input-only", action="store_true")
+    p.add_argument("--device", default="cuda:0", help="device used for the fixed-condition pass and noise generator")
+    p.add_argument("--noise-dir", type=Path, default=None, help="directory with frozen seed-42 noise_XX.npy tensors")
     args = p.parse_args()
     if sum((args.weights_only, args.fixed_only, args.input_only)) > 1:
         p.error("select at most one mode")
     if not args.fixed_only and not args.input_only:
         pack_weights(args.model_dir, args.output_dir)
     if not args.weights_only and not args.input_only:
-        pack_fixed(args.model_dir, args.output_dir)
+        pack_fixed(args.model_dir, args.output_dir, args.device, args.noise_dir)
     if not args.weights_only and not args.fixed_only:
         pack_input(args.output_dir)
 

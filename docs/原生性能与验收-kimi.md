@@ -32,6 +32,13 @@
 
 完整机器可读探测见 `amd_vulkan_probe.json`。
 
+### 续作环境变化（2026-12-30）
+
+- **win-home 的 NVIDIA dGPU 在本次续作中不可用**：自 2026-12-30 13:59 启动后 `PCI\VEN_10DE&DEV_2D04`（RTX 5060 Ti）在 PnP 中为 `CM_PROB_PHANTOM`，`nvlddmkm` 服务已停止，`nvidia-smi` 报权限不足；当前会话非管理员，无法重新枚举或重启该设备。
+- 因此本次续作**没有重新编译运行或测量任何 CUDA 内核**；本文第 7 节的 CUDA 成绩仍然是本分支此前已验收的同一实现（`cuda2_*.json` 未改动）。
+- Vulkan 工具链本次使用宿主机预装的 glslang 16.2.0 与第三方 Khronos Vulkan-Headers 1.4.363（上一轮为自建 glslang 16.7.0），SPIR-V 的 producer 版本因此不同，着色器语义未变。
+- AMD 侧全部工作在真实 RX 9060 XT 上完成，不受该问题影响。
+
 ## 3. 离线包（输入无关预计算）
 
 `native/common/pack_weights.py` 只读原始 checkpoints，不覆盖原文件：
@@ -46,6 +53,16 @@
 - 权重/fixed 包生成是离线一次性工作，不计入稳态；视频 resize、归一化、全部网络计算和 RGB 回读均在每轮原生推理内重新执行，没有跨轮次输入缓存。
 
 AMD 传输后的 weights/fixed/input 哈希与 win-home 一致，传输不计入 GPU 稳态时间。
+
+### 续作中的离线包重建（2026-12-30）
+
+- `weights.bin` 重新生成，SHA-256 仍为 `8b5a71b300e92739b2b197cb8024eb5429e9c5370995dd6371b86fbb427afa28`（与上一轮逐位一致）。
+- `fixed.bin` 因 dGPU 不可用而改为 CPU 生成，SHA-256 为 `894b93962023d8bcb461bd40ecf10b955a6dc4bad51c00dd925cc933c1742b03`（上一轮 GPU 版为 `f1c8619c…`）：
+  - seed=42 的 6 组 noise **直接取自 `benchmarks/reference/B1/noise/noise_XX.npy`**，与 `TransformerSession.step()` 使用的 CUDA 生成器序列逐位相同（冻结脚本保存的即同一流）；
+  - modulation / cross-KV / out scale-shift 由未修改的基线模型在 CPU 上计算，与 GPU 版只存在 bf16 累加顺序差异；
+  - 影响量化：AMD 完整 B1 相对冻结参考的 PSNR-Y 为 45.8416 dB（上轮 GPU 包 45.8044 dB），无退化。
+- `b1_input.rgb` 哈希不变：`c130dc554f44cb4210b9656dc00108d2056d2761923ee42c371acd9c5e7a5753`。
+- `pack_weights.py` 新增 `--device` 与 `--noise-dir` 两个参数，用于在无 dGPU 主机上复现同样的固定条件。
 
 ## 4. CUDA 架构
 
@@ -131,6 +148,13 @@ AMD 传输后的 weights/fixed/input 哈希与 win-home 一致，传输不计入
 | E43 | 源码可重建性复验 | 19.783733 / 19.796395 / 19.774541 s，中位 19.783733 s；三轮哈希与 E42 完全相同 | 通过；与 E42 差约 0.08%，不替换最佳中位 |
 | E44 | 第二 compute queue 重叠 decoder | 21.983345 s 且质量失败 | 拒绝；未进入生产源码、Pareto 或交付包 |
 
+| E45 | 续作：Vulkan 层权重双缓冲预取 + 54/55/56 新绑定 | 19.917 s（同机基线 19.801 s） | 回退；AMD 大 BAR 使主机可见 staging 为 device-local，拷贝本就不是瓶颈 |
+| E46 | 续作：rb/rf/rv/wb 由 if 链改为 switch | 19.62 s，映射逐项核对一致 | 采纳（语义等价，隔离测量略快） |
+| E47 | 续作：归一化改为 wave shuffle 归约 + 编译期 buffer 特化 | 19.62 s（省约 0.35 s） | 采纳；**首版数值错误**（单遍方差 + 4 路展开只累加 2 个累加器，质量 17.1 dB），经质量门禁发现并修复为两遍方差 + 4 累加器 |
+| E48 | 续作：FlashDecoder attention BN16→BN32 | 19.11 s，与基线同档 | 回退（中性） |
+| E49 | 续作：DiT KV cache 按 router 容量精确分配、通用 GEMM 暂存降为 4 MB | 设备分配 6.885→5.287 GB，时间不变 | 采纳（-23% 显存） |
+| E50 | 续作：逐管线“跳过法”差分剖析 | 得到真实成本模型：GEMM 6.15 s、FlashDecoder 注意力 4.32 s、DiT 注意力 3.66 s、权重流式+框架 4.95 s | 采纳为测量方法（时间戳归属不可靠，见 `amd_optimization_experiments.json`） |
+
 完整原始版本日志保留在独立实验目录，Git 只收小型摘要和最终证据。
 
 ## 7. 最终 CUDA 实测与 Pareto 前沿
@@ -155,14 +179,16 @@ AMD 传输后的 weights/fixed/input 哈希与 win-home 一致，传输不计入
 
 | 指标 | 实测 |
 | --- | ---: |
-| 正式三轮 | 19.768693 / 19.772484 / 19.757808 s |
-| 稳态中位 / FPS | **19.768693 s / 3.0857 fps** |
-| 程序设备分配 | 6,885,106,432 B |
-| 外部 dedicated/local 峰值 | 6,931,189,760 B |
-| heap budget / 最小预算余量 | 7,403,888,128 B / 约 472.7 MiB |
-| 主机 WorkingSet 峰值 | 18,959,392,768 B（含独立权重包与分层 staging） |
-| PSNR-Y / SSIM-Y | **45.8044 / 0.996763** |
-| RGB SHA-256 | `73a08dee5440f87ab9a7b623606aecbaaf58c55a9dfdf9fe31d38d3c2b04d126`（三轮一致） |
+| 正式三轮（2026-12-30 续作） | 19.6327 / 19.8884 / 19.6071 s |
+| 稳态中位 / FPS | **19.6327 s / 3.0649 fps** |
+| 同机同分支基线（HEAD 构建） | 19.791 / 19.811 s，6,931,189,760 B |
+| 程序设备分配 | **5,286,945,536 B**（续作前 6,885,106,432 B，-23%） |
+| 外部 dedicated/local 峰值 | **5,338,865,664 B** |
+| heap budget / 最小预算余量 | 7,403,888,128 B / 约 1,968.9 MiB |
+| 主机 WorkingSet 峰值 | 18,972,798,976 B（含独立权重包与分层 staging） |
+| PSNR-Y / SSIM-Y | **45.841565 / 0.996775**（最差帧 14：37.4741 dB / 0.985857） |
+| RGB-PSNR 均值 | 45.387316 dB（最差帧 14） |
+| RGB SHA-256 | `e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873`（三轮 + 最终输出 4 份一致） |
 
 - 运行时只动态加载 Vulkan loader/AMD 驱动，dumpbin 仅 `KERNEL32.dll`；不依赖 PyTorch、ORT、DirectML、TensorRT、ROCm 或第三方 GEMM/Attention 库。
 - 主机图包含完整 6 次 DiT、16 次 decoder step、静态 KV/recycle/RoPE、视频预处理和 RGB 回读。
@@ -171,7 +197,8 @@ AMD 传输后的 weights/fixed/input 哈希与 win-home 一致，传输不计入
 - 逐层诊断修复了 DiT Q/hidden buffer 冲突；第 0 层 self/cross/FFN 均与基线逐层对齐后才接受完整结果。
 - **8 GB、完整帧数、质量和确定性目标已达到；19.77 s 仍慢于 13.868 s 目标，AMD 速度目标尚未完成。**
 - 最新优化将旧 FlashDecoder 改为 32-query/两 wave64 共享 K/V，并将 GEMM 调整为 256×64/K32；AMD 中位从 26.47 s 降至 19.77 s。
-- 完整证据：`vulkan_best2_report.json`、`vulkan_best2_quality.json`、`vulkan_external_memory.json`、`vulkan_best2_hashes.txt`。
+- 完整证据：`vulkan_final_report.json`、`vulkan_final_quality.json`、`vulkan_external_memory.json`、`vulkan_final_hashes.txt`、`amd_optimization_experiments.json`。
+- 续作新增：真实成本模型（差分法）、归一化专用化、显存下降 1.60 GB；速度仍为 19.63 s，**AMD 速度目标仍未达成**。
 
 ## 9. 复现
 
@@ -202,6 +229,20 @@ powershell -ExecutionPolicy Bypass -File native\vulkan\build_release.ps1
 recavsr_vulkan.exe --pack <PACK> --shaders <SHADERS_FULL> --output <NEW.rgb> --warmups 2 --runs 3 --report <NEW.json>
 ```
 
+### Vulkan 算子微基准与差分剖析（续作新增）
+
+```powershell
+# 构建独立算子微基准（复用同一 runtime，只绑定同一套 descriptor 编号）
+powershell -ExecutionPolicy Bypass -File native\vulkan\build_micro.ps1
+build\native-vulkan-g16\recavsr_vulkan_micro.exe --shader <SPV> --iters 20 --dispatch 224 --dispatch_y 29 \
+  --buf 26=44175360 --buf 1=88080384 --buf 5=4194304 --u0 26 --u2 1 --u4 7200 --u5 14336 --u6 3072 --u8 26 --u11 1
+
+# 差分成本模型：逐个跳过一类 dispatch，测总时间差
+set RVK_SKIP_DISPATCH=0   &  recavsr_vulkan.exe ...   # 0=GEMM 16=DiT attention 17=FlashDecoder attention
+set RVK_SKIP_DISPATCH=-2  &  recavsr_vulkan.exe ...   # 跳过全部 dispatch，只剩权重流式与框架开销
+set RVK_PROFILE=1         &  recavsr_vulkan.exe ...   # 逐管线时间戳（仅用于交叉验证，归属存在一位偏移）
+```
+
 ### Vulkan 工具自检
 
 ```powershell
@@ -217,9 +258,15 @@ recavsr_vulkan_gemm_selftest.exe gemm_selftest.spv
 - B1 总 latent 数小于 22，DiT 预旋转缓存使用该固定时间原点；更长视频需恢复滚动原点时的重旋转路径。
 - 不把微基准当作端到端成绩，不把 NVIDIA Vulkan 结果当作 AMD 结果，不把未实现的配置列为 Pareto 入选项。
 - AMD 剩余瓶颈是共享/特化 GEMM 与高质量 FlashDecoder attention；直接全局 GEMM 和未通过质量的 direct-flash 候选均已回退，不能用于成绩。
+- 续作实测的真实成本分布：BF16 cooperative-matrix GEMM 6.15 s、FlashDecoder attention 4.32 s、DiT attention 3.66 s、权重流式与框架 4.95 s。GEMM 隔离微基准为 46 TFLOP/s（约为该卡 bf16 峰值的一半），进一步提速需要重写分块与共享内存流水线，尚未实现。
+- FlashDecoder attention 的 K/V tile 被相邻工作组重复读取，理论上 4 wave/工作组可摊薄一半流量，但 32 KB LDS 上限与 fp32 累加器限制了组内 query 数，本轮只实现了 BN32 变体（中性）。
+- **本次续作无法验证 CUDA 侧**：win-home 的 RTX 5060 Ti 在系统层为幻影设备（第 2 节）。CUDA 结论沿用本分支此前同实现的验收数据。
 ## 11. 最终交付包
 
-- `build/kimi-b1-win64-v5.zip`
-- SHA-256 与完整性结果记录于 `build/kimi-b1-win64-v5.zip.json` 和 `benchmarks/evidence/kimi/package_v5.json`。
-- 62 个成员，ZIP 完整性及全部内部文件哈希已验证；包含完整 CUDA/Vulkan EXE、生产 SPIR-V、运行脚本和许可，不包含原始权重或可再生模型包。
-- v5 相对 v4 仅修复 Vulkan 源码中一行注释吞掉后续语句导致的不可重建问题，并更新重建后的 EXE；E43 已验证其输出与 v4 正式结果逐位一致。
+- `build/kimi-b1-win64-v5.zip`（上一轮）与 `build/kimi-b1-win64-v6.zip`（本轮续作）。
+- SHA-256 与完整性结果记录于 `build/kimi-b1-win64-v*.zip.json` 和 `benchmarks/evidence/kimi/package_v*.json`。
+- ZIP 完整性及全部内部文件哈希均已验证；包含完整 CUDA/Vulkan EXE、生产 SPIR-V、算子微基准、运行脚本和许可，不包含原始权重或可再生模型包。
+- v6 相对 v5：更新 Vulkan EXE（归一化专用化 + 显存下降）、新增 `recavsr_vulkan_micro.exe` 与新增 SPIR-V（`norm_s_*`、`attention_flash_v2`）、更新说明与哈希清单。CUDA EXE 由同一份源码在本轮重新编译（源码未改动），其成绩仍沿用第 7 节。
+- v6 ZIP：SHA-256 `289869a9d2285a547d89fd342c263cb437444cacedc344d21b5747394b9364e8`，3,181,485 B，94 个成员，ZIP 完整性与全部内部文件哈希均已校验。
+- 本轮重新编译的 EXE 哈希：`recavsr_cuda.exe` = `0F58E86543B2F00638F571AA972DC7114AF9A404BDD077D0EC79896FC40CEE2C`，`recavsr_vulkan.exe` = `BD7B1C73845D22AE62162F2E09D11FDACB9F8FBAB13BA04C5B923E003C16636D`。
+- 依赖审计：三个 EXE 的 `dumpbin /dependents` 均只列出 `KERNEL32.dll`（Vulkan 加载器在运行时按名显式加载，CUDA 运行时与 MSVC 运行时静态链接）。

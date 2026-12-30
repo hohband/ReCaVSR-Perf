@@ -1,0 +1,73 @@
+#version 450 core
+#extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#include "common.glsl"
+// LayerNorm/RMSNorm over rows, specialized on the buffer identifiers.
+// One wave (64 lanes) owns one row and four rows are handled per workgroup.
+// The row reductions use wave shuffles instead of a shared-memory tree.  The buffer
+// identifiers are compile-time constants so the loads stay unconditional; the row
+// loops use four independent accumulators so that several loads are in flight per
+// lane (the single-accumulator loop was latency bound at ~0.25 ns per element).
+#ifndef IDX
+#define IDX p.u[0]
+#endif
+#ifndef IDW
+#define IDW p.u[2]
+#endif
+#ifndef IDY
+#define IDY p.u[10]
+#endif
+#define V4(c) float(rb(IDX,base+(c)))
+layout(local_size_x=256) in;
+void main(){
+ uint wave=gl_LocalInvocationID.x/64,lane=gl_LocalInvocationID.x%64;
+ uint rows=p.u[15],C=p.u[12],row=gl_WorkGroupID.x*4+wave;
+ if(row>=rows)return;
+ uint base=p.u[1]+row*C;
+ float eps=uintBitsToFloat(p.u[14]);
+ if(p.u[13]<=1){
+  float s0=0.,s1=0.,s2=0.,s3=0.;
+  uint c=lane;
+  for(;c+192<C;c+=256){float a=V4(c),b=V4(c+64),d=V4(c+128),e=V4(c+192);s0+=a;s1+=b;s2+=d;s3+=e;}
+  for(;c<C;c+=64)s0+=V4(c);
+  float mean=subgroupAdd(s0+s1+s2+s3)/float(C);
+  float q0=0.,q1=0.,q2=0.,q3=0.;
+  c=lane;
+  for(;c+192<C;c+=256){
+   float a=V4(c)-mean,b=V4(c+64)-mean,d=V4(c+128)-mean,e=V4(c+192)-mean;
+   q0+=a*a;q1+=b*b;q2+=d*d;q3+=e*e;}
+  for(;c<C;c+=64){float a=V4(c)-mean;q0+=a*a;}
+  float var=subgroupAdd(q0+q1+q2+q3)/float(C);
+  float inv=inversesqrt(max(var,0.)+eps);
+  uint cc=lane;
+  for(;cc+192<C;cc+=256){
+   float a=V4(cc),b=V4(cc+64),d=V4(cc+128),e=V4(cc+192);
+   float va=(a-mean)*inv,vb=(b-mean)*inv,vc=(d-mean)*inv,vd=(e-mean)*inv;
+   if(p.u[13]==1){va=va*rf(IDW,p.u[3]+cc)+rf(IDW,p.u[5]+cc);vb=vb*rf(IDW,p.u[3]+cc+64)+rf(IDW,p.u[5]+cc+64);
+    vc=vc*rf(IDW,p.u[3]+cc+128)+rf(IDW,p.u[5]+cc+128);vd=vd*rf(IDW,p.u[3]+cc+192)+rf(IDW,p.u[5]+cc+192);}
+   else{va=va*(1+rf(7,p.u[7]+cc))+rf(7,p.u[9]+cc);vb=vb*(1+rf(7,p.u[7]+cc+64))+rf(7,p.u[9]+cc+64);
+    vc=vc*(1+rf(7,p.u[7]+cc+128))+rf(7,p.u[9]+cc+128);vd=vd*(1+rf(7,p.u[7]+cc+192))+rf(7,p.u[9]+cc+192);}
+   wb(IDY,p.u[11]+row*C+cc,bfloat16_t(va));wb(IDY,p.u[11]+row*C+cc+64,bfloat16_t(vb));
+   wb(IDY,p.u[11]+row*C+cc+128,bfloat16_t(vc));wb(IDY,p.u[11]+row*C+cc+192,bfloat16_t(vd));}
+  for(;cc<C;cc+=64){float a=V4(cc);float va=(a-mean)*inv;
+   if(p.u[13]==1)va=va*rf(IDW,p.u[3]+cc)+rf(IDW,p.u[5]+cc);else va=va*(1+rf(7,p.u[7]+cc))+rf(7,p.u[9]+cc);
+   wb(IDY,p.u[11]+row*C+cc,bfloat16_t(va));}
+ }else{
+  float q0=0.,q1=0.,q2=0.,q3=0.;
+  uint c=lane;
+  for(;c+192<C;c+=256){float a=V4(c),b=V4(c+64),d=V4(c+128),e=V4(c+192);q0+=a*a;q1+=b*b;q2+=d*d;q3+=e*e;}
+  for(;c<C;c+=64){float a=V4(c);q0+=a*a;}
+  float sc=inversesqrt(subgroupAdd(q0+q1+q2+q3)/float(C)+eps);
+  uint cc=lane;
+  for(;cc+192<C;cc+=256){
+   float a=V4(cc),b=V4(cc+64),d=V4(cc+128),e=V4(cc+192);
+   float va=a*sc*rf(IDW,p.u[3]+cc),vb=b*sc*rf(IDW,p.u[3]+cc+64),vc=d*sc*rf(IDW,p.u[3]+cc+128),ve=e*sc*rf(IDW,p.u[3]+cc+192);
+   if(p.u[13]==3){va=silu(float(bfloat16_t(va)));vb=silu(float(bfloat16_t(vb)));vc=silu(float(bfloat16_t(vc)));ve=silu(float(bfloat16_t(ve)));}
+   wb(IDY,p.u[11]+row*C+cc,bfloat16_t(va));wb(IDY,p.u[11]+row*C+cc+64,bfloat16_t(vb));
+   wb(IDY,p.u[11]+row*C+cc+128,bfloat16_t(vc));wb(IDY,p.u[11]+row*C+cc+192,bfloat16_t(ve));}
+  for(;cc<C;cc+=64){float a=V4(cc);float va=a*sc*rf(IDW,p.u[3]+cc);
+   if(p.u[13]==3)va=silu(float(bfloat16_t(va)));
+   wb(IDY,p.u[11]+row*C+cc,bfloat16_t(va));}
+ }
+}

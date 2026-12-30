@@ -1,38 +1,87 @@
 {
   "case": "B1",
-  "baseline_retest": {"pytorch_s": 12.613691000267863, "onnx_fp16_s": 16.10102380020544, "trt_fp16_s": 13.868121700361371, "trt_fp32_ws_s": 22.2181679001078, "onnx_fp32_ws_s": 93.55219000019133},
+  "baseline_retest": {
+    "pytorch_s": 12.613691000267863,
+    "onnx_fp16_s": 16.10102380020544,
+    "trt_fp16_s": 13.868121700361371,
+    "trt_fp32_ws_s": 22.2181679001078,
+    "onnx_fp32_ws_s": 93.55219000019133
+  },
   "configs": [
     {
-      "id": "cuda_warp_fast_resident", "role": "fastest_cuda", "median_s": 13.232605, "min_s": 12.833022, "max_s": 13.261802,
-      "fps": 4.6099, "trt_fp16_speedup": 1.0480, "external_peak_mib": 13356, "host_peak_rss_mib": 418.0,
-      "psnr_y_mean": 44.03620610131676, "ssim_y_mean": 0.9953743951723039,
-      "rgb_sha256": "63882858fff21cac0ad41e1abac84c0495ad3bcb447ffebb23e2072d377223cd", "deterministic_runs": 6, "quality_gate_pass": true
+      "id": "cuda_warp_fast_resident",
+      "role": "fastest_cuda",
+      "median_s": 13.232605,
+      "min_s": 12.833022,
+      "max_s": 13.261802,
+      "fps": 4.6099,
+      "trt_fp16_speedup": 1.048,
+      "external_peak_mib": 13356,
+      "host_peak_rss_mib": 418.0,
+      "psnr_y_mean": 44.03620610131676,
+      "ssim_y_mean": 0.9953743951723039,
+      "rgb_sha256": "63882858fff21cac0ad41e1abac84c0495ad3bcb447ffebb23e2072d377223cd",
+      "deterministic_runs": 6,
+      "quality_gate_pass": true
     },
     {
-      "id": "cuda_warp_lowmem", "role": "lowest_cuda_device_memory", "median_s": 17.645148, "min_s": 17.052344, "max_s": 17.661946,
-      "external_peak_mib": 5353, "host_peak_rss_mib": 9391.97, "pinned_host_weight_bytes": 9409207552, "per_round_weight_h2d_bytes": 52130488320,
-      "psnr_y_mean": 44.03620610131676, "ssim_y_mean": 0.9953743951723039,
-      "rgb_sha256": "63882858fff21cac0ad41e1abac84c0495ad3bcb447ffebb23e2072d377223cd", "deterministic_runs": 3, "quality_gate_pass": true
+      "id": "cuda_warp_lowmem",
+      "role": "lowest_cuda_device_memory",
+      "median_s": 17.645148,
+      "min_s": 17.052344,
+      "max_s": 17.661946,
+      "external_peak_mib": 5353,
+      "host_peak_rss_mib": 9391.97,
+      "pinned_host_weight_bytes": 9409207552,
+      "per_round_weight_h2d_bytes": 52130488320,
+      "psnr_y_mean": 44.03620610131676,
+      "ssim_y_mean": 0.9953743951723039,
+      "rgb_sha256": "63882858fff21cac0ad41e1abac84c0495ad3bcb447ffebb23e2072d377223cd",
+      "deterministic_runs": 3,
+      "quality_gate_pass": true
     },
     {
-      "id": "cuda_warp_balanced_quality", "role": "recommended_cuda_balanced", "median_s": 13.721935, "min_s": 13.276318, "max_s": 14.076416,
-      "trt_fp16_speedup": 1.01065, "external_peak_mib": 13356, "host_peak_rss_mib": 418.01,
-      "psnr_y_mean": 45.78228846368787, "ssim_y_mean": 0.9967459824580256,
-      "rgb_sha256": "fa15e229923ce38b98cb894d4019d2ca3d5340e047b2071028098acf609a2467", "deterministic_runs": 3, "quality_gate_pass": true
+      "id": "cuda_warp_balanced_quality",
+      "role": "recommended_cuda_balanced",
+      "median_s": 13.721935,
+      "min_s": 13.276318,
+      "max_s": 14.076416,
+      "trt_fp16_speedup": 1.01065,
+      "external_peak_mib": 13356,
+      "host_peak_rss_mib": 418.01,
+      "psnr_y_mean": 45.78228846368787,
+      "ssim_y_mean": 0.9967459824580256,
+      "rgb_sha256": "fa15e229923ce38b98cb894d4019d2ca3d5340e047b2071028098acf609a2467",
+      "deterministic_runs": 3,
+      "quality_gate_pass": true
     },
     {
-      "id": "amd_vulkan_b1", "role": "complete_amd_8gb_quality", "median_s": 19.768693, "min_s": 19.757808, "max_s": 19.772484,
-      "fps": 3.0857, "trt_fp16_throughput_ratio": 0.7015, "device_allocated_bytes": 6885106432, "external_dedicated_peak_bytes": 6931189760,
-      "heap_budget_bytes": 7403888128, "host_working_set_peak_bytes": 18959392768,
-      "psnr_y_mean": 45.80439791142121, "ssim_y_mean": 0.9967631936808756,
-      "rgb_sha256": "73a08dee5440f87ab9a7b623606aecbaaf58c55a9dfdf9fe31d38d3c2b04d126", "deterministic_runs": 3, "quality_gate_pass": true,
-      "speed_target_pass": false, "memory_target_pass": true
+      "id": "amd_vulkan_b1_opt",
+      "role": "complete_amd_8gb_quality",
+      "median_s": 19.6327,
+      "min_s": 19.6071,
+      "max_s": 19.8884,
+      "fps": 3.0649,
+      "trt_fp16_throughput_ratio": 0.7015,
+      "device_allocated_bytes": 5286945536,
+      "external_dedicated_peak_bytes": 5338865664,
+      "heap_budget_bytes": 7403888128,
+      "host_working_set_peak_bytes": 18972798976,
+      "psnr_y_mean": 45.8415650302904,
+      "ssim_y_mean": 0.9967747840491813,
+      "rgb_sha256": "e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873",
+      "deterministic_runs": 4,
+      "quality_gate_pass": true,
+      "speed_target_pass": false,
+      "memory_target_pass": true,
+      "note": "Re-measured in the 2026-12-30 continuation: same-branch baseline on the same host 19.801 s / 6.93 GB, this build 19.633 s / 5.34 GB (-0.8% time, -23% device memory)."
     }
   ],
   "notes": [
-    "CUDA fastest exceeds the independently retested TensorRT FP16 baseline.",
-    "AMD is complete and within 8 GB with quality/determinism, but its speed target is not achieved.",
+    "CUDA fastest exceeds the independently retested TensorRT FP16 baseline; those numbers could not be re-measured in the 2026-12-30 continuation because the win-home NVIDIA dGPU is absent from the system (see environment_win_home.json).",
+    "AMD is complete and within 8 GB with quality and determinism, but its speed target is not achieved.",
     "CUDA lowmem trades disclosed pinned host memory and H2D traffic for lower device memory.",
-    "No failed-quality direct-flash or device-lost direct-global-GEMM candidate is included."
+    "No failed-quality direct-flash or device-lost direct-global-GEMM candidate is included.",
+    "The AMD device allocation was reduced by 1.60 GB (-23%) in the 2026-12-30 continuation by sizing the DiT KV cache from the router capacity and removing the unused generic-GEMM scratch buffer."
   ]
 }
