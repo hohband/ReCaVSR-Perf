@@ -252,6 +252,16 @@ powershell -ExecutionPolicy Bypass -File native\vulkan\build_selftest.ps1
 recavsr_vulkan_gemm_selftest.exe gemm_selftest.spv
 ```
 
+## 9.1 续作的清理记录（2026-12-30）
+
+| 位置 | 清理对象 | 清理前后可用空间 |
+| --- | --- | --- |
+| win-home `E:\ReCaVSR_kimi_01` | 可重新生成的权重包（weights.bin 9.41 GB + split 9.41 GB）、固定条件包、全部中间 RGB 输出、调试 dump、临时构建目录与脚本 | E: 249.04 GiB → 约 268 GiB（该目录 21 GB → 30 MB） |
+| win-home `build/` | 中间编译目录（`native-vulkan*`）与 `.obj/.exp/.lib`；保留 `kimi-b1-win64-v6.zip` 等交付包与 CUDA 可执行文件 | 45 MB → 约 20 MB |
+| AMD `C:\recavsr_kimi_01` | 权重包、输入包、部署的 EXE/SPIR-V、全部 RGB 输出与调试 dump；仅保留 `run/mem.json`、`run/rep_mem.json`、`run/rep_formal.json` 等小型证据 | C: 332.2 GiB → 359.4 GiB（+29.1 GB） |
+
+未清理且不应清理的内容：原始 checkpoints、`assets/bench/demo_2.mp4`、冻结参考、`.venv`、本分支源码与证据、最终交付 ZIP、最终验证成片 `E:\ReCaVSR_kimi_01\final_vulkan_B1_v6.mp4`。
+
 ## 10. 限制
 
 - 当前原生计划固定 B1 几何和 released checkpoint；B0/B2/B3 需要相应静态计划，不支持任意动态分辨率。

@@ -1,0 +1,9 @@
+{
+  "purpose": "source-level reproducibility check of the committed branch",
+  "exe_sha256": "F0E3ED1143B1DA5776C3455897357B354EC35E4D5075B10A5C407061DB13AB13",
+  "note": "rebuilt from the committed worktree (clean tree) with glslang 16.2.0; the rebuilt executable differs from the deployed one only by the MSVC link timestamp",
+  "loop_s": 19.510737,
+  "rgb_sha256": "e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873",
+  "matches_formal_run": true,
+  "formal_run_rgb_sha256": "e23bf26a1e090c31eafb62be570ade7e9667124aaf4edfb8e51ed54933197873"
+}
