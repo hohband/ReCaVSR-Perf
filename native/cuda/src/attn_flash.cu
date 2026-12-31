@@ -68,7 +68,7 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
     const float* __restrict__ cos_h, const float* __restrict__ sin_h,
     const float* __restrict__ cos_w, const float* __restrict__ sin_w, int height,
     int width, int qf, int nf, int q_offset, int group_size, int temporal_window,
-    int window_size, int dim, int tokens_per_frame, int query_frame_base,
+    int window_size, int column_count, int dim, int tokens_per_frame, int query_frame_base,
     int heads, int kv_groups, int cache_frames) {
   __shared__ __nv_bfloat16 sK[kKeyTile][64];
   __shared__ __nv_bfloat16 sV[kKeyTile][64];
@@ -110,6 +110,9 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
     fd_rope_pair(q_reg[p * 2], q_reg[p * 2 + 1], dim_half * 16 + p, query_frame, qy, qx,
                  cos_t, sin_t, cos_h, sin_h, cos_w, sin_w);
   }
+  // The reference rounds the rotated query back to BF16 before the dot product.
+#pragma unroll
+  for (int i = 0; i < 32; ++i) q_reg[i] = bf16_round_to_float(q_reg[i]);
 
   float acc[32];
 #pragma unroll
@@ -132,11 +135,13 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
     if (plane < 0 || plane >= nf) continue;
 
     // The key block must be identical for every warp of the block, otherwise
-    // the barriers disagree and the kernel deadlocks.
+    // the barriers disagree and the kernel deadlocks.  The reference tiles the
+    // keys with a compile-time column count, so the region is not clipped by
+    // the remaining width.
     const int top = max(tile_y * 4 - window_size / 2, 0);
     const int left = max(tile_x * 16 - window_size / 2, 0);
-    const int rows = max(0, min(window_size + 3, height - top));
-    const int cols = max(1, min(64, width - left));
+    const int rows = max(1, min(window_size + 3, height));
+    const int cols = column_count;
 
     for (int tile = 0; tile * kKeyTile < rows * cols; ++tile) {
       const int tile_key0 = tile * kKeyTile;
@@ -228,6 +233,13 @@ void attn_flash_local(const void* q, const void* k, const void* v, void* out,
                       int group_size, int temporal_window, int window_size, int dim,
                       int tokens_per_frame, int query_frame_base, int heads, int kv_groups,
                       int cache_frames, cudaStream_t stream) {
+  // The reference tiles the keys with COLS = min(next_pow2(ww + 15), next_pow2(width)).
+  int columns = 1;
+  while (columns < window_size + 15) columns <<= 1;
+  if (columns > width) {
+    columns = 1;
+    while (columns < width) columns <<= 1;
+  }
   const int tiles_x = (width + 15) / 16;
   const int tiles_y = (height + 3) / 4;
   dim3 grid(qf * tiles_x * tiles_y, 1, heads);
@@ -239,7 +251,7 @@ void attn_flash_local(const void* q, const void* k, const void* v, void* out,
       reinterpret_cast<const float*>(sin_t), reinterpret_cast<const float*>(cos_h),
       reinterpret_cast<const float*>(sin_h), reinterpret_cast<const float*>(cos_w),
       reinterpret_cast<const float*>(sin_w), height, width, qf, nf, q_offset, group_size,
-      temporal_window, window_size, dim, tokens_per_frame, query_frame_base, heads,
+      temporal_window, window_size, columns, dim, tokens_per_frame, query_frame_base, heads,
       kv_groups, cache_frames);
 }
 

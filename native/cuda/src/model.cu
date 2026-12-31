@@ -301,6 +301,7 @@ struct Impl {
   std::string latent_dump;
   std::string hidden_dump;
   int hidden_dump_layers = 4;
+  int detail_layer = -1;
   double last_step_ms = 0.0;
 
   std::vector<const void*> qkv_w, qkv_b, attn1_w, attn1_b, nq_w, nk_w, crossq_w, crossq_b,
@@ -596,6 +597,10 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
 
 void Executor::set_latent_dump(const std::string& directory) {
   impl_->latent_dump = directory;
+}
+
+void Executor::set_detail_layer(int layer) {
+  impl_->detail_layer = layer;
 }
 
 void Executor::set_hidden_dump(const std::string& directory, int layers) {
@@ -1161,6 +1166,17 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
                                         sizeof(uint16_t) * tokens * hidden_dim,
                                         cudaMemcpyDeviceToDevice, s));
       }
+      if (l == e.detail_layer && !e.hidden_dump.empty()) {
+        char name[512];
+        std::snprintf(name, sizeof(name), "%s/dit_attn_layer%d_step%d.bin",
+                      e.hidden_dump.c_str(), l, step);
+        FILE* f = std::fopen(name, "wb");
+        if (f) {
+          dump_device_buffer(f, e.d_attn, sizeof(uint16_t) * (size_t)tokens * hidden_dim, s,
+                             &e.pinned, &e.pinned_bytes);
+          std::fclose(f);
+        }
+      }
     }
     // 5. output projection + gated residual
     gemm_nt(e.d_attn, e.attn1_w[l], e.attn1_b[l], e.d_hidden2, tokens, hidden_dim, hidden_dim,
@@ -1457,6 +1473,30 @@ __global__ void permute_heads_kernel(const __nv_bfloat16* __restrict__ in,
   out[((size_t)h * tokens + t) * dim + d] = in[idx];
 }
 
+// [heads][tokens][dim] -> [tokens][heads][dim]
+__global__ void permute_heads_inverse_kernel(const __nv_bfloat16* __restrict__ in,
+                                             __nv_bfloat16* __restrict__ out, int tokens,
+                                             int heads, int dim) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  const int total = tokens * heads * dim;
+  if (idx >= total) return;
+  const int d = idx % dim;
+  const int rest = idx / dim;
+  const int t = rest % tokens;
+  const int h = rest / tokens;
+  out[(size_t)t * heads * dim + (size_t)h * dim + d] = in[idx];
+}
+
+// SwiGLU: out = silu(gate) * up
+__global__ void swiglu_kernel(const __nv_bfloat16* __restrict__ gate,
+                               const __nv_bfloat16* __restrict__ up,
+                               __nv_bfloat16* __restrict__ out, int count) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (idx >= count) return;
+  const float g = bf16_round_to_float(silu(bf16_at(gate + idx)));
+  out[idx] = __float2bfloat16(g * bf16_at(up + idx));
+}
+
 __global__ void permute_groups_kernel(const __nv_bfloat16* __restrict__ in,
                                       __nv_bfloat16* __restrict__ out, int tokens, int groups,
                                       int dim) {
@@ -1502,7 +1542,9 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
   const int head_dim = dim / heads;
   const int max_frames = refinement ? e.fd_temporal * e.fd_window : e.fd_window;
   const int group_size = refinement ? e.fd_temporal : 1;
-  const int temporal_window = refinement ? e.fd_window / e.fd_temporal : e.fd_window;
+  // The reference derives the temporal window as max_frames // current_frames,
+  // which is the cache window for both the backbone and the refinement stack.
+  const int temporal_window = e.fd_window;
   const int depth = refinement ? e.fd_refine_depth : e.fd_depth;
   const int cache_frames = refinement ? e.fd_temporal * e.fd_window : e.fd_window;
   const size_t cache_plane = (size_t)tokens * head_dim * 2;
@@ -1599,14 +1641,21 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
         }
       }
     }
-    // attention
+    // attention: the kernel expects the [head][token][dim] layout
+    permute_heads_kernel<<<(current_frames * tokens * heads * dim + kCh - 1) / kCh, kCh, 0, s>>>(
+        reinterpret_cast<const __nv_bfloat16*>(e.d_qkv),
+        reinterpret_cast<__nv_bfloat16*>(e.d_ffn), current_frames * tokens, heads, dim);
     attn_flash_local(e.d_attn, base,
                      base + (size_t)e.fd_kv_groups * cache_frames * cache_plane,
-                     e.d_conv1, e.fd_rope[0], e.fd_rope[1], e.fd_rope[2], e.fd_rope[3], e.fd_rope[4],
+                     e.d_ffn, e.fd_rope[0], e.fd_rope[1], e.fd_rope[2], e.fd_rope[3], e.fd_rope[4],
                      e.fd_rope[5], e.latent_h, e.latent_w, current_frames, nf, prev, group_size,
                      temporal_window, e.fd_spatial_window, head_dim, tokens, prev, heads, groups,
                      cache_frames, s);
-    gemm_nt(e.d_qkv, ow, ob, e.d_hidden2, current_frames * tokens, dim, dim, GemmOut::BF16,
+    permute_heads_inverse_kernel<<<(current_frames * tokens * heads * dim + kCh - 1) / kCh, kCh,
+                                   0, s>>>(
+        reinterpret_cast<const __nv_bfloat16*>(e.d_attn),
+        reinterpret_cast<__nv_bfloat16*>(e.d_conv1), current_frames * tokens, heads, dim);
+    gemm_nt(e.d_conv1, ow, ob, e.d_hidden2, current_frames * tokens, dim, dim, GemmOut::BF16,
             GemmAct::NONE, s);
     {
       const int count = current_frames * tokens * dim;
@@ -1614,8 +1663,24 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
           reinterpret_cast<const __nv_bfloat16*>(e.d_fd),
           reinterpret_cast<const __nv_bfloat16*>(e.d_hidden2),
           reinterpret_cast<__nv_bfloat16*>(e.d_fd), count);
-    }    gemm_nt(e.d_ffn, dw, db, e.d_hidden2, current_frames * tokens, dim, e.fd_hidden,
-            GemmOut::BF16, GemmAct::NONE, s);
+    }
+    // 6. feed forward (SwiGLU)
+    rmsnorm_bf16(e.d_fd, fnorm, e.d_hidden2, current_frames * tokens, dim, 1e-5f, s);
+    {
+      const int ff_rows = current_frames * tokens;
+      char* gate = reinterpret_cast<char*>(e.d_ffn);
+      char* up = gate + (size_t)ff_rows * e.fd_hidden * 2;
+      gemm_nt(e.d_hidden2, gw, gb, gate, ff_rows, e.fd_hidden, dim, GemmOut::BF16,
+              GemmAct::NONE, s);
+      gemm_nt(e.d_hidden2, uw, ub, up, ff_rows, e.fd_hidden, dim, GemmOut::BF16,
+              GemmAct::NONE, s);
+      swiglu_kernel<<<((size_t)ff_rows * e.fd_hidden + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const __nv_bfloat16*>(gate),
+          reinterpret_cast<const __nv_bfloat16*>(up),
+          reinterpret_cast<__nv_bfloat16*>(gate), ff_rows * e.fd_hidden);
+      gemm_nt(gate, dw, db, e.d_hidden2, ff_rows, dim, e.fd_hidden, GemmOut::BF16,
+              GemmAct::NONE, s);
+    }
     {
       const int count = current_frames * tokens * dim;
       add_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(

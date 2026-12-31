@@ -82,6 +82,9 @@ class Executor {
   // layer boundary, so a single layer can be compared with the reference.
   void set_hidden_dump(const std::string& directory, int layers);
 
+  // Optional diagnostic dump of one block's attention output.
+  void set_detail_layer(int layer);
+
   // Optional diagnostic dump of the LQ conditioning intermediates (first block).
   void set_lq_dump(const std::string& directory);
 
