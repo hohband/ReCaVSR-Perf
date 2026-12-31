@@ -92,6 +92,15 @@ constexpr int kMFrag = kWarpM / 16;    // 4
 constexpr int kNFrag = kWarpN / 8;     // 4
 constexpr int kKFrag = kBK / 16;       // 2
 
+// The reference stores the projection in BF16 before the activation runs, so
+// the pre-activation is rounded to BF16 precision first.  Without the rounding
+// the FFN drift grows to a percent per block.
+template <GemmOut kOut>
+__device__ __forceinline__ float act_input(float v) {
+  if (kOut == GemmOut::BF16) return bf16_round_to_float(v);
+  return v;
+}
+
 template <GemmOut kOut, GemmAct kAct>
 __global__ __launch_bounds__(kThreads) void gemm_nt_kernel(
     const __nv_bfloat16* __restrict__ A, const __nv_bfloat16* __restrict__ B,
@@ -223,15 +232,17 @@ __global__ __launch_bounds__(kThreads) void gemm_nt_kernel(
       float v3 = acc[i][j][3] + bias_b;
 
       if (kAct == GemmAct::GELU_TANH) {
-        v0 = gelu_tanh(v0);
-        v1 = gelu_tanh(v1);
-        v2 = gelu_tanh(v2);
-        v3 = gelu_tanh(v3);
+        // The reference materialises the projection in BF16 before the
+        // activation, so the pre-activation has to be rounded first.
+        v0 = gelu_tanh(act_input<kOut>(v0));
+        v1 = gelu_tanh(act_input<kOut>(v1));
+        v2 = gelu_tanh(act_input<kOut>(v2));
+        v3 = gelu_tanh(act_input<kOut>(v3));
       } else if (kAct == GemmAct::SILU) {
-        v0 = silu(v0);
-        v1 = silu(v1);
-        v2 = silu(v2);
-        v3 = silu(v3);
+        v0 = silu(act_input<kOut>(v0));
+        v1 = silu(act_input<kOut>(v1));
+        v2 = silu(act_input<kOut>(v2));
+        v3 = silu(act_input<kOut>(v3));
       }
 
       const int m_a = m_base + i * 16 + r_a;

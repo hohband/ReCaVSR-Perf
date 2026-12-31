@@ -70,8 +70,7 @@ __global__ void im2col_rgb_kernel(const __nv_bfloat16* __restrict__ unsh,
   const int warp = threadIdx.x >> 5;
   const int nwarps = blockDim.x >> 5;
   __nv_bfloat16* dst = A + (size_t)local * K;
-  const int frame = row / (gx * gy);
-  const int rem = row - frame * gx * gy;
+  const int frame = row / (gx * gy);  const int rem = row - frame * gx * gy;
   const int y = rem / gx;
   const int x = rem % gx;
   for (int k = warp * 32 + lane; k < K; k += nwarps * 32) {

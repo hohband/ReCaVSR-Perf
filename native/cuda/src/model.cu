@@ -163,22 +163,27 @@ __global__ void latent_norm_kernel(const float* __restrict__ src, const float* _
   dst[idx] = __float2bfloat16(src[idx] * stdv[idx % 48] + mean[idx % 48]);
 }
 
-// Pixel shuffle 16x16: [C*256][H][W] -> [C][H*16][W*16]
+// Pixel shuffle 16x16 with the PyTorch semantics:
+//   out[t][co][h*16 + r][w*16 + s2] = in[t][co*256 + r*16 + s2][h][w]
+// The input is channel-last ([T][H][W][768]) because it comes straight out of
+// the projection GEMM.
 __global__ void pixel_shuffle16_kernel(const __nv_bfloat16* __restrict__ in,
-                                       __nv_bfloat16* __restrict__ out, int C, int H, int W) {
+                                       __nv_bfloat16* __restrict__ out, int C, int H, int W,
+                                       int frames) {
   const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-  const int total = C * 256 * H * W;
+  const int total = frames * C * 256 * H * W;
   if (idx >= total) return;
-  const int s = idx % W;
-  const int h = (idx / W) % H;
-  const int c = idx / (H * W);
-  const int co = c % 3;
-  const int cc = c / 3;
-  const int r = (cc % 16) * 16 + (h % 16);
-  const int s2 = (cc / 16) * 16 + (s % 16);
-  const int oh = h / 16;
-  const int ow = s / 16;
-  out[((size_t)co * (H * 16) + oh * 16 + r) * (W * 16) + ow * 16 + s2] = in[idx];
+  const int c = idx % (C * 256);
+  const int rest = idx / (C * 256);
+  const int w = rest % W;
+  const int h = (rest / W) % H;
+  const int t = rest / (H * W);
+  const int co = c / 256;
+  const int cc = c % 256;
+  const int r = cc / 16;    // the row inside the 16x16 block
+  const int s2 = cc % 16;   // the column inside the 16x16 block
+  out[((size_t)t * C * (H * 16) + (size_t)co * (H * 16) + h * 16 + r) * (W * 16) + w * 16 + s2] =
+      in[idx];
 }
 
 // Upscale + normalise the decoded RGB frames into the LQ tensor.
@@ -253,6 +258,11 @@ struct Impl {
   size_t rgb_in_capacity = 0;
   void* d_recycle_f32 = nullptr;
   void* d_unsh = nullptr;
+  // The LQ streaming history lives in its own buffers: the FlashDecoder
+  // borrows d_unsh and d_conv1 as scratch space and would otherwise wipe the
+  // causal convolution state between two blocks.
+  void* d_lq_hist_unsh = nullptr;
+  void* d_lq_hist_c1 = nullptr;
   void* d_hidden = nullptr;
   void* d_hidden2 = nullptr;
   void* d_norm = nullptr;
@@ -417,6 +427,8 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   alloc(&e.d_lq_u8, (size_t)e.prefix_rgb * 3 * e.out_h * e.out_w);
   alloc(&e.d_recycle_f32, (size_t)e.latent_channels * max_frames * e.latent_h * e.latent_w * 4);
   alloc(&e.d_unsh, (size_t)(e.prefix_rgb + 4) * e.latent_h * e.latent_w * 768 * 2);
+  alloc(&e.d_lq_hist_unsh, (size_t)3 * e.latent_h * e.latent_w * 768 * 2);
+  alloc(&e.d_lq_hist_c1, (size_t)3 * e.latent_h * e.latent_w * 2048 * 2);
   alloc(&e.d_hidden, (size_t)max_tokens * e.hidden_dim * 2);
   alloc(&e.d_hidden2, (size_t)max_tokens * e.hidden_dim * 2);
   alloc(&e.d_norm, (size_t)max_tokens * e.hidden_dim * 4);
@@ -599,7 +611,8 @@ void Executor::destroy() {
   if (!impl_) return;
   Impl& e = *impl_;
   auto f = [](void* p) { if (p) cudaFree(p); };
-  f(e.d_lq); f(e.d_lq_u8); f(e.d_rgb_in); f(e.d_recycle_f32); f(e.d_unsh); f(e.d_hidden); f(e.d_hidden2); f(e.d_norm); f(e.d_qkv); f(e.d_q);
+  f(e.d_lq); f(e.d_lq_u8); f(e.d_rgb_in); f(e.d_recycle_f32); f(e.d_unsh); f(e.d_lq_hist_unsh);
+  f(e.d_lq_hist_c1); f(e.d_hidden); f(e.d_hidden2); f(e.d_norm); f(e.d_qkv); f(e.d_q);
   f(e.d_k); f(e.d_v); f(e.d_attn); f(e.d_ffn); f(e.d_proj); f(e.d_latents); f(e.d_recycle);
   f(e.d_kv); f(e.d_cross); f(e.d_a); f(e.d_lqcond); f(e.d_conv1); f(e.d_conv2); f(e.d_scratch);
   f(e.d_fd_cache); f(e.d_fd); f(e.d_rgb); f(e.d_weights);
@@ -765,9 +778,9 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
     // --- DiT step ---------------------------------------------------------
     const int tokens = latent_frames * tokens_per_latent;
     auto dump_input = [&](const char* tag, const void* src, int count) {
-      if (e.hidden_dump.empty() || step != 0) return;
+      if (e.hidden_dump.empty()) return;
       char name[512];
-      std::snprintf(name, sizeof(name), "%s/%s_step0.bin", e.hidden_dump.c_str(), tag);
+      std::snprintf(name, sizeof(name), "%s/%s_step%d.bin", e.hidden_dump.c_str(), tag, step);
       FILE* f = std::fopen(name, "wb");
       if (!f) return;
       dump_device_buffer(f, src, sizeof(uint16_t) * count, s, &e.pinned, &e.pinned_bytes);
@@ -811,7 +824,7 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
     }
     if (step == 0) {
       char name[512];
-      std::snprintf(name, sizeof(name), "%s/dit_after_lq.bin", e.hidden_dump.c_str());
+      std::snprintf(name, sizeof(name), "%s/dit_after_lq_step%d.bin", e.hidden_dump.c_str(), step);
       FILE* f = std::fopen(name, "wb");
       if (f) {
         dump_device_buffer(f, e.d_hidden, sizeof(uint16_t) * (size_t)tokens * hidden_dim, s,
@@ -845,7 +858,7 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
       }
       if (step == 0) {
         char name[512];
-        std::snprintf(name, sizeof(name), "%s/dit_recycle_patch.bin", e.hidden_dump.c_str());
+        std::snprintf(name, sizeof(name), "%s/dit_recycle_patch_step%d.bin", e.hidden_dump.c_str(), step);
         FILE* f = std::fopen(name, "wb");
         if (f) {
           dump_device_buffer(f, e.d_hidden2, sizeof(uint16_t) * (size_t)rc_tokens * hidden_dim, s,
@@ -859,7 +872,7 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
               GemmOut::BF16, GemmAct::NONE, s);
       if (step == 0) {
         char name[512];
-        std::snprintf(name, sizeof(name), "%s/dit_recycle_sr.bin", e.hidden_dump.c_str());
+        std::snprintf(name, sizeof(name), "%s/dit_recycle_sr_step%d.bin", e.hidden_dump.c_str(), step);
         FILE* f = std::fopen(name, "wb");
         if (f) {
           dump_device_buffer(f, e.d_q, sizeof(uint16_t) * (size_t)rc_tokens * hidden_dim, s,
@@ -918,6 +931,13 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
       rgb_offset += take;
       lr_offset += take;
     }
+    // Copy the decoded block back to the host output buffer.
+    {
+      const size_t rgb_bytes = (size_t)rgb_offset * e.out_h * e.out_w * 3;
+      RCSR_CUDA_CHECK(cudaMemcpyAsync(
+          frames_out + (size_t)block_start * e.out_h * e.out_w * 3, e.d_rgb, rgb_bytes,
+          cudaMemcpyDeviceToHost, s));
+    }
     RCSR_CUDA_CHECK(cudaDeviceSynchronize());
     block_start += valid;
     ++step;
@@ -932,9 +952,9 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
   const int gy = e.latent_h, gx = e.latent_w;
   // Diagnostic dump of the LQ intermediates for the first block.
   auto dump_lq = [&](const char* tag, const void* src, size_t bytes) {
-    if (e.lq_dump.empty() || e.dit_frames != 0) return;
+    if (e.lq_dump.empty()) return;
     char name[512];
-    std::snprintf(name, sizeof(name), "%s/%s.bin", e.lq_dump.c_str(), tag);
+    std::snprintf(name, sizeof(name), "%s/%s_step%d.bin", e.lq_dump.c_str(), tag, e.dit_frames);
     FILE* f = std::fopen(name, "wb");
     if (!f) return;
     RCSR_CUDA_CHECK(cudaStreamSynchronize(s));
@@ -949,10 +969,10 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
   lq_unshuffle(e.d_lq, (char*)e.d_unsh + (size_t)off1 * gy * gx * 768 * 2, valid, e.out_h,
                e.out_w, s);
   if (off1 != 0) {
-    // keep the last three frames as history for the next chunk
-    cudaMemcpyAsync(e.d_unsh,
-                    (char*)e.d_unsh + (size_t)(off1 + valid - 3) * gy * gx * 768 * 2,
-                    (size_t)3 * gy * gx * 768 * 2, cudaMemcpyDeviceToDevice, s);
+    // Restore the three input frames the previous block left behind.  They live
+    // in a dedicated buffer because the FlashDecoder borrows d_unsh.
+    cudaMemcpyAsync(e.d_unsh, e.d_lq_hist_unsh, (size_t)3 * gy * gx * 768 * 2,
+                    cudaMemcpyDeviceToDevice, s);
   }
   // --- convolution 1 -------------------------------------------------------
   const int next1 = ((seen1 + 1) / 2) * 2;
@@ -978,18 +998,29 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
   }
   lq_channel_norm_silu((char*)e.d_conv1 + (size_t)off1 * gy * gx * 2048 * 2, rows1, 2048,
                         e.lqnorm1, 1e-6f, s);
-  dump_lq("lq_unsh_f0", e.d_unsh, (size_t)gy * gx * 768 * 2);
-  dump_lq("lq_norm1_weight", e.lqnorm1, (size_t)2048 * 2);
-  dump_lq("lq_conv1_f0", e.d_conv1, (size_t)gy * gx * 2048 * 2);
-  // keep the last three convolution-1 frames as history for convolution 2
-  if (off1 != 0) {
-    cudaMemcpyAsync(e.d_conv1,
-                    (char*)e.d_conv1 + (size_t)(off1 + t1 - 3) * gy * gx * 2048 * 2,
-                    (size_t)3 * gy * gx * 2048 * 2, cudaMemcpyDeviceToDevice, s);
+  {
+    // The reference refreshes the streaming history only after the convolution
+    // consumed it, so the copy has to happen here and not before the kernel.
+    // The prefix block must refresh as well: the next chunk needs the last
+    // three input frames, not the first three.
+    cudaMemcpyAsync(e.d_lq_hist_unsh,
+                    (char*)e.d_unsh + (size_t)(off1 + valid - 3) * gy * gx * 768 * 2,
+                    (size_t)3 * gy * gx * 768 * 2, cudaMemcpyDeviceToDevice, s);
   }
+  dump_lq("lq_unsh_f0", (char*)e.d_unsh + (size_t)off1 * gy * gx * 768 * 2,
+           (size_t)valid * gy * gx * 768 * 2);
+  dump_lq("lq_norm1_weight", e.lqnorm1, (size_t)2048 * 2);
+  dump_lq("lq_conv1_f0", (char*)e.d_conv1 + (size_t)off1 * gy * gx * 2048 * 2,
+           (size_t)t1 * gy * gx * 2048 * 2);
   // --- convolution 2 -------------------------------------------------------
   const int seen2 = e.conv1_outputs;   // convolution-1 frames already produced
   const int base2 = std::max(0, seen2 - 3);
+  if (base2 != 0) {
+    // Restore the three convolution-1 frames the previous block produced.
+    cudaMemcpyAsync(e.d_conv1, e.d_lq_hist_c1, (size_t)3 * gy * gx * 2048 * 2,
+                    cudaMemcpyDeviceToDevice, s);
+  }
+  dump_lq("lq_conv1_hist", e.d_conv1, (size_t)3 * gy * gx * 2048 * 2);
   const int next2 = ((seen2 + 1) / 2) * 2;
   const int last2 = ((seen2 + t1 - 1) / 2) * 2;
   const int t2 = 1 + (last2 - next2) / 2;
@@ -1008,7 +1039,16 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
     }
   }
   lq_channel_norm_silu(e.d_conv2, rows2, 3072, e.lqnorm2, 1e-6f, s);
-  dump_lq("lq_conv2_f0", e.d_conv2, (size_t)e.token_h * e.token_w * 3072 * 2);
+  dump_lq("lq_conv2_f0", e.d_conv2, (size_t)t2 * e.token_h * e.token_w * 3072 * 2);
+  {
+    // The convolution-1 output becomes the history of the next convolution-2
+    // call; the reference refreshes it only after the convolution consumed it.
+    // The prefix block must refresh as well, otherwise the first body chunk
+    // would attend to the three oldest convolution-1 frames.
+    cudaMemcpyAsync(e.d_lq_hist_c1,
+                    (char*)e.d_conv1 + (size_t)(off1 + t1 - 3) * gy * gx * 2048 * 2,
+                    (size_t)3 * gy * gx * 2048 * 2, cudaMemcpyDeviceToDevice, s);
+  }
   gemm_nt(e.d_conv2, e.lqout_w, e.lqout_b, e.d_lqcond, rows2, 3072, 3072, GemmOut::BF16,
           GemmAct::NONE, s);
   e.conv1_frames += valid;
@@ -1034,9 +1074,9 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
 
   // Optional hidden-state dump (first step only) for layer wise bisection.
   auto dump_hidden = [&](const char* tag) {
-    if (e.hidden_dump.empty() || step != 0) return;
+    if (e.hidden_dump.empty()) return;
     char name[512];
-    std::snprintf(name, sizeof(name), "%s/%s_step0.bin", e.hidden_dump.c_str(), tag);
+    std::snprintf(name, sizeof(name), "%s/%s_step%d.bin", e.hidden_dump.c_str(), tag, step);
     FILE* f = std::fopen(name, "wb");
     if (!f) return;
     dump_device_buffer(f, e.d_hidden, sizeof(uint16_t) * (size_t)tokens * hidden_dim, s,
@@ -1127,7 +1167,7 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
             GemmOut::BF16, GemmAct::NONE, s);
     if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
       char name[512];
-      std::snprintf(name, sizeof(name), "%s/dit_attnout0.bin", e.hidden_dump.c_str());
+      std::snprintf(name, sizeof(name), "%s/dit_attnout0_step%d.bin", e.hidden_dump.c_str(), step);
       FILE* f = std::fopen(name, "wb");
       if (f) {
         dump_device_buffer(f, e.d_hidden2, sizeof(uint16_t) * ((size_t)tokens * hidden_dim), s, &e.pinned, &e.pinned_bytes);
@@ -1138,7 +1178,7 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
       // The cross attention reuses d_attn, so the self attention output was
       // copied into a scratch buffer right after the attention kernel.
       char name[512];
-      std::snprintf(name, sizeof(name), "%s/dit_attn0.bin", e.hidden_dump.c_str());
+      std::snprintf(name, sizeof(name), "%s/dit_attn0_step%d.bin", e.hidden_dump.c_str(), step);
       FILE* f = std::fopen(name, "wb");
       if (f) {
         dump_device_buffer(f, e.d_scratch, sizeof(uint16_t) * ((size_t)tokens * hidden_dim), s, &e.pinned, &e.pinned_bytes);
@@ -1148,7 +1188,7 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
     residual_gate_bf16(e.d_hidden, e.d_hidden2, gate, e.d_hidden, tokens, hidden_dim, s);
     if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
       char name[512];
-      std::snprintf(name, sizeof(name), "%s/dit_blk0_mid.bin", e.hidden_dump.c_str());
+      std::snprintf(name, sizeof(name), "%s/dit_blk0_mid_step%d.bin", e.hidden_dump.c_str(), step);
       FILE* f = std::fopen(name, "wb");
       if (f) {
         dump_device_buffer(f, e.d_hidden, sizeof(uint16_t) * ((size_t)tokens * hidden_dim), s, &e.pinned, &e.pinned_bytes);
@@ -1205,13 +1245,17 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
       const std::vector<int> selected = retained_frames(cand, e.kv_action[l], 5, 6, 2);
       std::map<int, int>& book = e.kv_slots[l];
       std::vector<bool> used(e.kv_capacity[l], false);
+      // Erasing while iterating invalidates the iterator, so the evicted
+      // frames are collected first and removed afterwards.
+      std::vector<int> evicted;
       for (auto& kv : book) {
         if (std::find(selected.begin(), selected.end(), kv.first) == selected.end()) {
-          book.erase(kv.first);
+          evicted.push_back(kv.first);
         } else {
           used[kv.second] = true;
         }
       }
+      for (int frame : evicted) book.erase(frame);
       int next_slot = 0;
       for (int frame : selected) {
         if (book.count(frame)) continue;
@@ -1221,17 +1265,44 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
         const int offset = (frame - e.dit_frames) * e.tokens_per_latent * hidden_dim;
         char* base = reinterpret_cast<char*>(e.d_kv) + e.kv_offset[l];
         const size_t plane = (size_t)e.tokens_per_latent * hidden_dim * 2;
-        char* kbase = base;
-        cudaMemcpyAsync(kbase + (size_t)next_slot * plane + (size_t)offset * 2,
+        // The destination is the physical slot plane; only the source picks the
+        // frame inside the current block.
+        cudaMemcpyAsync(base + (size_t)next_slot * plane,
                         (char*)e.d_k + (size_t)offset * 2,
                         (size_t)e.tokens_per_latent * hidden_dim * 2,
                         cudaMemcpyDeviceToDevice, s);
-        cudaMemcpyAsync(kbase + (size_t)e.kv_capacity[l] * plane + (size_t)next_slot * plane +
-                                (size_t)offset * 2,
+        cudaMemcpyAsync(base + (size_t)e.kv_capacity[l] * plane + (size_t)next_slot * plane,
                         (char*)e.d_v + (size_t)offset * 2,
                         (size_t)e.tokens_per_latent * hidden_dim * 2,
                         cudaMemcpyDeviceToDevice, s);
         book[frame] = next_slot;
+      }
+    }
+  }
+  {
+    // Diagnostic dump of the KV cache planes for the layers with a router.
+    if (!e.hidden_dump.empty()) {
+      const int probe_layers[4] = {2, 4, 7, 9};
+      for (int pi = 0; pi < 4; ++pi) {
+        const int l = probe_layers[pi];
+        if (e.kv_capacity[l] == 0) continue;
+        const size_t plane = (size_t)e.tokens_per_latent * hidden_dim * 2;
+        char name[512];
+        std::snprintf(name, sizeof(name), "%s/kv_key_step%d_layer%d.bin",
+                      e.hidden_dump.c_str(), step, l);
+        FILE* f = std::fopen(name, "wb");
+        if (!f) continue;
+        dump_device_buffer(f, reinterpret_cast<char*>(e.d_kv) + e.kv_offset[l],
+                           (size_t)e.kv_capacity[l] * plane, s, &e.pinned, &e.pinned_bytes);
+        std::fclose(f);
+        std::snprintf(name, sizeof(name), "%s/kv_value_step%d_layer%d.bin",
+                      e.hidden_dump.c_str(), step, l);
+        f = std::fopen(name, "wb");
+        if (!f) continue;
+        dump_device_buffer(f, reinterpret_cast<char*>(e.d_kv) + e.kv_offset[l] +
+                                         (size_t)e.kv_capacity[l] * plane,
+                           (size_t)e.kv_capacity[l] * plane, s, &e.pinned, &e.pinned_bytes);
+        std::fclose(f);
       }
     }
   }
@@ -1352,10 +1423,15 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
     const int total = e.fd_temporal * tokens * 768;
     pixel_shuffle16_kernel<<<(total + kCh - 1) / kCh, kCh, 0, s>>>(
         reinterpret_cast<const __nv_bfloat16*>(e.d_conv2),
-        reinterpret_cast<__nv_bfloat16*>(e.d_fd), 3, e.latent_h, e.latent_w);
-    const int rgb_total = e.fd_temporal * 3 * e.out_h * e.out_w;
+        reinterpret_cast<__nv_bfloat16*>(e.d_fd), 3, e.latent_h, e.latent_w, e.fd_temporal);
+    // The first latent frame only emits the last temporal frame; every later
+    // frame emits all of them.
+    const bool first = e.fd_frame_index == 0;
+    const int rgb_frames = first ? 1 : e.fd_temporal;
+    const size_t src = first ? (size_t)(e.fd_temporal - 1) * 3 * e.out_h * e.out_w : 0;
+    const int rgb_total = rgb_frames * 3 * e.out_h * e.out_w;
     clamp_rgb_kernel<<<(rgb_total + kCh - 1) / kCh, kCh, 0, s>>>(
-        reinterpret_cast<const __nv_bfloat16*>(e.d_fd),
+        reinterpret_cast<const __nv_bfloat16*>(e.d_fd) + src,
         reinterpret_cast<uint8_t*>(e.d_rgb) + (size_t)rgb_offset * e.out_h * e.out_w * 3,
         rgb_total);
   }
