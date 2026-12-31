@@ -1,0 +1,348 @@
+// FlashDecoder local GQA attention and the DiT cross-attention.
+//
+// The FlashDecoder kernel reproduces the semantics of
+// recavsr_infer/models/flashdecoder/_local_attention_triton.py::_forward:
+//   * 4x16 spatial query tiles, one query head per program;
+//   * the key planes follow the block-causal group schedule
+//     plane = ((qt + Q_OFFSET) / R - TW + 1) * R + source;
+//   * the spatial window is the half-open rectangle
+//     [qy - w/2, qy + w/2) x [qx - w/2, qx + w/2);
+//   * the 3D rotary embedding is applied to the (unrotated) cached keys.
+//
+// The DiT cross-attention is a plain dense attention over the 512 prompt tokens.
+
+#include <cuda_bf16.h>
+#include <cuda_runtime.h>
+
+#include "rcsr/common.hpp"
+
+namespace rcsr {
+
+namespace {
+
+constexpr int kWarps = 4;
+constexpr int kThreads = kWarps * 32;
+constexpr int kQueriesPerWarp = 16;
+constexpr int kKeyTile = 32;
+
+__device__ __forceinline__ float bf16_at(const __nv_bfloat16* p) {
+  return __bfloat162float(*reinterpret_cast<const __nv_bfloat16*>(p));
+}
+
+// Rotates one pair of the FlashDecoder head dimension.
+// pair: 0..7 temporal, 8..19 height, 20..31 width.
+__device__ __forceinline__ void fd_rope_pair(float& even, float& odd, int pair, int t,
+                                             int h, int w, const float* cos_t,
+                                             const float* sin_t, const float* cos_h,
+                                             const float* sin_h, const float* cos_w,
+                                             const float* sin_w) {
+  float c, s;
+  if (pair < 8) {
+    c = cos_t[(size_t)t * 16 + pair * 2];
+    s = sin_t[(size_t)t * 16 + pair * 2];
+  } else if (pair < 20) {
+    c = cos_h[(size_t)h * 24 + (pair - 8) * 2];
+    s = sin_h[(size_t)h * 24 + (pair - 8) * 2];
+  } else {
+    c = cos_w[(size_t)w * 24 + (pair - 20) * 2];
+    s = sin_w[(size_t)w * 24 + (pair - 20) * 2];
+  }
+  const float e = even;
+  const float o = odd;
+  even = e * c - o * s;
+  odd = e * s + o * c;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// FlashDecoder local attention.
+//
+// q / out : [HQ][tokens_total][dim] BF16
+// k / v   : [HK][frames][tokens_per_frame][dim] BF16
+// ---------------------------------------------------------------------------
+__global__ __launch_bounds__(kThreads) void attn_flash_kernel(
+    const __nv_bfloat16* __restrict__ q, const __nv_bfloat16* __restrict__ k,
+    const __nv_bfloat16* __restrict__ v, __nv_bfloat16* __restrict__ out,
+    const float* __restrict__ cos_t, const float* __restrict__ sin_t,
+    const float* __restrict__ cos_h, const float* __restrict__ sin_h,
+    const float* __restrict__ cos_w, const float* __restrict__ sin_w, int height,
+    int width, int qf, int nf, int q_offset, int group_size, int temporal_window,
+    int window_size, int dim, int tokens_per_frame, int query_frame_base,
+    int heads, int kv_groups) {
+  __shared__ __nv_bfloat16 sK[kKeyTile][64];
+  __shared__ __nv_bfloat16 sV[kKeyTile][64];
+
+  const int lane = threadIdx.x & 31;
+  const int warp = threadIdx.x >> 5;
+  const int head = blockIdx.z;
+  const int kv_head = head / (heads / kv_groups);
+  const int tiles_x = (width + 15) / 16;
+  const int tiles_y = (height + 3) / 4;
+  const int tile_x = blockIdx.x % tiles_x;
+  const int tile_y = (blockIdx.x / tiles_x) % tiles_y;
+  const int qt = blockIdx.x / (tiles_x * tiles_y);
+
+  const int query_local = lane >> 1;
+  const int dim_half = lane & 1;
+  const int half_dim = dim / 2;
+  const int r = warp * kQueriesPerWarp + query_local;
+  const int qy = tile_y * 4 + (r % 64) / 16;
+  const int qx = tile_x * 16 + r % 16;
+  const int query_frame = query_frame_base + qt;
+  const int token = qy * width + qx;
+
+  const __nv_bfloat16* q_ptr = q + ((size_t)head * tokens_per_frame * qf + (size_t)qt *
+                                                       tokens_per_frame +
+                                   token) * dim +
+                               dim_half * half_dim;
+
+  float q_reg[32];
+#pragma unroll
+  for (int i = 0; i < 32; i += 4) {
+    const uint2 raw = *reinterpret_cast<const uint2*>(q_ptr + i);
+    const __nv_bfloat16* vals = reinterpret_cast<const __nv_bfloat16*>(&raw);
+#pragma unroll
+    for (int e = 0; e < 4; ++e) q_reg[i + e] = bf16_at(vals + e);
+  }
+#pragma unroll
+  for (int p = 0; p < 16; ++p) {
+    fd_rope_pair(q_reg[p * 2], q_reg[p * 2 + 1], dim_half * 16 + p, query_frame, qy, qx,
+                 cos_t, sin_t, cos_h, sin_h, cos_w, sin_w);
+  }
+
+  float acc[32];
+#pragma unroll
+  for (int i = 0; i < 32; ++i) acc[i] = 0.f;
+  float running_max = -INFINITY;
+  float running_sum = 0.f;
+
+  const int q_top = qy - window_size / 2;
+  const int q_left = qx - window_size / 2;
+  const float scale = (float)(pow((double)dim, -0.5) * 1.4426950408889634);
+
+  const __nv_bfloat16* kbase = k + (size_t)kv_head * nf * tokens_per_frame * dim;
+  const __nv_bfloat16* vbase = v + (size_t)kv_head * nf * tokens_per_frame * dim;
+
+  const int plane_count = temporal_window * group_size;
+  for (int src = 0; src < plane_count; ++src) {
+    const int plane = ((qt + q_offset) / group_size - temporal_window + 1) * group_size + src;
+    if (plane < 0 || plane >= nf) continue;
+
+    const int top = max(qy - window_size / 2, 0);
+    const int left = max(qx - window_size / 2, 0);
+    const int rows = min(window_size, height - top);
+    const int cols = min(window_size + 15, width - left);
+
+    for (int tile = 0; tile * kKeyTile < rows * cols; ++tile) {
+      const int tile_key0 = tile * kKeyTile;
+      if (warp == 0) {
+        for (int j = 0; j < kKeyTile; ++j) {
+          const int p = tile_key0 + j;
+          const bool valid = p < rows * cols;
+          int ky = 0, kx = 0;
+          if (valid) {
+            ky = top + p / cols;
+            kx = left + p % cols;
+          }
+          const int ktok = (size_t)plane * tokens_per_frame + ky * width + kx;
+          const int d = lane * 2;
+          float kv0 = 0.f, kv1 = 0.f;
+          if (valid) {
+            const __nv_bfloat16* src = kbase + ktok * dim + d;
+            const uint2 raw = *reinterpret_cast<const uint2*>(src);
+            const __nv_bfloat16* vals = reinterpret_cast<const __nv_bfloat16*>(&raw);
+            kv0 = bf16_at(vals);
+            kv1 = bf16_at(vals + 1);
+            fd_rope_pair(kv0, kv1, d >> 1, plane, ky, kx, cos_t, sin_t, cos_h, sin_h, cos_w,
+                         sin_w);
+          }
+          sK[j][d] = __float2bfloat16(kv0);
+          sK[j][d + 1] = __float2bfloat16(kv1);
+          if (valid) {
+            const __nv_bfloat16* src = vbase + ktok * dim + d;
+            const uint2 raw = *reinterpret_cast<const uint2*>(src);
+            const __nv_bfloat16* vals = reinterpret_cast<const __nv_bfloat16*>(&raw);
+            sV[j][d] = vals[0];
+            sV[j][d + 1] = vals[1];
+          } else {
+            sV[j][d] = __float2bfloat16(0.f);
+            sV[j][d + 1] = __float2bfloat16(0.f);
+          }
+        }
+      }
+      __syncthreads();
+
+      const int tile_count = min(kKeyTile, rows * cols - tile_key0);
+      for (int j = 0; j < tile_count; ++j) {
+        const int p = tile_key0 + j;
+        const int ky = top + p / cols;
+        const int kx = left + p % cols;
+        const bool allowed = ky >= q_top && ky < q_top + window_size && kx >= q_left &&
+                             kx < q_left + window_size && ky < height && kx < width;
+        float partial = 0.f;
+#pragma unroll
+        for (int d = 0; d < 32; ++d) {
+          partial += q_reg[d] * bf16_at(sK[j] + dim_half * half_dim + d);
+        }
+        partial += __shfl_xor_sync(0xffffffff, partial, 1);
+        const float score = allowed ? partial * scale : -INFINITY;
+        const float next_max = fmaxf(running_max, score);
+        const float safe_max = (next_max == -INFINITY) ? 0.f : next_max;
+        const float correction = exp2f(running_max - safe_max);
+        const float prob = exp2f(score - safe_max);
+        running_sum = running_sum * correction + prob;
+        running_max = next_max;
+        if (allowed) {
+#pragma unroll
+          for (int d = 0; d < 32; ++d) {
+            acc[d] = acc[d] * correction + prob * bf16_at(sV[j] + dim_half * half_dim + d);
+          }
+        }
+      }
+      __syncthreads();
+    }
+  }
+
+  const float denom = fmaxf(running_sum, 1e-20f);
+  __nv_bfloat16* out_ptr =
+      out + ((size_t)head * tokens_per_frame * qf + (size_t)qt * tokens_per_frame + token) * dim +
+      dim_half * half_dim;
+#pragma unroll
+  for (int d = 0; d < 32; ++d) {
+    out_ptr[d] = __float2bfloat16(acc[d] / denom);
+  }
+}
+
+void attn_flash_local(const void* q, const void* k, const void* v, void* out,
+                      const void* cos_t, const void* sin_t, const void* cos_h,
+                      const void* sin_h, const void* cos_w, const void* sin_w,
+                      int height, int width, int qf, int nf, int q_offset,
+                      int group_size, int temporal_window, int window_size, int dim,
+                      int tokens_per_frame, int query_frame_base, int heads, int kv_groups,
+                      cudaStream_t stream) {
+  const int tiles_x = (width + 15) / 16;
+  const int tiles_y = (height + 3) / 4;
+  dim3 grid(qf * tiles_x * tiles_y, 1, heads);
+  attn_flash_kernel<<<grid, kThreads, 0, stream>>>(
+      reinterpret_cast<const __nv_bfloat16*>(q),
+      reinterpret_cast<const __nv_bfloat16*>(k),
+      reinterpret_cast<const __nv_bfloat16*>(v),
+      reinterpret_cast<__nv_bfloat16*>(out), reinterpret_cast<const float*>(cos_t),
+      reinterpret_cast<const float*>(sin_t), reinterpret_cast<const float*>(cos_h),
+      reinterpret_cast<const float*>(sin_h), reinterpret_cast<const float*>(cos_w),
+      reinterpret_cast<const float*>(sin_w), height, width, qf, nf, q_offset, group_size,
+      temporal_window, window_size, dim, tokens_per_frame, query_frame_base, heads,
+      kv_groups);
+}
+
+// ---------------------------------------------------------------------------
+// DiT cross-attention over the fixed prompt tokens.
+// q / out : [rows][heads][dim] BF16, k / v : [keys][heads][dim] BF16
+// ---------------------------------------------------------------------------
+__global__ __launch_bounds__(kThreads) void attn_dense_kernel(
+    const __nv_bfloat16* __restrict__ q, const __nv_bfloat16* __restrict__ k,
+    const __nv_bfloat16* __restrict__ v, __nv_bfloat16* __restrict__ out, int keys,
+    int heads, int dim) {
+  __shared__ __nv_bfloat16 sK[kKeyTile][128];
+  __shared__ __nv_bfloat16 sV[kKeyTile][128];
+
+  const int lane = threadIdx.x & 31;
+  const int warp = threadIdx.x >> 5;
+  const int head = blockIdx.z;
+  const int row = blockIdx.y * 64 + warp * kQueriesPerWarp + (lane >> 1);
+  const int dim_half = lane & 1;
+  const int half_dim = dim / 2;
+  const int head_stride = heads * dim;
+
+  const __nv_bfloat16* q_ptr =
+      q + (size_t)row * head_stride + (size_t)head * dim + dim_half * half_dim;
+  float q_reg[64];
+#pragma unroll
+  for (int i = 0; i < 64; i += 4) {
+    const uint2 raw = *reinterpret_cast<const uint2*>(q_ptr + i);
+    const __nv_bfloat16* vals = reinterpret_cast<const __nv_bfloat16*>(&raw);
+#pragma unroll
+    for (int e = 0; e < 4; ++e) q_reg[i + e] = bf16_at(vals + e);
+  }
+
+  float acc[64];
+#pragma unroll
+  for (int i = 0; i < 64; ++i) acc[i] = 0.f;
+  float running_max = -INFINITY;
+  float running_sum = 0.f;
+  const float scale = (float)(pow((double)dim, -0.5) * 1.4426950408889634);
+
+  for (int tile = 0; tile * kKeyTile < keys; ++tile) {
+    const int tile_key0 = tile * kKeyTile;
+    if (warp == 0) {
+      for (int j = 0; j < kKeyTile; ++j) {
+        const int key = tile_key0 + j;
+        const bool valid = key < keys;
+        const __nv_bfloat16* kp = k + (size_t)key * head_stride + (size_t)head * dim;
+        const __nv_bfloat16* vp = v + (size_t)key * head_stride + (size_t)head * dim;
+        for (int d = lane * 4; d < 128; d += 32 * 4) {
+          if (valid) {
+            const uint2 raw = *reinterpret_cast<const uint2*>(kp + d);
+            const __nv_bfloat16* vals = reinterpret_cast<const __nv_bfloat16*>(&raw);
+#pragma unroll
+            for (int e = 0; e < 4; ++e) sK[j][d + e] = vals[e];
+            const uint2 raw2 = *reinterpret_cast<const uint2*>(vp + d);
+            const __nv_bfloat16* vals2 = reinterpret_cast<const __nv_bfloat16*>(&raw2);
+#pragma unroll
+            for (int e = 0; e < 4; ++e) sV[j][d + e] = vals2[e];
+          } else {
+#pragma unroll
+            for (int e = 0; e < 4; ++e) {
+              sK[j][d + e] = __float2bfloat16(0.f);
+              sV[j][d + e] = __float2bfloat16(0.f);
+            }
+          }
+        }
+      }
+    }
+    __syncthreads();
+
+    const int tile_count = min(kKeyTile, keys - tile_key0);
+    for (int j = 0; j < tile_count; ++j) {
+      float partial = 0.f;
+#pragma unroll
+      for (int d = 0; d < 64; ++d) {
+        partial += q_reg[d] * bf16_at(sK[j] + dim_half * half_dim + d);
+      }
+      partial += __shfl_xor_sync(0xffffffff, partial, 1);
+      const float score = partial * scale;
+      const float next_max = fmaxf(running_max, score);
+      const float safe_max = (next_max == -INFINITY) ? 0.f : next_max;
+      const float correction = exp2f(running_max - safe_max);
+      const float prob = exp2f(score - safe_max);
+      running_sum = running_sum * correction + prob;
+      running_max = next_max;
+#pragma unroll
+      for (int d = 0; d < 64; ++d) {
+        acc[d] = acc[d] * correction + prob * bf16_at(sV[j] + dim_half * half_dim + d);
+      }
+    }
+    __syncthreads();
+  }
+
+  const float denom = fmaxf(running_sum, 1e-20f);
+  __nv_bfloat16* out_ptr =
+      out + (size_t)row * head_stride + (size_t)head * dim + dim_half * half_dim;
+#pragma unroll
+  for (int d = 0; d < 64; ++d) {
+    out_ptr[d] = __float2bfloat16(acc[d] / denom);
+  }
+}
+
+void attn_dense(const void* q, const void* k, const void* v, void* out, int rows,
+                int keys, int heads, int dim, cudaStream_t stream) {
+  dim3 grid(1, (rows + 63) / 64, heads);
+  attn_dense_kernel<<<grid, kThreads, 0, stream>>>(
+      reinterpret_cast<const __nv_bfloat16*>(q),
+      reinterpret_cast<const __nv_bfloat16*>(k),
+      reinterpret_cast<const __nv_bfloat16*>(v),
+      reinterpret_cast<__nv_bfloat16*>(out), keys, heads, dim);
+}
+
+}  // namespace rcsr

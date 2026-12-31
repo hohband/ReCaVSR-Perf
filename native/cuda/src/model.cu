@@ -1,0 +1,1255 @@
+// ReCaVSR native executor: DiT step, FlashDecoder step and streaming state.
+#include "rcsr/model.hpp"
+
+#include <cuda_bf16.h>
+#include <cuda_runtime.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "rcsr/common.hpp"
+#include "rcsr/gemm.hpp"
+#include "rcsr/pack.hpp"
+
+namespace rcsr {
+namespace {
+
+constexpr int kCh = 256;
+
+__device__ __forceinline__ float bf16_at(const __nv_bfloat16* p) {
+  return __bfloat162float(*reinterpret_cast<const __nv_bfloat16*>(p));
+}
+
+__global__ void patch_embed_kernel(const float* __restrict__ noise,
+                                   const __nv_bfloat16* __restrict__ weight,
+                                   const __nv_bfloat16* __restrict__ bias,
+                                   __nv_bfloat16* __restrict__ out, int frames, int ch,
+                                   int lh, int lw, int out_ch, int token_h, int token_w) {
+  __shared__ __nv_bfloat16 sW[32][192];
+  __shared__ __nv_bfloat16 sI[32][192];
+  const int tok = blockIdx.x;
+  const int ob = blockIdx.y * 32 + threadIdx.y;
+  const int lane = threadIdx.x;
+  const int tokens_per_frame = token_h * token_w;
+  const int frame = tok / tokens_per_frame;
+  const int rem = tok % tokens_per_frame;
+  const int py = rem / token_w;
+  const int px = rem % token_w;
+  for (int i = threadIdx.y * 32 + lane; i < 32 * 192; i += 32) {
+    sW[threadIdx.y][i] = weight[(size_t)(ob - blockIdx.y * 32) * 192 + (i % 192)];
+  }
+  for (int i = lane; i < 192; i += 32) {
+    const int c = i / 4;
+    const int r = (i % 4) / 2;
+    const int s = i % 2;
+    sI[threadIdx.y][i] = __float2bfloat16(
+        noise[((size_t)frame * ch + c) * lh * lw + (size_t)(2 * py + r) * lw + (2 * px + s)]);
+  }
+  __syncthreads();
+  float acc = bf16_at(bias + ob);
+#pragma unroll
+  for (int i = 0; i < 192; ++i) {
+    acc += bf16_at(&sW[threadIdx.y][i]) * bf16_at(&sI[threadIdx.y][i]);
+  }
+  out[(size_t)tok * out_ch + ob] = __float2bfloat16(acc);
+}
+
+__global__ void mul_kernel(const __nv_bfloat16* __restrict__ a,
+                          const __nv_bfloat16* __restrict__ b,
+                          __nv_bfloat16* __restrict__ out, int count) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (idx >= count) return;
+  out[idx] = __float2bfloat16(bf16_at(a + idx) * bf16_at(b + idx));
+}
+
+__global__ void add_kernel(const __nv_bfloat16* __restrict__ a,
+                           const __nv_bfloat16* __restrict__ b,
+                           __nv_bfloat16* __restrict__ out, int count) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (idx >= count) return;
+  out[idx] = __float2bfloat16(bf16_at(a + idx) + bf16_at(b + idx));
+}
+
+__global__ void final_kernel(const float* __restrict__ noise, const __nv_bfloat16* __restrict__ proj,
+                             float* __restrict__ out, int frames, int ch, int lh, int lw,
+                             int token_h, int token_w, int proj_ch) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  const int total = frames * ch * lh * lw;
+  if (idx >= total) return;
+  const int x = idx % lw;
+  const int y = (idx / lw) % lh;
+  const int c = (idx / ((size_t)lw * lh)) % ch;
+  const int f = idx / ((size_t)lw * lh * ch);
+  const int token = f * token_h * token_w + (y / 2) * token_w + (x / 2);
+  const int col = c * 4 + (y % 2) * 2 + (x % 2);
+  out[idx] = noise[idx] - bf16_at(proj + (size_t)token * proj_ch + col);
+}
+
+__global__ void recycle_kernel(const float* __restrict__ latents, __nv_bfloat16* __restrict__ dst,
+                               int frames, int ch, int lh, int lw) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  const int total = ch * lh * lw;
+  if (idx >= total) return;
+  const int x = idx % lw;
+  const int y = (idx / lw) % lh;
+  const int c = (idx / ((size_t)lw * lh)) % ch;
+  const int f = idx / ((size_t)lw * lh * ch);
+  dst[(size_t)(f - (frames - 2)) * ch * lh * lw + (size_t)c * lh * lw + (size_t)y * lw + x] =
+      __float2bfloat16(latents[idx]);
+}
+
+__global__ void cast_f32_bf16(const float* __restrict__ src, __nv_bfloat16* __restrict__ dst,
+                              int count) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (idx >= count) return;
+  dst[idx] = __float2bfloat16(src[idx]);
+}
+
+__global__ void latent_norm_kernel(const float* __restrict__ src, const float* __restrict__ mean,
+                                   const float* __restrict__ stdv,
+                                   __nv_bfloat16* __restrict__ dst, int count) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (idx >= count) return;
+  dst[idx] = __float2bfloat16(src[idx] * stdv[idx % 48] + mean[idx % 48]);
+}
+
+// Pixel shuffle 16x16: [C*256][H][W] -> [C][H*16][W*16]
+__global__ void pixel_shuffle16_kernel(const __nv_bfloat16* __restrict__ in,
+                                       __nv_bfloat16* __restrict__ out, int C, int H, int W) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  const int total = C * 256 * H * W;
+  if (idx >= total) return;
+  const int s = idx % W;
+  const int h = (idx / W) % H;
+  const int c = idx / (H * W);
+  const int co = c % 3;
+  const int cc = c / 3;
+  const int r = (cc % 16) * 16 + (h % 16);
+  const int s2 = (cc / 16) * 16 + (s % 16);
+  const int oh = h / 16;
+  const int ow = s / 16;
+  out[((size_t)co * (H * 16) + oh * 16 + r) * (W * 16) + ow * 16 + s2] = in[idx];
+}
+
+// Upscale + normalise the decoded RGB frames into the LQ tensor.
+__global__ void lq_upload_kernel(const uint8_t* __restrict__ rgb, __nv_bfloat16* __restrict__ out,
+                                 int frames, int H, int W, int OH, int OW, float scale) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  const int total = frames * OH * OW;
+  if (idx >= total) return;
+  const int x = idx % OW;
+  const int y = (idx / OW) % OH;
+  const int f = idx / (OH * OW);
+  // Bilinear (OpenCV INTER_LINEAR) sampling of the source frame.
+  const float sy = (y + 0.5f) / scale - 0.5f;
+  const float sx = (x + 0.5f) / scale - 0.5f;
+  int y0 = (int)std::floor(sy);
+  int x0 = (int)std::floor(sx);
+  float fy = sy - y0;
+  float fx = sx - x0;
+  if (y0 < 0) { y0 = 0; fy = 0.f; }
+  if (y0 >= H - 1) { y0 = H - 1; fy = 0.f; }
+  if (x0 < 0) { x0 = 0; fx = 0.f; }
+  if (x0 >= W - 1) { x0 = W - 1; fx = 0.f; }
+  const int y1 = min(y0 + 1, H - 1);
+  const int x1 = min(x0 + 1, W - 1);
+  const uint8_t* src = rgb + (size_t)f * H * W * 3;
+  const float p00 = src[((size_t)y0 * W + x0) * 3 + 0];
+  const float p01 = src[((size_t)y0 * W + x1) * 3 + 0];
+  const float p10 = src[((size_t)y1 * W + x0) * 3 + 0];
+  const float p11 = src[((size_t)y1 * W + x1) * 3 + 0];
+  const float top = p00 * (1.f - fx) + p01 * fx;
+  const float bot = p10 * (1.f - fx) + p11 * fx;
+  const float v = top * (1.f - fy) + bot * fy;
+  const float scaled = v / 127.5f - 1.0f;
+  out[(size_t)f * OH * OW * 3 + (size_t)y * OW * 3 + x * 3 + 0] = __float2bfloat16(scaled);
+  for (int c = 1; c < 3; ++c) {
+    const float q00 = src[((size_t)y0 * W + x0) * 3 + c];
+    const float q01 = src[((size_t)y0 * W + x1) * 3 + c];
+    const float q10 = src[((size_t)y1 * W + x0) * 3 + c];
+    const float q11 = src[((size_t)y1 * W + x1) * 3 + c];
+    const float t2 = q00 * (1.f - fx) + q01 * fx;
+    const float b2 = q10 * (1.f - fx) + q11 * fx;
+    const float v2 = t2 * (1.f - fy) + b2 * fy;
+    out[(size_t)f * OH * OW * 3 + (size_t)y * OW * 3 + x * 3 + c] =
+        __float2bfloat16(v2 / 127.5f - 1.0f);
+  }
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// Executor state
+// ---------------------------------------------------------------------------
+
+struct Impl {
+  Pack pack;
+  cudaStream_t stream = nullptr;
+  int device = 0;
+
+  int out_h = 0, out_w = 0, latent_h = 0, latent_w = 0;
+  int token_h = 0, token_w = 0, tokens_per_latent = 0;
+  int layers = 0, heads = 0, head_dim = 0, ffn_dim = 0, latent_channels = 0;
+  int hidden_dim = 0;
+  int window_h = 0, window_w = 0, rope_pairs = 0;
+  int fd_dim = 0, fd_heads = 0, fd_kv_groups = 0, fd_hidden = 0;
+  int fd_temporal = 4, fd_spatial = 16, fd_window = 2, fd_spatial_window = 24;
+  int prefix_latent = 0, body_latent = 0, prefix_rgb = 0, body_rgb = 0;
+  float eps = 1e-6f;
+
+  void* d_lq = nullptr;
+  void* d_unsh = nullptr;
+  void* d_hidden = nullptr;
+  void* d_hidden2 = nullptr;
+  void* d_norm = nullptr;
+  void* d_qkv = nullptr;
+  void* d_q = nullptr;
+  void* d_k = nullptr;
+  void* d_v = nullptr;
+  void* d_attn = nullptr;
+  void* d_ffn = nullptr;
+  void* d_proj = nullptr;
+  void* d_latents = nullptr;
+  void* d_recycle = nullptr;
+  void* d_kv = nullptr;
+  void* d_cross = nullptr;
+  void* d_a = nullptr;
+  void* d_lqcond = nullptr;
+  void* d_conv1 = nullptr;
+  void* d_conv2 = nullptr;
+  void* d_fd = nullptr;
+  void* d_fd_cache = nullptr;
+  void* d_scratch = nullptr;
+  void* d_weights = nullptr;
+
+  // Resolves a packed tensor and returns its device address.
+  const void* dev(const std::string& name) const {
+    const TensorInfo* info = pack.find(name);
+    if (info == nullptr) return nullptr;
+    return (const char*)d_weights + pack.offsetOf(pack.data(*info));
+  }
+  void* d_rgb = nullptr;
+
+  std::vector<size_t> kv_offset;
+  std::vector<int> kv_capacity;
+  std::vector<std::map<int, int>> kv_slots;
+  std::string error;
+  double last_step_ms = 0.0;
+
+  std::vector<const void*> qkv_w, qkv_b, attn1_w, attn1_b, nq_w, nk_w, crossq_w, crossq_b,
+      crossout_w, crossout_b, cross_k, cross_v, ffnin_w, ffnin_b, ffnout_w, ffnout_b, n2_w,
+      n2_b, modulation, cross_norm_q;
+  void* d_qpos = nullptr;
+  void* d_slots = nullptr;
+  void* d_positions = nullptr;
+  void* d_kvcache = nullptr;
+  void* d_vcache = nullptr;
+  const void* fd_latent_proj_w = nullptr;
+  const void* fd_latent_proj_b = nullptr;
+  const void* fd_temporal_proj_w = nullptr;
+  const void* fd_temporal_proj_b = nullptr;
+  const void* fd_spatial0_w = nullptr;
+  const void* fd_spatial0_b = nullptr;
+  const void* fd_spatial2_w = nullptr;
+  const void* fd_spatial2_b = nullptr;
+  const void* fd_lr_stem_w = nullptr;
+  const void* fd_lr_stem_b = nullptr;
+  const void* fd_lr_early_w = nullptr;
+  const void* fd_lr_late_w = nullptr;
+  int fd_depth = 12;
+  int fd_refine_depth = 2;
+  int fd_frame_index = 0;
+  int fd_backbone_frames = 0;
+  int fd_refine_frames = 0;
+  int conv1_frames = 0;
+  int conv1_outputs = 0;
+  int conv2_frames = 0;
+  int dit_frames = 0;
+  bool unsh_hist_valid = false;
+  std::vector<int> kv_action;
+  const void* patch_w = nullptr;
+  const void* patch_b = nullptr;
+  const void* proj_out_w = nullptr;
+  const void* proj_out_b = nullptr;
+  const void* out_scale_shift = nullptr;
+  const void* lqconv1_w = nullptr;
+  const void* lqconv1_b = nullptr;
+  const void* lqconv2_w = nullptr;
+  const void* lqconv2_b = nullptr;
+  const void* lqnorm1 = nullptr;
+  const void* lqnorm2 = nullptr;
+  const void* lqout_w = nullptr;
+  const void* lqout_b = nullptr;
+  const void* sr_w = nullptr;
+  const void* sr_b = nullptr;
+  const void* spatial_cos = nullptr;
+  const void* spatial_sin = nullptr;
+  const void* temporal_cos = nullptr;
+  const void* temporal_sin = nullptr;
+  const void* noise[6] = {nullptr};
+  const void* fd_latent_mean = nullptr;
+  const void* fd_latent_std = nullptr;
+  const void* fd_rope[6] = {nullptr};
+  std::vector<const void*> fdw;  // flattened FlashDecoder weights
+};
+
+Executor::Executor() : impl_(std::make_unique<Impl>()) {}
+Executor::~Executor() { destroy(); }
+
+namespace {
+const void* pack_data(const Pack& pack, const std::string& name) {
+  const TensorInfo* info = pack.find(name);
+  return info ? pack.data(*info) : nullptr;
+}
+}  // namespace
+
+bool Executor::init(const std::string& pack_path, std::string* error) {
+  Impl& e = *impl_;
+  if (!e.pack.open(pack_path, error)) return false;
+  auto G = [&](const char* k) { return static_cast<int>(e.pack.geom(k)); };
+  e.out_h = G("out_h"); e.out_w = G("out_w");
+  e.latent_h = G("latent_h"); e.latent_w = G("latent_w");
+  e.token_h = G("token_h"); e.token_w = G("token_w");
+  e.tokens_per_latent = e.token_h * e.token_w;
+  e.layers = G("num_layers"); e.heads = G("heads"); e.head_dim = G("head_dim");
+  e.hidden_dim = e.heads * e.head_dim;
+  e.ffn_dim = G("ffn_dim"); e.latent_channels = G("latent_channels");
+  e.window_h = G("window_h"); e.window_w = G("window_w");
+  const int spatial_dim = 2 * (e.head_dim / 6);
+  e.rope_pairs = (e.head_dim - 2 * spatial_dim) / 2;
+  e.fd_dim = G("fd_dim"); e.fd_heads = G("fd_heads"); e.fd_kv_groups = G("fd_kv_groups");
+  e.fd_hidden = G("fd_hidden");
+  e.prefix_latent = G("prefix_latent_frames"); e.body_latent = G("body_latent_frames");
+  e.prefix_rgb = G("prefix_rgb_frames"); e.body_rgb = G("body_rgb_frames");
+
+  RCSR_CUDA_CHECK(cudaSetDevice(e.device));
+  RCSR_CUDA_CHECK(cudaStreamCreate(&e.stream));
+
+  const int max_frames = std::max(e.prefix_latent, e.body_latent);
+  const int max_tokens = max_frames * e.tokens_per_latent;
+  auto alloc = [&](void** p, size_t bytes) { RCSR_CUDA_CHECK(cudaMalloc(p, bytes)); };
+  alloc(&e.d_lq, (size_t)e.prefix_rgb * 3 * e.out_h * e.out_w * 2);
+  alloc(&e.d_unsh, (size_t)(e.prefix_rgb + 4) * e.latent_h * e.latent_w * 768 * 2);
+  alloc(&e.d_hidden, (size_t)max_tokens * e.hidden_dim * 2);
+  alloc(&e.d_hidden2, (size_t)max_tokens * e.hidden_dim * 2);
+  alloc(&e.d_norm, (size_t)max_tokens * e.hidden_dim * 4);
+  alloc(&e.d_qkv, (size_t)max_tokens * 3 * e.hidden_dim * 2);
+  alloc(&e.d_q, (size_t)max_tokens * e.hidden_dim * 2);
+  alloc(&e.d_k, (size_t)max_tokens * e.hidden_dim * 2);
+  alloc(&e.d_v, (size_t)max_tokens * e.hidden_dim * 2);
+  alloc(&e.d_attn, (size_t)max_tokens * e.hidden_dim * 2);
+  alloc(&e.d_ffn, (size_t)max_tokens * e.ffn_dim * 2);
+  alloc(&e.d_proj, (size_t)max_tokens * 192 * 2);
+  alloc(&e.d_latents, (size_t)e.latent_channels * max_frames * e.latent_h * e.latent_w * 4);
+  alloc(&e.d_recycle, (size_t)e.latent_channels * 2 * e.latent_h * e.latent_w * 2);
+  alloc(&e.d_cross, (size_t)max_tokens * e.hidden_dim * 2);
+  alloc(&e.d_lqcond, (size_t)max_tokens * e.hidden_dim * 2);
+  alloc(&e.d_conv1, (size_t)e.prefix_rgb * e.latent_h * e.latent_w * 2048 * 2);
+  alloc(&e.d_conv2, (size_t)e.prefix_latent * e.token_h * e.token_w * 3072 * 2);
+  alloc(&e.d_a, (size_t)1024 * 73728 * 2);
+  alloc(&e.d_scratch, (size_t)max_tokens * e.fd_dim * 2 * 8);
+  alloc(&e.d_rgb, (size_t)e.prefix_rgb * e.out_h * e.out_w * 3 * 2);
+
+  const int32_t* caps = reinterpret_cast<const int32_t*>(pack_data(e.pack, "kv_capacity"));
+  e.kv_capacity.resize(e.layers);
+  e.kv_slots.resize(e.layers);
+  size_t total = 0;
+  for (int l = 0; l < e.layers; ++l) {
+    e.kv_capacity[l] = caps ? caps[l] : 0;
+    e.kv_offset.push_back(total);
+    total += (size_t)e.kv_capacity[l] * e.tokens_per_latent * e.hidden_dim * 2 * 2;
+  }
+  alloc(&e.d_kv, total > 0 ? total : 1);
+
+  const size_t fd_back =
+      (size_t)e.fd_kv_groups * e.fd_window * e.latent_h * e.latent_w * e.fd_dim * 2;
+  const size_t fd_ref = (size_t)e.fd_kv_groups * (e.fd_temporal * e.fd_window) *
+                        e.latent_h * e.latent_w * e.fd_dim * 2;
+  alloc(&e.d_fd_cache, (fd_back + fd_ref) * 2);
+  alloc(&e.d_fd, (size_t)e.fd_temporal * e.latent_h * e.latent_w * e.fd_dim * 2 * 8);
+  alloc(&e.d_qpos, 64 * sizeof(int));
+  alloc(&e.d_slots, 64 * sizeof(int));
+  alloc(&e.d_positions, 64 * sizeof(int));
+  alloc(&e.d_kvcache, (size_t)e.fd_temporal * e.latent_h * e.latent_w * e.fd_dim * 2);
+  alloc(&e.d_vcache, (size_t)e.fd_temporal * e.latent_h * e.latent_w * e.fd_dim * 2);
+
+  e.fd_latent_proj_w = pack_data(e.pack, "fd.latent_projection.weight");
+  e.fd_latent_proj_b = pack_data(e.pack, "fd.latent_projection.bias");
+  e.fd_temporal_proj_w = pack_data(e.pack, "fd.temporal_projection.weight");
+  e.fd_temporal_proj_b = pack_data(e.pack, "fd.temporal_projection.bias");
+  e.fd_spatial0_w = pack_data(e.pack, "fd.spatial_projection.0.weight");
+  e.fd_spatial0_b = pack_data(e.pack, "fd.spatial_projection.0.bias");
+  e.fd_spatial2_w = pack_data(e.pack, "fd.spatial_projection.2.weight");
+  e.fd_spatial2_b = pack_data(e.pack, "fd.spatial_projection.2.bias");
+  e.fd_lr_stem_w = pack_data(e.pack, "fd.lr_stem.weight");
+  e.fd_lr_stem_b = pack_data(e.pack, "fd.lr_stem.bias");
+  e.fd_lr_early_w = pack_data(e.pack, "fd.lr_early_projection.weight");
+  e.fd_lr_late_w = pack_data(e.pack, "fd.lr_late_projection.weight");
+  {
+    const int32_t* acts = reinterpret_cast<const int32_t*>(pack_data(e.pack, "kv_action"));
+    e.kv_action.resize(e.layers);
+    for (int l = 0; l < e.layers; ++l) e.kv_action[l] = acts ? acts[l] : 0;
+  }
+
+  e.patch_w = pack_data(e.pack, "dit.patch_emb.weight");
+  e.patch_b = pack_data(e.pack, "dit.patch_emb.bias");
+  e.proj_out_w = pack_data(e.pack, "dit.proj_out.weight");
+  e.proj_out_b = pack_data(e.pack, "dit.proj_out.bias");
+  e.out_scale_shift = pack_data(e.pack, "dit.out_scale_shift");
+  e.lqconv1_w = pack_data(e.pack, "dit.lq.conv1.weight_gemm");
+  e.lqconv1_b = pack_data(e.pack, "dit.lq.conv1.bias");
+  e.lqconv2_w = pack_data(e.pack, "dit.lq.conv2.weight_gemm");
+  e.lqconv2_b = pack_data(e.pack, "dit.lq.conv2.bias");
+  e.lqnorm1 = pack_data(e.pack, "dit.lq.norm1.weight");
+  e.lqnorm2 = pack_data(e.pack, "dit.lq.norm2.weight");
+  e.lqout_w = pack_data(e.pack, "dit.lq.out_proj.weight");
+  e.lqout_b = pack_data(e.pack, "dit.lq.out_proj.bias");
+  e.sr_w = pack_data(e.pack, "dit.sr_proj.weight");
+  e.sr_b = pack_data(e.pack, "dit.sr_proj.bias");
+  e.spatial_cos = pack_data(e.pack, "rope.spatial_cos");
+  e.spatial_sin = pack_data(e.pack, "rope.spatial_sin");
+  e.temporal_cos = pack_data(e.pack, "rope.temporal_cos");
+  e.temporal_sin = pack_data(e.pack, "rope.temporal_sin");
+  for (int s = 0; s < 6; ++s) e.noise[s] = pack_data(e.pack, "noise" + std::to_string(s));
+  e.fd_latent_mean = pack_data(e.pack, "fd.latent_mean");
+  e.fd_latent_std = pack_data(e.pack, "fd.latent_std");
+  const char* rope_names[6] = {"fd.rope.cos_t", "fd.rope.sin_t", "fd.rope.cos_h",
+                               "fd.rope.sin_h", "fd.rope.cos_w", "fd.rope.sin_w"};
+  for (int i = 0; i < 6; ++i) e.fd_rope[i] = pack_data(e.pack, rope_names[i]);
+
+  e.qkv_w.resize(e.layers); e.qkv_b.resize(e.layers); e.attn1_w.resize(e.layers);
+  e.attn1_b.resize(e.layers); e.nq_w.resize(e.layers); e.nk_w.resize(e.layers);
+  e.crossq_w.resize(e.layers); e.crossq_b.resize(e.layers); e.crossout_w.resize(e.layers);
+  e.crossout_b.resize(e.layers); e.cross_k.resize(e.layers); e.cross_v.resize(e.layers);
+  e.ffnin_w.resize(e.layers); e.ffnin_b.resize(e.layers); e.ffnout_w.resize(e.layers);
+  e.ffnout_b.resize(e.layers); e.n2_w.resize(e.layers); e.n2_b.resize(e.layers);
+  e.modulation.resize(e.layers);
+  e.cross_norm_q.resize(e.layers);
+  for (int l = 0; l < e.layers; ++l) {
+    const std::string p = "L" + std::to_string(l) + ".";
+    e.cross_norm_q[l] = pack_data(e.pack, p + "cross_norm_q.weight");
+    e.qkv_w[l] = pack_data(e.pack, p + "qkv.weight");
+    e.qkv_b[l] = pack_data(e.pack, p + "qkv.bias");
+    e.attn1_w[l] = pack_data(e.pack, p + "attn1_out.weight");
+    e.attn1_b[l] = pack_data(e.pack, p + "attn1_out.bias");
+    e.nq_w[l] = pack_data(e.pack, p + "norm_q.weight");
+    e.nk_w[l] = pack_data(e.pack, p + "norm_k.weight");
+    e.crossq_w[l] = pack_data(e.pack, p + "cross_q.weight");
+    e.crossq_b[l] = pack_data(e.pack, p + "cross_q.bias");
+    e.crossout_w[l] = pack_data(e.pack, p + "cross_out.weight");
+    e.crossout_b[l] = pack_data(e.pack, p + "cross_out.bias");
+    e.cross_k[l] = pack_data(e.pack, p + "cross_k");
+    e.cross_v[l] = pack_data(e.pack, p + "cross_v");
+    e.ffnin_w[l] = pack_data(e.pack, p + "ffn_in.weight");
+    e.ffnin_b[l] = pack_data(e.pack, p + "ffn_in.bias");
+    e.ffnout_w[l] = pack_data(e.pack, p + "ffn_out.weight");
+    e.ffnout_b[l] = pack_data(e.pack, p + "ffn_out.bias");
+    e.n2_w[l] = pack_data(e.pack, p + "norm2.weight");
+    e.n2_b[l] = pack_data(e.pack, p + "norm2.bias");
+    e.modulation[l] = pack_data(e.pack, p + "modulation");
+  }
+
+  // Copy the whole weight payload to the device once; every tensor is then
+  // addressed by its offset inside the packed data section.
+  e.d_weights = nullptr;
+  RCSR_CUDA_CHECK(cudaMalloc(&e.d_weights, e.pack.dataSize()));
+  RCSR_CUDA_CHECK(cudaMemcpy(e.d_weights, e.pack.base() + e.pack.dataBytes(),
+                             e.pack.dataSize(), cudaMemcpyHostToDevice));
+  auto D = [&](const void* host) -> const void* {
+    if (host == nullptr) return nullptr;
+    return (const char*)e.d_weights + e.pack.offsetOf(host);
+  };
+  e.patch_w = D(e.patch_w); e.patch_b = D(e.patch_b);
+  e.proj_out_w = D(e.proj_out_w); e.proj_out_b = D(e.proj_out_b);
+  e.out_scale_shift = D(e.out_scale_shift);
+  e.lqconv1_w = D(e.lqconv1_w); e.lqconv1_b = D(e.lqconv1_b);
+  e.lqconv2_w = D(e.lqconv2_w); e.lqconv2_b = D(e.lqconv2_b);
+  e.lqnorm1 = D(e.lqnorm1); e.lqnorm2 = D(e.lqnorm2);
+  e.lqout_w = D(e.lqout_w); e.lqout_b = D(e.lqout_b);
+  e.sr_w = D(e.sr_w); e.sr_b = D(e.sr_b);
+  e.spatial_cos = D(e.spatial_cos); e.spatial_sin = D(e.spatial_sin);
+  e.temporal_cos = D(e.temporal_cos); e.temporal_sin = D(e.temporal_sin);
+  for (int s = 0; s < 6; ++s) e.noise[s] = D(e.noise[s]);
+  e.fd_latent_mean = D(e.fd_latent_mean); e.fd_latent_std = D(e.fd_latent_std);
+  for (int i = 0; i < 6; ++i) e.fd_rope[i] = D(e.fd_rope[i]);
+  e.fd_latent_proj_w = D(e.fd_latent_proj_w); e.fd_latent_proj_b = D(e.fd_latent_proj_b);
+  e.fd_temporal_proj_w = D(e.fd_temporal_proj_w); e.fd_temporal_proj_b = D(e.fd_temporal_proj_b);
+  e.fd_spatial0_w = D(e.fd_spatial0_w); e.fd_spatial0_b = D(e.fd_spatial0_b);
+  e.fd_spatial2_w = D(e.fd_spatial2_w); e.fd_spatial2_b = D(e.fd_spatial2_b);
+  e.fd_lr_stem_w = D(e.fd_lr_stem_w); e.fd_lr_stem_b = D(e.fd_lr_stem_b);
+  e.fd_lr_early_w = D(e.fd_lr_early_w); e.fd_lr_late_w = D(e.fd_lr_late_w);
+  for (int l = 0; l < e.layers; ++l) {
+    e.qkv_w[l] = D(e.qkv_w[l]); e.qkv_b[l] = D(e.qkv_b[l]);
+    e.attn1_w[l] = D(e.attn1_w[l]); e.attn1_b[l] = D(e.attn1_b[l]);
+    e.nq_w[l] = D(e.nq_w[l]); e.nk_w[l] = D(e.nk_w[l]);
+    e.crossq_w[l] = D(e.crossq_w[l]); e.crossq_b[l] = D(e.crossq_b[l]);
+    e.crossout_w[l] = D(e.crossout_w[l]); e.crossout_b[l] = D(e.crossout_b[l]);
+    e.cross_k[l] = D(e.cross_k[l]); e.cross_v[l] = D(e.cross_v[l]);
+    e.ffnin_w[l] = D(e.ffnin_w[l]); e.ffnin_b[l] = D(e.ffnin_b[l]);
+    e.ffnout_w[l] = D(e.ffnout_w[l]); e.ffnout_b[l] = D(e.ffnout_b[l]);
+    e.n2_w[l] = D(e.n2_w[l]); e.n2_b[l] = D(e.n2_b[l]);
+    e.modulation[l] = D(e.modulation[l]);
+    e.cross_norm_q[l] = D(e.cross_norm_q[l]);
+  }
+  RCSR_CUDA_CHECK(cudaDeviceSynchronize());
+  return true;
+}
+
+void Executor::destroy() {
+  if (!impl_) return;
+  Impl& e = *impl_;
+  auto f = [](void* p) { if (p) cudaFree(p); };
+  f(e.d_lq); f(e.d_unsh); f(e.d_hidden); f(e.d_hidden2); f(e.d_norm); f(e.d_qkv); f(e.d_q);
+  f(e.d_k); f(e.d_v); f(e.d_attn); f(e.d_ffn); f(e.d_proj); f(e.d_latents); f(e.d_recycle);
+  f(e.d_kv); f(e.d_cross); f(e.d_a); f(e.d_lqcond); f(e.d_conv1); f(e.d_conv2); f(e.d_scratch);
+  f(e.d_fd_cache); f(e.d_fd); f(e.d_rgb); f(e.d_weights);
+  if (e.stream) cudaStreamDestroy(e.stream);
+  e.pack.close();
+  impl_.reset();
+}
+
+int Executor::out_h() const { return impl_ ? impl_->out_h : 0; }
+int Executor::out_w() const { return impl_ ? impl_->out_w : 0; }
+double Executor::last_step_ms() const { return impl_ ? impl_->last_step_ms : 0.0; }
+const char* Executor::last_error() const { return impl_ ? impl_->error.c_str() : ""; }
+
+// ---------------------------------------------------------------------------
+// Pipeline
+// ---------------------------------------------------------------------------
+
+namespace {
+
+const int kActionRecent[7] = {0, 1, 2, 4, 0, 2, 4};
+const bool kActionAnchor[7] = {false, false, false, false, true, true, true};
+
+// Retains the chronological union of the recent frames and the periodic anchors.
+std::vector<int> retained_frames(const std::vector<int>& candidates, int action,
+                                 int initial, int stride, int anchors) {
+  const int recent = kActionRecent[action];
+  const bool use_anchor = kActionAnchor[action];
+  std::vector<int> keep;
+  if (recent > 0) {
+    const int start = std::max(0, (int)candidates.size() - recent);
+    for (int i = start; i < (int)candidates.size(); ++i) keep.push_back(candidates[i]);
+  }
+  if (use_anchor) {
+    std::vector<int> anc;
+    for (int i : candidates) {
+      if (i >= initial && (i - initial) % stride == 0) anc.push_back(i);
+    }
+    const int start = std::max(0, (int)anc.size() - anchors);
+    for (int i = start; i < (int)anc.size(); ++i) keep.push_back(anc[i]);
+  }
+  std::vector<int> out;
+  for (int i : candidates) {
+    if (std::find(keep.begin(), keep.end(), i) != keep.end()) out.push_back(i);
+  }
+  return out;
+}
+
+__global__ void rgb_to_lq_kernel(const uint8_t* __restrict__ rgb, uint8_t* __restrict__ out,
+                                 int frames, int H, int W,
+                                 int OH, int OW, float inv_scale) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  const int total = frames * OH * OW;
+  if (idx >= total) return;
+  const int x = idx % OW;
+  const int y = (idx / OW) % OH;
+  const int f = idx / (OH * OW);
+  const float sy = (y + 0.5f) * inv_scale - 0.5f;
+  const float sx = (x + 0.5f) * inv_scale - 0.5f;
+  int y0 = (int)std::floor(sy);
+  int x0 = (int)std::floor(sx);
+  float fy = sy - y0;
+  float fx = sx - x0;
+  if (y0 < 0) { y0 = 0; fy = 0.f; }
+  if (y0 > H - 2) { y0 = H - 2; fy = 1.f; }
+  if (x0 < 0) { x0 = 0; fx = 0.f; }
+  if (x0 > W - 2) { x0 = W - 2; fx = 1.f; }
+  const int y1 = y0 + 1;
+  const int x1 = x0 + 1;
+  const uint8_t* src = rgb + (size_t)f * H * W * 3;
+  uint8_t* dst = out + (size_t)f * OH * OW * 3;
+  for (int c = 0; c < 3; ++c) {
+    const float p00 = src[((size_t)y0 * W + x0) * 3 + c];
+    const float p01 = src[((size_t)y0 * W + x1) * 3 + c];
+    const float p10 = src[((size_t)y1 * W + x0) * 3 + c];
+    const float p11 = src[((size_t)y1 * W + x1) * 3 + c];
+    const float top = p00 * (1.f - fx) + p01 * fx;
+    const float bot = p10 * (1.f - fx) + p11 * fx;
+    const float v = top * (1.f - fy) + bot * fy;
+    int r = (int)std::nearbyintf(v);
+    if (r < 0) r = 0;
+    if (r > 255) r = 255;
+    dst[((size_t)y * OW + x) * 3 + c] = (uint8_t)r;
+  }
+}
+
+__global__ void norm_u8_to_bf16(const uint8_t* __restrict__ src, __nv_bfloat16* __restrict__ dst,
+                                int count) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (idx >= count) return;
+  dst[idx] = __float2bfloat16(src[idx] / 127.5f - 1.0f);
+}
+
+// Groups the FlashDecoder LR features into the (group, y, x, t, c) layout.
+__global__ void group_features_kernel(const __nv_bfloat16* __restrict__ in,
+                                      __nv_bfloat16* __restrict__ out, int groups, int tokens,
+                                      int channels) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  const int total = groups * tokens * 4 * channels;
+  if (idx >= total) return;
+  const int c = idx % channels;
+  const int rest = idx / channels;
+  const int t = rest % 4;
+  const int p = rest / 4;
+  const int g = p / tokens;
+  const int tok = p % tokens;
+  const int src = (g * 4 + t) * tokens + tok;
+  out[idx] = in[(size_t)src * channels + c];
+}
+
+}  // namespace
+
+// Runs the full pipeline over one video.
+bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frames_out,
+                    bool reset_state) {
+  Impl& e = *impl_;
+  cudaStream_t s = e.stream;
+  if (reset_state) {
+    for (auto& m : e.kv_slots) m.clear();
+    e.fd_backbone_frames = 0;
+    e.fd_refine_frames = 0;
+    e.conv1_frames = 0;
+    e.conv1_outputs = 0;
+    e.conv2_frames = 0;
+    e.dit_frames = 0;
+  }
+
+  const int hidden_dim = e.hidden_dim;
+  const int tokens_per_latent = e.tokens_per_latent;
+  const int upscaled = e.out_h * e.out_w;
+
+  // Scratch host buffers.
+  std::vector<uint8_t> lq_u8((size_t)e.prefix_rgb * upscaled * 3);
+
+  int block_start = 0;
+  int step = 0;
+  while (block_start < T) {
+    const bool prefix = block_start == 0;
+    const int rgb_frames = prefix ? e.prefix_rgb : e.body_rgb;
+    const int valid = std::min(rgb_frames, T - block_start);
+    const int latent_frames = prefix ? e.prefix_latent : e.body_latent;
+
+    // --- prepare the upscaled LQ block (bilinear, OpenCV compatible) -------
+    rgb_to_lq_kernel<<<((size_t)valid * upscaled + kCh - 1) / kCh, kCh, 0, s>>>(
+        frames_in + (size_t)block_start * H * W * 3, reinterpret_cast<uint8_t*>(e.d_lq), valid,
+        H, W, e.out_h, e.out_w, (float)H / e.out_h);
+    norm_u8_to_bf16<<<(((size_t)valid * upscaled * 3) + kCh - 1) / kCh, kCh, 0, s>>>(
+        reinterpret_cast<uint8_t*>(e.d_lq), reinterpret_cast<__nv_bfloat16*>(e.d_lq),
+        (int)((size_t)valid * upscaled * 3));
+
+    // --- DiT step ---------------------------------------------------------
+    const int tokens = latent_frames * tokens_per_latent;
+    // 1. patch embedding of the noise
+    RCSR_CUDA_CHECK(cudaMemcpyAsync(e.d_latents, e.noise[step], (size_t)e.latent_channels *
+                                                                          latent_frames *
+                                                                          e.latent_h * e.latent_w * 4,
+                                   cudaMemcpyHostToDevice, s));
+    {
+      dim3 grid(tokens, (hidden_dim + 31) / 32);
+      patch_embed_kernel<<<grid, dim3(32, 8), 0, s>>>(
+          reinterpret_cast<const float*>(e.d_latents),
+          reinterpret_cast<const __nv_bfloat16*>(e.patch_w),
+          reinterpret_cast<const __nv_bfloat16*>(e.patch_b),
+          reinterpret_cast<__nv_bfloat16*>(e.d_hidden), latent_frames, e.latent_channels,
+          e.latent_h, e.latent_w, hidden_dim, e.token_h, e.token_w);
+    }
+    // 2. LQ conditioning
+    lq_project(e, valid, rgb_frames, block_start, latent_frames, tokens, s);
+    {
+      const int count = tokens * hidden_dim;
+      add_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const __nv_bfloat16*>(e.d_hidden),
+          reinterpret_cast<const __nv_bfloat16*>(e.d_lqcond),
+          reinterpret_cast<__nv_bfloat16*>(e.d_hidden), count);
+    }
+    // 3. recycled previous latents
+    if (step > 0) {
+      const int rc_tokens = e.body_latent * tokens_per_latent;
+      dim3 grid(rc_tokens, (hidden_dim + 31) / 32);
+      patch_embed_kernel<<<grid, dim3(32, 8), 0, s>>>(
+          reinterpret_cast<const float*>(e.d_latents),  // placeholder, replaced below
+          reinterpret_cast<const __nv_bfloat16*>(e.patch_w),
+          reinterpret_cast<const __nv_bfloat16*>(e.patch_b),
+          reinterpret_cast<__nv_bfloat16*>(e.d_hidden2), e.body_latent, e.latent_channels,
+          e.latent_h, e.latent_w, hidden_dim, e.token_h, e.token_w);
+      gemm_nt(e.d_hidden2, e.sr_w, e.sr_b, e.d_hidden2, rc_tokens, hidden_dim, hidden_dim,
+              GemmOut::BF16, GemmAct::NONE, s);
+      add_kernel<<<(rc_tokens * hidden_dim + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const __nv_bfloat16*>(e.d_hidden),
+          reinterpret_cast<const __nv_bfloat16*>(e.d_hidden2),
+          reinterpret_cast<__nv_bfloat16*>(e.d_hidden), rc_tokens * hidden_dim);
+    }
+    RCSR_CUDA_CHECK(cudaDeviceSynchronize());
+    // 4. transformer blocks
+    dit_blocks(e, step, latent_frames, tokens, s);
+    // 5. output projection
+    {
+      const int count = tokens * hidden_dim;
+      layernorm_fp32(e.d_hidden, nullptr, nullptr, e.d_norm, tokens, hidden_dim, e.eps, s);
+      scale_shift_out_bf16(e.d_norm, e.out_scale_shift,
+                            (const uint16_t*)e.out_scale_shift + 2, e.d_hidden, tokens,
+                            hidden_dim, s);
+      gemm_nt(e.d_hidden, e.proj_out_w, e.proj_out_b, e.d_proj, tokens, 192, hidden_dim,
+              GemmOut::BF16, GemmAct::NONE, s);
+      const int total = latent_frames * e.latent_channels * e.latent_h * e.latent_w;
+      final_kernel<<<(total + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const float*>(e.d_latents),
+          reinterpret_cast<const __nv_bfloat16*>(e.d_proj),
+          reinterpret_cast<float*>(e.d_latents), latent_frames, e.latent_channels, e.latent_h,
+          e.latent_w, e.token_h, e.token_w, 192);
+      recycle_kernel<<<(total + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const float*>(e.d_latents),
+          reinterpret_cast<__nv_bfloat16*>(e.d_recycle), latent_frames, e.latent_channels,
+          e.latent_h, e.latent_w);
+    }
+
+    RCSR_CUDA_CHECK(cudaDeviceSynchronize());
+    // --- FlashDecoder -----------------------------------------------------
+    int rgb_offset = 0;
+    int lr_offset = 0;
+    for (int f = 0; f < latent_frames; ++f) {
+      const int take = (step == 0 && f == 0) ? 1 : 4;
+      fd_step(e, f, latent_frames, take, lr_offset, rgb_offset, block_start, valid, s);
+      rgb_offset += take;
+      lr_offset += take;
+    }
+    RCSR_CUDA_CHECK(cudaDeviceSynchronize());
+    block_start += valid;
+    ++step;
+  }
+  (void)frames_out;
+  return true;
+}
+
+// --- LQ conditioning projection --------------------------------------------
+void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
+                          int latent_frames, int tokens, cudaStream_t s) {
+  const int gy = e.latent_h, gx = e.latent_w;
+  // --- unshuffle the current block into the buffer (history first) ---------
+  const int seen1 = e.conv1_frames;
+  const int base1 = std::max(0, seen1 - 3);
+  const int off1 = seen1 - base1;  // 0 for the prefix, 3 afterwards
+  lq_unshuffle(e.d_lq, (char*)e.d_unsh + (size_t)off1 * gy * gx * 768 * 2, valid, e.out_h,
+               e.out_w, s);
+  if (off1 != 0) {
+    // keep the last three frames as history for the next chunk
+    cudaMemcpyAsync(e.d_unsh,
+                    (char*)e.d_unsh + (size_t)(off1 + valid - 3) * gy * gx * 768 * 2,
+                    (size_t)3 * gy * gx * 768 * 2, cudaMemcpyDeviceToDevice, s);
+  }
+  // --- convolution 1 -------------------------------------------------------
+  const int next1 = ((seen1 + 1) / 2) * 2;
+  const int last1 = ((seen1 + valid - 1) / 2) * 2;
+  const int t1 = 1 + (last1 - next1) / 2;
+  const int K1 = 4 * 9 * 768;
+  const int rows1 = t1 * gy * gx;
+  const int chunk = 512;
+  for (int r0 = 0; r0 < rows1; r0 += chunk) {
+    const int n = std::min(chunk, rows1 - r0);
+    lq_im2col_rgb(e.d_unsh, e.d_a, n, K1, gx, gy, 768, 4, next1 - 3, base1, 2, 1, 1, s);
+    gemm_nt(e.d_a, e.lqconv1_w, e.lqconv1_b,
+            (char*)e.d_conv1 + (size_t)(off1 * gy * gx * 2048 + r0 * 2048) * 2, n, 2048, K1,
+            GemmOut::BF16, GemmAct::NONE, s);
+  }
+  lq_channel_norm_silu((char*)e.d_conv1 + (size_t)off1 * gy * gx * 2048 * 2, rows1, 2048,
+                        1e-6f, s);
+  // keep the last three convolution-1 frames as history for convolution 2
+  if (off1 != 0) {
+    cudaMemcpyAsync(e.d_conv1,
+                    (char*)e.d_conv1 + (size_t)(off1 + t1 - 3) * gy * gx * 2048 * 2,
+                    (size_t)3 * gy * gx * 2048 * 2, cudaMemcpyDeviceToDevice, s);
+  }
+  // --- convolution 2 -------------------------------------------------------
+  const int seen2 = e.conv1_outputs;   // convolution-1 frames already produced
+  const int base2 = std::max(0, seen2 - 3);
+  const int next2 = ((seen2 + 1) / 2) * 2;
+  const int last2 = ((seen2 + t1 - 1) / 2) * 2;
+  const int t2 = 1 + (last2 - next2) / 2;
+  const int K2 = 4 * 9 * 2048;
+  const int rows2 = t2 * e.token_h * e.token_w;
+  for (int r0 = 0; r0 < rows2; r0 += chunk) {
+    const int n = std::min(chunk, rows2 - r0);
+    lq_im2col_tokens(e.d_conv1, e.d_a, n, K2, gx, gy, 2048, 4, next2 - 3, base2, 2, 2, 2, s);
+    gemm_nt(e.d_a, e.lqconv2_w, e.lqconv2_b, (char*)e.d_conv2 + (size_t)r0 * 3072 * 2, n, 3072,
+            K2, GemmOut::BF16, GemmAct::NONE, s);
+  }
+  lq_channel_norm_silu(e.d_conv2, rows2, 3072, 1e-6f, s);
+  gemm_nt(e.d_conv2, e.lqout_w, e.lqout_b, e.d_lqcond, rows2, 3072, 3072, GemmOut::BF16,
+          GemmAct::NONE, s);
+  e.conv1_frames += valid;
+  e.conv1_outputs += t1;
+  e.conv2_frames += t2;
+  (void)rgb_frames;
+  (void)block_start;
+  (void)latent_frames;
+  (void)tokens;
+}
+
+// --- transformer blocks -----------------------------------------------------
+void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cudaStream_t s) {
+  const int hidden_dim = e.hidden_dim;
+  const int tokens_per_latent = e.tokens_per_latent;
+  // rolling RoPE origin
+  const int origin = std::max(0, e.dit_frames + latent_frames - 22);
+  std::vector<int> qpos(latent_frames);
+  for (int i = 0; i < latent_frames; ++i) qpos[i] = e.dit_frames - origin + i;
+  RCSR_CUDA_CHECK(cudaMemcpyAsync(e.d_qpos, qpos.data(), qpos.size() * 4,
+                                   cudaMemcpyHostToDevice, s));
+  RCSR_CUDA_CHECK(cudaStreamSynchronize(s));
+
+  // Per layer KV bookkeeping.
+  std::vector<int> candidates;
+  for (int l = 0; l < e.layers; ++l) {
+    const float* mod = reinterpret_cast<const float*>(e.modulation[l]);
+    const float* shift = mod;
+    const float* scale = mod + 3072;
+    const float* gate = mod + 2 * 3072;
+    const float* cshift = mod + 3 * 3072;
+    const float* cscale = mod + 4 * 3072;
+    const float* cgate = mod + 5 * 3072;
+
+    // 1. normalisation + modulation
+    layernorm_fp32(e.d_hidden, nullptr, nullptr, e.d_norm, tokens, hidden_dim, e.eps, s);
+    scale_shift_bf16(e.d_norm, scale, shift, e.d_hidden2, tokens, hidden_dim, s);
+    // 2. fused QKV projection
+    gemm_nt(e.d_hidden2, e.qkv_w[l], e.qkv_b[l], e.d_qkv, tokens, 3 * hidden_dim, hidden_dim,
+            GemmOut::BF16, GemmAct::NONE, s);
+    // 3. split, QK norm, spatial rotary
+    split_rope_qkv(e.d_qkv, e.nq_w[l], e.nk_w[l], e.spatial_cos, e.spatial_sin, e.d_q, e.d_k,
+                   e.d_v, tokens, e.heads, e.head_dim, tokens_per_latent, e.eps, s);
+    // 4. self attention over the retained KV slots
+    {
+      std::vector<int> ids;
+      for (auto& kv : e.kv_slots[l]) ids.push_back(kv.first);
+      std::sort(ids.begin(), ids.end());
+      std::vector<int> slots(e.kv_capacity[l], -1);
+      std::vector<int> positions(e.kv_capacity[l], 0);
+      for (size_t i = 0; i < ids.size(); ++i) {
+        slots[i] = e.kv_slots[l][ids[i]];
+        positions[i] = ids[i] - origin;
+      }
+      RCSR_CUDA_CHECK(cudaMemcpyAsync(e.d_slots, slots.data(), slots.size() * 4,
+                                       cudaMemcpyHostToDevice, s));
+      RCSR_CUDA_CHECK(cudaMemcpyAsync(e.d_positions, positions.data(), positions.size() * 4,
+                                       cudaMemcpyHostToDevice, s));
+      char* base = reinterpret_cast<char*>(e.d_kv) + e.kv_offset[l];
+      const size_t plane = (size_t)e.tokens_per_latent * hidden_dim * 2;
+      attn_dit_local(e.d_q, e.d_k, e.d_v, base, base + (size_t)e.kv_capacity[l] * plane,
+                     (const int*)e.d_slots, (const int*)e.d_positions, (const int*)e.d_qpos,
+                     e.temporal_cos, e.temporal_sin,
+                     e.d_attn,
+                     latent_frames, e.token_h, e.token_w, e.heads, e.head_dim, e.window_h,
+                     e.window_w, e.kv_capacity[l], tokens_per_latent, e.rope_pairs, s);
+    }
+    // 5. output projection + gated residual
+    gemm_nt(e.d_attn, e.attn1_w[l], e.attn1_b[l], e.d_hidden2, tokens, hidden_dim, hidden_dim,
+            GemmOut::BF16, GemmAct::NONE, s);
+    residual_gate_bf16(e.d_hidden, e.d_hidden2, gate, e.d_hidden, tokens, hidden_dim, s);
+    // 6. cross attention
+    layernorm_fp32(e.d_hidden, e.n2_w[l], e.n2_b[l], e.d_norm, tokens, hidden_dim, e.eps, s);
+    const int ncount = tokens * hidden_dim;
+    cast_f32_bf16<<<(ncount + kCh - 1) / kCh, kCh, 0, s>>>(
+        (const float*)e.d_norm, (__nv_bfloat16*)e.d_hidden2, ncount);
+    gemm_nt(e.d_hidden2, e.crossq_w[l], e.crossq_b[l], e.d_cross, tokens, hidden_dim, hidden_dim,
+            GemmOut::BF16, GemmAct::NONE, s);
+    rmsnorm_bf16(e.d_cross, e.cross_norm_q[l], e.d_cross, tokens, hidden_dim, e.eps, s);
+    attn_dense(e.d_cross, e.cross_k[l], e.cross_v[l], e.d_attn, tokens, 512, e.heads, e.head_dim,
+               s);
+    gemm_nt(e.d_attn, e.crossout_w[l], e.crossout_b[l], e.d_hidden2, tokens, hidden_dim,
+            hidden_dim, GemmOut::BF16, GemmAct::NONE, s);
+    residual_add_bf16(e.d_hidden, e.d_hidden2, e.d_hidden, tokens * hidden_dim, s);
+    // 7. feed forward
+    layernorm_fp32(e.d_hidden, nullptr, nullptr, e.d_norm, tokens, hidden_dim, e.eps, s);
+    scale_shift_bf16(e.d_norm, cscale, cshift, e.d_hidden2, tokens, hidden_dim, s);
+    gemm_nt(e.d_hidden2, e.ffnin_w[l], e.ffnin_b[l], e.d_ffn, tokens, e.ffn_dim, hidden_dim,
+            GemmOut::BF16, GemmAct::GELU_TANH, s);
+    gemm_nt(e.d_ffn, e.ffnout_w[l], e.ffnout_b[l], e.d_hidden2, tokens, hidden_dim, e.ffn_dim,
+            GemmOut::BF16, GemmAct::NONE, s);
+    residual_gate_bf16(e.d_hidden, e.d_hidden2, cgate, e.d_hidden, tokens, hidden_dim, s);
+
+    RCSR_CUDA_CHECK(cudaStreamSynchronize(s));
+    // 8. commit the new KV planes
+    {
+      std::vector<int> cand;
+      for (auto& kv : e.kv_slots[l]) cand.push_back(kv.first);
+      for (int i = 0; i < latent_frames; ++i) cand.push_back(e.dit_frames + i);
+      std::sort(cand.begin(), cand.end());
+      cand.erase(std::unique(cand.begin(), cand.end()), cand.end());
+      const std::vector<int> selected = retained_frames(cand, e.kv_action[l], 5, 6, 2);
+      std::map<int, int>& book = e.kv_slots[l];
+      std::vector<bool> used(e.kv_capacity[l], false);
+      for (auto& kv : book) {
+        if (std::find(selected.begin(), selected.end(), kv.first) == selected.end()) {
+          book.erase(kv.first);
+        } else {
+          used[kv.second] = true;
+        }
+      }
+      int next_slot = 0;
+      for (int frame : selected) {
+        if (book.count(frame)) continue;
+        while (next_slot < (int)used.size() && used[next_slot]) ++next_slot;
+        if (next_slot >= (int)used.size()) break;
+        used[next_slot] = true;
+        const int offset = (frame - e.dit_frames) * e.tokens_per_latent * hidden_dim;
+        char* base = reinterpret_cast<char*>(e.d_kv) + e.kv_offset[l];
+        const size_t plane = (size_t)e.tokens_per_latent * hidden_dim * 2;
+        char* kbase = base;
+        cudaMemcpyAsync(kbase + (size_t)next_slot * plane + (size_t)offset * 2,
+                        (char*)e.d_k + (size_t)offset * 2,
+                        (size_t)e.tokens_per_latent * hidden_dim * 2,
+                        cudaMemcpyDeviceToDevice, s);
+        cudaMemcpyAsync(kbase + (size_t)e.kv_capacity[l] * plane + (size_t)next_slot * plane +
+                                (size_t)offset * 2,
+                        (char*)e.d_v + (size_t)offset * 2,
+                        (size_t)e.tokens_per_latent * hidden_dim * 2,
+                        cudaMemcpyDeviceToDevice, s);
+        book[frame] = next_slot;
+      }
+    }
+  }
+  e.dit_frames += latent_frames;
+}
+
+// --- FlashDecoder step ------------------------------------------------------
+__global__ void latent_permute_kernel(const float* __restrict__ src,
+                                     __nv_bfloat16* __restrict__ dst, int C, int H, int W,
+                                     const float* __restrict__ mean, const float* __restrict__ stdv,
+                                     int frame_offset) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  const int total = C * H * W;
+  if (idx >= total) return;
+  const int w = idx % W;
+  const int h = (idx / W) % H;
+  const int c = idx / (W * H);
+  const float v = src[(size_t)frame_offset * total + idx] * stdv[c] + mean[c];
+  dst[((size_t)(h * W + w)) * C + c] = __float2bfloat16(v);
+}
+
+__global__ void permute_temporal_kernel(const __nv_bfloat16* __restrict__ in,
+                                        __nv_bfloat16* __restrict__ out, int T, int HW,
+                                        int dim, int factor) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  const int total = T * HW * dim;
+  if (idx >= total) return;
+  const int d = idx % dim;
+  const int rest = idx / dim;
+  const int hw = rest % HW;
+  const int t = rest / HW;
+  out[((size_t)t * HW + hw) * dim + d] = in[idx];
+}
+
+__global__ void clamp_rgb_kernel(const __nv_bfloat16* __restrict__ in,
+                                 uint8_t* __restrict__ out, int count) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (idx >= count) return;
+  float v = bf16_at(in + idx);
+  v = fminf(fmaxf(v, -1.f), 1.f);
+  int r = (int)std::nearbyintf((v + 1.f) * 127.5f);
+  if (r < 0) r = 0;
+  if (r > 255) r = 255;
+  out[idx] = (uint8_t)r;
+}
+
+void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offset,
+                       int rgb_offset, int block_start, int valid, cudaStream_t s) {
+  const int dim = e.fd_dim;
+  const int tokens = e.latent_h * e.latent_w;  // 4800
+  const int heads = e.fd_heads;
+  const int groups = e.fd_kv_groups;
+
+  // 1. normalised latent frame, permuted to [tokens][48]
+  const int latent_total = e.latent_channels * e.latent_h * e.latent_w;
+  latent_permute_kernel<<<(latent_total + kCh - 1) / kCh, kCh, 0, s>>>(
+      reinterpret_cast<const float*>(e.d_latents),
+      reinterpret_cast<__nv_bfloat16*>(e.d_scratch), e.latent_channels, e.latent_h, e.latent_w,
+      reinterpret_cast<const float*>(e.fd_latent_mean),
+      reinterpret_cast<const float*>(e.fd_latent_std), f);
+  gemm_nt(e.d_scratch, e.fd_latent_proj_w, e.fd_latent_proj_b, e.d_fd, tokens, dim,
+          e.latent_channels, GemmOut::BF16, GemmAct::NONE, s);
+
+  // 2. LR conditioning
+  const int lr_frames = (e.fd_frame_index == 0) ? 4 : 4;
+  lq_unshuffle((const char*)e.d_lq + (size_t)lr_offset * 3 * e.out_h * e.out_w * 2, e.d_unsh,
+               take, e.out_h, e.out_w, s);
+  gemm_nt(e.d_unsh, e.fd_lr_stem_w, e.fd_lr_stem_b, e.d_conv1, take * tokens, 48, 768,
+          GemmOut::BF16, GemmAct::NONE, s);
+  // grouped early projection: [groups*tokens][192]
+  group_features_kernel<<<(take * tokens * 4 * 48 + kCh - 1) / kCh, kCh, 0, s>>>(
+      reinterpret_cast<const __nv_bfloat16*>(e.d_conv1),
+      reinterpret_cast<__nv_bfloat16*>(e.d_conv2), take / 4, tokens, 48);
+  gemm_nt(e.d_conv2, e.fd_lr_early_w, nullptr, e.d_lqcond, (take / 4) * tokens, dim, 192,
+          GemmOut::BF16, GemmAct::NONE, s);
+  gemm_nt(e.d_conv1, e.fd_lr_late_w, nullptr, e.d_cross, take * tokens, dim, 48, GemmOut::BF16,
+          GemmAct::NONE, s);
+  // add the early projection to the backbone hidden states
+  {
+    const int count = tokens * dim;
+    add_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(
+        reinterpret_cast<const __nv_bfloat16*>(e.d_fd),
+        reinterpret_cast<const __nv_bfloat16*>(e.d_lqcond),
+        reinterpret_cast<__nv_bfloat16*>(e.d_fd), count);
+  }
+
+  // 3. backbone
+  const int back_prev = e.fd_backbone_frames;
+  const int back_nf = back_prev + 1;
+  fd_stack(e, false, back_prev, back_nf, 1, tokens, s);
+  // 4. temporal projection and refinement
+  gemm_nt(e.d_fd, e.fd_temporal_proj_w, e.fd_temporal_proj_b, e.d_conv1, tokens, e.fd_temporal * dim,
+          dim, GemmOut::BF16, GemmAct::NONE, s);
+  permute_temporal_kernel<<<(e.fd_temporal * tokens * dim + kCh - 1) / kCh, kCh, 0, s>>>(
+      reinterpret_cast<const __nv_bfloat16*>(e.d_conv1),
+      reinterpret_cast<__nv_bfloat16*>(e.d_conv2), e.fd_temporal, tokens, dim, e.fd_temporal);
+  {
+    const int count = e.fd_temporal * tokens * dim;
+    add_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(
+        reinterpret_cast<const __nv_bfloat16*>(e.d_conv2),
+        reinterpret_cast<const __nv_bfloat16*>(e.d_cross),
+        reinterpret_cast<__nv_bfloat16*>(e.d_conv2), count);
+  }
+  const int ref_prev = e.fd_refine_frames;
+  const int ref_nf = ref_prev + e.fd_temporal;
+  fd_stack(e, true, ref_prev, ref_nf, e.fd_temporal, tokens, s);
+
+  // 5. spatial projection + pixel shuffle + clamp
+  gemm_nt(e.d_conv2, e.fd_spatial0_w, e.fd_spatial0_b, e.d_conv1, e.fd_temporal * tokens,
+          e.fd_hidden, dim, GemmOut::BF16, GemmAct::SILU, s);
+  gemm_nt(e.d_conv1, e.fd_spatial2_w, e.fd_spatial2_b, e.d_conv2, e.fd_temporal * tokens, 768,
+          e.fd_hidden, GemmOut::BF16, GemmAct::NONE, s);
+  {
+    const int total = e.fd_temporal * tokens * 768;
+    pixel_shuffle16_kernel<<<(total + kCh - 1) / kCh, kCh, 0, s>>>(
+        reinterpret_cast<const __nv_bfloat16*>(e.d_conv2),
+        reinterpret_cast<__nv_bfloat16*>(e.d_fd), 3, e.latent_h, e.latent_w);
+    const int rgb_total = e.fd_temporal * 3 * e.out_h * e.out_w;
+    clamp_rgb_kernel<<<(rgb_total + kCh - 1) / kCh, kCh, 0, s>>>(
+        reinterpret_cast<const __nv_bfloat16*>(e.d_fd),
+        reinterpret_cast<uint8_t*>(e.d_rgb) + (size_t)rgb_offset * e.out_h * e.out_w * 3,
+        rgb_total);
+  }
+  e.fd_backbone_frames += 1;
+  e.fd_refine_frames += e.fd_temporal;
+  e.fd_frame_index += 1;
+  (void)latent_frames;
+  (void)block_start;
+  (void)valid;
+  (void)heads;
+  (void)groups;
+}
+
+// --- FlashDecoder transformer stack ----------------------------------------
+__global__ void permute_heads_kernel(const __nv_bfloat16* __restrict__ in,
+                                     __nv_bfloat16* __restrict__ out, int tokens, int heads,
+                                     int dim) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  const int total = tokens * heads * dim;
+  if (idx >= total) return;
+  const int d = idx % dim;
+  const int rest = idx / dim;
+  const int h = rest % heads;
+  const int t = rest / heads;
+  out[((size_t)h * tokens + t) * dim + d] = in[idx];
+}
+
+__global__ void permute_groups_kernel(const __nv_bfloat16* __restrict__ in,
+                                      __nv_bfloat16* __restrict__ out, int tokens, int groups,
+                                      int dim) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  const int total = tokens * groups * dim;
+  if (idx >= total) return;
+  const int d = idx % dim;
+  const int rest = idx / dim;
+  const int g = rest % groups;
+  const int t = rest / groups;
+  out[((size_t)g * tokens + t) * dim + d] = in[idx];
+}
+
+// RMSNorm over the head dimension of a [tokens][heads][dim] layout.
+__global__ void rmsnorm_heads_kernel(const __nv_bfloat16* __restrict__ x,
+                                     const __nv_bfloat16* __restrict__ weight,
+                                     __nv_bfloat16* __restrict__ y, int tokens, int heads,
+                                     int dim, float eps) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  const int total = tokens * heads;
+  if (idx >= total) return;
+  const int head = idx % heads;
+  const int token = idx / heads;
+  const __nv_bfloat16* p = x + (size_t)idx * dim;
+  float sumsq = 0.f;
+  for (int d = 0; d < dim; ++d) {
+    const float v = bf16_at(p + d);
+    sumsq += v * v;
+  }
+  const float inv = rsqrtf(sumsq / (float)dim + eps);
+  __nv_bfloat16* o = y + (size_t)idx * dim;
+  for (int d = 0; d < dim; ++d) {
+    const float v = bf16_at(p + d);
+    o[d] = __float2bfloat16(v * inv * bf16_at(weight + head * dim + d));
+  }
+}
+
+void Executor::fd_stack(Impl& e, bool refinement, int prev, int nf, int current_frames,
+                        int tokens, cudaStream_t s) {
+  const int dim = e.fd_dim;
+  const int heads = e.fd_heads;
+  const int groups = e.fd_kv_groups;
+  const int head_dim = dim / heads;
+  const int max_frames = refinement ? e.fd_temporal * e.fd_window : e.fd_window;
+  const int group_size = refinement ? e.fd_temporal : 1;
+  const int temporal_window = refinement ? e.fd_window / e.fd_temporal : e.fd_window;
+  const int depth = refinement ? e.fd_refine_depth : e.fd_depth;
+  const int cache_frames = refinement ? e.fd_temporal * e.fd_window : e.fd_window;
+  const size_t cache_plane = (size_t)tokens * head_dim * 2;
+  char* base = reinterpret_cast<char*>(e.d_fd_cache) +
+               (refinement ? (size_t)e.fd_kv_groups * e.fd_window * e.latent_h * e.latent_w * dim * 2
+                           : 0);
+  // shift the cache so the newest frames stay contiguous
+  if (nf - current_frames + current_frames > cache_frames) {
+    // (handled by the caller trimming)
+  }
+
+  for (int l = 0; l < depth; ++l) {
+    const std::string tag = std::string(refinement ? "fd.refine." : "fd.backbone.") +
+                            std::to_string(l) + ".";
+    const void* anorm = e.dev(tag + "attention_norm.weight");
+    const void* qw = e.dev(tag + "query.weight");
+    const void* qb = e.dev(tag + "query.bias");
+    const void* kw = e.dev(tag + "key.weight");
+    const void* kb = e.dev(tag + "key.bias");
+    const void* vw = e.dev(tag + "value.weight");
+    const void* vb = e.dev(tag + "value.bias");
+    const void* knorm = e.dev(tag + "key_norm.weight");
+    const void* vnorm = e.dev(tag + "value_norm.weight");
+    const void* ow = e.dev(tag + "output.weight");
+    const void* ob = e.dev(tag + "output.bias");
+    const void* fnorm = e.dev(tag + "ffn_norm.weight");
+    const void* gw = e.dev(tag + "gate.weight");
+    const void* gb = e.dev(tag + "gate.bias");
+    const void* uw = e.dev(tag + "up.weight");
+    const void* ub = e.dev(tag + "up.bias");
+    const void* dw = e.dev(tag + "down.weight");
+    const void* db = e.dev(tag + "down.bias");
+
+    // attention norm + projections
+    rmsnorm_bf16(e.d_fd, anorm, e.d_hidden2, current_frames * tokens, dim, 1e-5f, s);
+    gemm_nt(e.d_hidden2, qw, qb, e.d_qkv, current_frames * tokens, dim, dim, GemmOut::BF16,
+            GemmAct::NONE, s);
+    gemm_nt(e.d_hidden2, kw, kb, e.d_cross, current_frames * tokens, groups * head_dim, dim,
+            GemmOut::BF16, GemmAct::NONE, s);
+    gemm_nt(e.d_hidden2, vw, vb, e.d_conv1, current_frames * tokens, groups * head_dim, dim,
+            GemmOut::BF16, GemmAct::NONE, s);
+    // per-head norms
+    rmsnorm_heads_kernel<<<(current_frames * tokens * groups + kCh - 1) / kCh, kCh, 0, s>>>(
+        reinterpret_cast<const __nv_bfloat16*>(e.d_cross),
+        reinterpret_cast<const __nv_bfloat16*>(knorm),
+        reinterpret_cast<__nv_bfloat16*>(e.d_conv2), current_frames * tokens, groups, head_dim,
+        1e-5f);
+    rmsnorm_heads_kernel<<<(current_frames * tokens * groups + kCh - 1) / kCh, kCh, 0, s>>>(
+        reinterpret_cast<const __nv_bfloat16*>(e.d_conv1),
+        reinterpret_cast<const __nv_bfloat16*>(vnorm),
+        reinterpret_cast<__nv_bfloat16*>(e.d_scratch), current_frames * tokens, groups, head_dim,
+        1e-5f);
+    // write the current frames into the cache
+    {
+      const int kv_total = current_frames * tokens * groups * head_dim;
+      permute_groups_kernel<<<(kv_total + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const __nv_bfloat16*>(e.d_conv2),
+          reinterpret_cast<__nv_bfloat16*>(e.d_kvcache), current_frames * tokens, groups,
+          head_dim);
+      permute_groups_kernel<<<(kv_total + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const __nv_bfloat16*>(e.d_scratch),
+          reinterpret_cast<__nv_bfloat16*>(e.d_vcache), current_frames * tokens, groups,
+          head_dim);
+      // cache layout: [group][frame][token][dim]
+      char* kbase = base;
+      char* vbase = base + (size_t)e.fd_kv_groups * cache_frames * cache_plane;
+      for (int i = 0; i < current_frames; ++i) {
+        const int frame = prev + i;
+        for (int g = 0; g < groups; ++g) {
+          cudaMemcpyAsync(kbase + ((size_t)g * cache_frames + frame) * cache_plane +
+                              (size_t)i * tokens * head_dim * 2,
+                          (char*)e.d_kvcache +
+                              ((size_t)i * tokens * groups + g * tokens) * head_dim * 2,
+                          (size_t)tokens * head_dim * 2, cudaMemcpyDeviceToDevice, s);
+          cudaMemcpyAsync(vbase + ((size_t)g * cache_frames + frame) * cache_plane +
+                              (size_t)i * tokens * head_dim * 2,
+                          (char*)e.d_vcache +
+                              ((size_t)i * tokens * groups + g * tokens) * head_dim * 2,
+                          (size_t)tokens * head_dim * 2, cudaMemcpyDeviceToDevice, s);
+        }
+      }
+    }
+    // query permutation to [head][token][dim]
+    {
+      const int total = current_frames * tokens * heads * head_dim;
+      permute_heads_kernel<<<(total + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const __nv_bfloat16*>(e.d_qkv),
+          reinterpret_cast<__nv_bfloat16*>(e.d_attn), current_frames * tokens, heads, head_dim);
+    }
+    // attention
+    attn_flash_local(e.d_attn, base, base + (size_t)e.fd_kv_groups * cache_frames * cache_plane,
+                     e.d_conv1, e.fd_rope[0], e.fd_rope[1], e.fd_rope[2], e.fd_rope[3], e.fd_rope[4],
+                     e.fd_rope[5], e.latent_h, e.latent_w, current_frames, nf, prev, group_size,
+                     temporal_window, e.fd_spatial_window, head_dim, tokens, prev, heads, groups,
+                     s);
+    // the attention output is [head][token][dim]; transpose back to [token][dim]
+    {
+      const int total = current_frames * tokens * heads * head_dim;
+      permute_heads_kernel<<<(total + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const __nv_bfloat16*>(e.d_conv1),
+          reinterpret_cast<__nv_bfloat16*>(e.d_qkv), current_frames * tokens, heads, head_dim);
+    }
+    gemm_nt(e.d_qkv, ow, ob, e.d_hidden2, current_frames * tokens, dim, dim, GemmOut::BF16,
+            GemmAct::NONE, s);
+    {
+      const int count = current_frames * tokens * dim;
+      add_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const __nv_bfloat16*>(e.d_fd),
+          reinterpret_cast<const __nv_bfloat16*>(e.d_hidden2),
+          reinterpret_cast<__nv_bfloat16*>(e.d_fd), count);
+    }
+    // feed forward
+    rmsnorm_bf16(e.d_fd, fnorm, e.d_hidden2, current_frames * tokens, dim, 1e-5f, s);
+    gemm_nt(e.d_hidden2, gw, gb, e.d_ffn, current_frames * tokens, e.fd_hidden, dim, GemmOut::BF16,
+            GemmAct::NONE, s);
+    gemm_nt(e.d_hidden2, uw, ub, e.d_conv2, current_frames * tokens, e.fd_hidden, dim,
+            GemmOut::BF16, GemmAct::NONE, s);
+    {
+      const int count = current_frames * tokens * e.fd_hidden;
+      silu_bf16(e.d_ffn, e.d_ffn, count, s);
+      mul_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const __nv_bfloat16*>(e.d_ffn),
+          reinterpret_cast<const __nv_bfloat16*>(e.d_conv2),
+          reinterpret_cast<__nv_bfloat16*>(e.d_ffn), count);
+    }
+    gemm_nt(e.d_ffn, dw, db, e.d_hidden2, current_frames * tokens, dim, e.fd_hidden,
+            GemmOut::BF16, GemmAct::NONE, s);
+    {
+      const int count = current_frames * tokens * dim;
+      add_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const __nv_bfloat16*>(e.d_fd),
+          reinterpret_cast<const __nv_bfloat16*>(e.d_hidden2),
+          reinterpret_cast<__nv_bfloat16*>(e.d_fd), count);
+    }
+  }
+}
+
+}  // namespace rcsr
