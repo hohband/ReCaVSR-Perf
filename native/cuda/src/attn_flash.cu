@@ -69,7 +69,7 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
     const float* __restrict__ cos_w, const float* __restrict__ sin_w, int height,
     int width, int qf, int nf, int q_offset, int group_size, int temporal_window,
     int window_size, int dim, int tokens_per_frame, int query_frame_base,
-    int heads, int kv_groups) {
+    int heads, int kv_groups, int cache_frames) {
   __shared__ __nv_bfloat16 sK[kKeyTile][64];
   __shared__ __nv_bfloat16 sV[kKeyTile][64];
 
@@ -121,23 +121,29 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
   const int q_left = qx - window_size / 2;
   const float scale = (float)(pow((double)dim, -0.5) * 1.4426950408889634);
 
-  const __nv_bfloat16* kbase = k + (size_t)kv_head * nf * tokens_per_frame * dim;
-  const __nv_bfloat16* vbase = v + (size_t)kv_head * nf * tokens_per_frame * dim;
+  // The cache is laid out as [kv_head][frame][token][dim]; the head stride uses
+  // the physical frame count, not the number of visible planes.
+  const __nv_bfloat16* kbase = k + (size_t)kv_head * cache_frames * tokens_per_frame * dim;
+  const __nv_bfloat16* vbase = v + (size_t)kv_head * cache_frames * tokens_per_frame * dim;
 
   const int plane_count = temporal_window * group_size;
   for (int src = 0; src < plane_count; ++src) {
     const int plane = ((qt + q_offset) / group_size - temporal_window + 1) * group_size + src;
     if (plane < 0 || plane >= nf) continue;
 
-    const int top = max(qy - window_size / 2, 0);
-    const int left = max(qx - window_size / 2, 0);
-    const int rows = min(window_size, height - top);
-    const int cols = min(window_size + 15, width - left);
+    // The key block must be identical for every warp of the block, otherwise
+    // the barriers disagree and the kernel deadlocks.
+    const int top = max(tile_y * 4 - window_size / 2, 0);
+    const int left = max(tile_x * 16 - window_size / 2, 0);
+    const int rows = max(0, min(window_size + 3, height - top));
+    const int cols = max(1, min(64, width - left));
 
     for (int tile = 0; tile * kKeyTile < rows * cols; ++tile) {
       const int tile_key0 = tile * kKeyTile;
-      if (warp == 0) {
-        for (int j = 0; j < kKeyTile; ++j) {
+      {
+        // Every warp stages a quarter of the tile; a single staging warp would
+        // serialise the whole block.
+        for (int j = warp * (kKeyTile / 4); j < (warp + 1) * (kKeyTile / 4); ++j) {
           const int p = tile_key0 + j;
           const bool valid = p < rows * cols;
           int ky = 0, kx = 0;
@@ -178,8 +184,9 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
         const int p = tile_key0 + j;
         const int ky = top + p / cols;
         const int kx = left + p % cols;
-        const bool allowed = ky >= q_top && ky < q_top + window_size && kx >= q_left &&
-                             kx < q_left + window_size && ky < height && kx < width;
+        const bool allowed = ky >= qy - window_size / 2 && ky < qy + window_size / 2 &&
+                             kx >= qx - window_size / 2 && kx < qx + window_size / 2 &&
+                             ky < height && kx < width && p < rows * cols;
         float partial = 0.f;
 #pragma unroll
         for (int d = 0; d < 32; ++d) {
@@ -220,7 +227,7 @@ void attn_flash_local(const void* q, const void* k, const void* v, void* out,
                       int height, int width, int qf, int nf, int q_offset,
                       int group_size, int temporal_window, int window_size, int dim,
                       int tokens_per_frame, int query_frame_base, int heads, int kv_groups,
-                      cudaStream_t stream) {
+                      int cache_frames, cudaStream_t stream) {
   const int tiles_x = (width + 15) / 16;
   const int tiles_y = (height + 3) / 4;
   dim3 grid(qf * tiles_x * tiles_y, 1, heads);
@@ -233,7 +240,7 @@ void attn_flash_local(const void* q, const void* k, const void* v, void* out,
       reinterpret_cast<const float*>(sin_h), reinterpret_cast<const float*>(cos_w),
       reinterpret_cast<const float*>(sin_w), height, width, qf, nf, q_offset, group_size,
       temporal_window, window_size, dim, tokens_per_frame, query_frame_base, heads,
-      kv_groups);
+      kv_groups, cache_frames);
 }
 
 // ---------------------------------------------------------------------------

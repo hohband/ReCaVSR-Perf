@@ -129,7 +129,8 @@ __global__ void im2col_tokens_kernel(const __nv_bfloat16* __restrict__ src,
 
 // Channel RMS norm (over the innermost channel axis) + SiLU, in place.
 __global__ void channel_norm_silu_kernel(__nv_bfloat16* __restrict__ x, int positions,
-                                         int channels, float eps) {
+                                         int channels, const __nv_bfloat16* __restrict__ weight,
+                                         float eps) {
   const int pos = blockIdx.x;
   __nv_bfloat16* p = x + (size_t)pos * channels;
   float sumsq = 0.f;
@@ -154,7 +155,9 @@ __global__ void channel_norm_silu_kernel(__nv_bfloat16* __restrict__ x, int posi
   const float inv = rsqrtf(s_part[0] / (float)channels + eps);
   for (int c = threadIdx.x; c < channels; c += blockDim.x) {
     const float v = bf16_at(p + c);
-    p[c] = __float2bfloat16(silu(v * inv));
+    // The reference rounds the normalised value to BF16 before the SiLU.
+    const float n = bf16_to_float(__float2bfloat16(v * inv * bf16_at(weight + c)));
+    p[c] = __float2bfloat16(silu(n));
   }
 }
 
@@ -185,10 +188,11 @@ void lq_im2col_tokens(const void* src, void* A, int rows, int K, int gx, int gy,
       gx, gy, cdim, taps, out_base, buffer_base, stride_t, stride_y, stride_x);
 }
 
-void lq_channel_norm_silu(void* x, int positions, int channels, float eps,
-                          cudaStream_t stream) {
+void lq_channel_norm_silu(void* x, int positions, int channels, const void* weight,
+                          float eps, cudaStream_t stream) {
   channel_norm_silu_kernel<<<positions, 256, 0, stream>>>(
-      reinterpret_cast<__nv_bfloat16*>(x), positions, channels, eps);
+      reinterpret_cast<__nv_bfloat16*>(x), positions, channels,
+      reinterpret_cast<const __nv_bfloat16*>(weight), eps);
 }
 
 }  // namespace rcsr

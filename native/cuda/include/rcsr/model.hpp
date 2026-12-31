@@ -39,7 +39,8 @@ void attn_flash_local(const void* q, const void* k, const void* v, void* out,
                       const void* sin_h, const void* cos_w, const void* sin_w, int height,
                       int width, int qf, int nf, int q_offset, int group_size,
                       int temporal_window, int window_size, int dim, int tokens_per_frame,
-                      int query_frame_base, int heads, int kv_groups, cudaStream_t stream);
+                      int query_frame_base, int heads, int kv_groups, int cache_frames,
+                      cudaStream_t stream);
 void attn_dense(const void* q, const void* k, const void* v, void* out, int rows, int keys,
                 int heads, int dim, cudaStream_t stream);
 
@@ -50,8 +51,8 @@ void lq_im2col_rgb(const void* unsh, void* A, int rows, int K, int gx, int gy, i
 void lq_im2col_tokens(const void* src, void* A, int rows, int K, int gx, int gy, int cdim,
                       int taps, int out_base, int buffer_base, int stride_t, int stride_y,
                       int stride_x, cudaStream_t stream);
-void lq_channel_norm_silu(void* x, int positions, int channels, float eps,
-                          cudaStream_t stream);
+void lq_channel_norm_silu(void* x, int positions, int channels, const void* weight,
+                          float eps, cudaStream_t stream);
 
 void gemm_nt(const void* a, const void* b, const void* bias, void* c, int M, int N, int K,
              GemmOut out, GemmAct act, cudaStream_t stream);
@@ -73,6 +74,9 @@ class Executor {
   bool run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frames_out,
            bool reset_state);
 
+  // Optional diagnostic dump of the per-step DiT latents (FP32).
+  void set_latent_dump(const std::string& directory);
+
   int out_h() const;
   int out_w() const;
   double last_step_ms() const;
@@ -84,7 +88,7 @@ class Executor {
   void dit_blocks(Impl& e, int step, int latent_frames, int tokens, cudaStream_t stream);
   void fd_step(Impl& e, int f, int latent_frames, int take, int lr_offset, int rgb_offset,
                int block_start, int valid, cudaStream_t stream);
-  void fd_stack(Impl& e, bool refinement, int prev, int nf, int current_frames, int tokens,
+  void fd_stack(Impl& e, bool refinement, int step, int current_frames, int tokens,
                 cudaStream_t stream);
 
   std::unique_ptr<Impl> impl_;

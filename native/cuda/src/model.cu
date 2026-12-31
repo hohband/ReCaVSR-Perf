@@ -90,6 +90,14 @@ __global__ void final_kernel(const float* __restrict__ noise, const __nv_bfloat1
   out[idx] = noise[idx] - bf16_at(proj + (size_t)token * proj_ch + col);
 }
 
+// Converts BF16 latents back to FP32 for the patch embedding.
+__global__ void bf16_to_f32_kernel(const __nv_bfloat16* __restrict__ src,
+                                   float* __restrict__ dst, int count) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (idx >= count) return;
+  dst[idx] = bf16_at(src + idx);
+}
+
 __global__ void recycle_kernel(const float* __restrict__ latents, __nv_bfloat16* __restrict__ dst,
                                int frames, int ch, int lh, int lw) {
   const int idx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -203,6 +211,10 @@ struct Impl {
   float eps = 1e-6f;
 
   void* d_lq = nullptr;
+  void* d_lq_u8 = nullptr;
+  void* d_rgb_in = nullptr;
+  size_t rgb_in_capacity = 0;
+  void* d_recycle_f32 = nullptr;
   void* d_unsh = nullptr;
   void* d_hidden = nullptr;
   void* d_hidden2 = nullptr;
@@ -239,6 +251,7 @@ struct Impl {
   std::vector<int> kv_capacity;
   std::vector<std::map<int, int>> kv_slots;
   std::string error;
+  std::string latent_dump;
   double last_step_ms = 0.0;
 
   std::vector<const void*> qkv_w, qkv_b, attn1_w, attn1_b, nq_w, nk_w, crossq_w, crossq_b,
@@ -334,6 +347,8 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   const int max_tokens = max_frames * e.tokens_per_latent;
   auto alloc = [&](void** p, size_t bytes) { RCSR_CUDA_CHECK(cudaMalloc(p, bytes)); };
   alloc(&e.d_lq, (size_t)e.prefix_rgb * 3 * e.out_h * e.out_w * 2);
+  alloc(&e.d_lq_u8, (size_t)e.prefix_rgb * 3 * e.out_h * e.out_w);
+  alloc(&e.d_recycle_f32, (size_t)e.latent_channels * 2 * e.latent_h * e.latent_w * 4);
   alloc(&e.d_unsh, (size_t)(e.prefix_rgb + 4) * e.latent_h * e.latent_w * 768 * 2);
   alloc(&e.d_hidden, (size_t)max_tokens * e.hidden_dim * 2);
   alloc(&e.d_hidden2, (size_t)max_tokens * e.hidden_dim * 2);
@@ -500,11 +515,15 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   return true;
 }
 
+void Executor::set_latent_dump(const std::string& directory) {
+  impl_->latent_dump = directory;
+}
+
 void Executor::destroy() {
   if (!impl_) return;
   Impl& e = *impl_;
   auto f = [](void* p) { if (p) cudaFree(p); };
-  f(e.d_lq); f(e.d_unsh); f(e.d_hidden); f(e.d_hidden2); f(e.d_norm); f(e.d_qkv); f(e.d_q);
+  f(e.d_lq); f(e.d_lq_u8); f(e.d_rgb_in); f(e.d_recycle_f32); f(e.d_unsh); f(e.d_hidden); f(e.d_hidden2); f(e.d_norm); f(e.d_qkv); f(e.d_q);
   f(e.d_k); f(e.d_v); f(e.d_attn); f(e.d_ffn); f(e.d_proj); f(e.d_latents); f(e.d_recycle);
   f(e.d_kv); f(e.d_cross); f(e.d_a); f(e.d_lqcond); f(e.d_conv1); f(e.d_conv2); f(e.d_scratch);
   f(e.d_fd_cache); f(e.d_fd); f(e.d_rgb); f(e.d_weights);
@@ -574,7 +593,7 @@ __global__ void rgb_to_lq_kernel(const uint8_t* __restrict__ rgb, uint8_t* __res
   const int y1 = y0 + 1;
   const int x1 = x0 + 1;
   const uint8_t* src = rgb + (size_t)f * H * W * 3;
-  uint8_t* dst = out + (size_t)f * OH * OW * 3;
+  uint8_t* dst = out + ((size_t)f * 3) * OH * OW;
   for (int c = 0; c < 3; ++c) {
     const float p00 = src[((size_t)y0 * W + x0) * 3 + c];
     const float p01 = src[((size_t)y0 * W + x1) * 3 + c];
@@ -586,7 +605,7 @@ __global__ void rgb_to_lq_kernel(const uint8_t* __restrict__ rgb, uint8_t* __res
     int r = (int)std::nearbyintf(v);
     if (r < 0) r = 0;
     if (r > 255) r = 255;
-    dst[((size_t)y * OW + x) * 3 + c] = (uint8_t)r;
+    dst[(size_t)c * OH * OW + (size_t)y * OW + x] = (uint8_t)r;
   }
 }
 
@@ -647,11 +666,22 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
     const int latent_frames = prefix ? e.prefix_latent : e.body_latent;
 
     // --- prepare the upscaled LQ block (bilinear, OpenCV compatible) -------
+    // The decoded frames live in host memory; upload the block first so the
+    // resize kernel only touches device addresses.
+    const size_t rgb_bytes = (size_t)valid * H * W * 3;
+    if (rgb_bytes > e.rgb_in_capacity) {
+      if (e.d_rgb_in) cudaFree(e.d_rgb_in);
+      e.d_rgb_in = nullptr;
+      RCSR_CUDA_CHECK(cudaMalloc(&e.d_rgb_in, rgb_bytes));
+      e.rgb_in_capacity = rgb_bytes;
+    }
+    RCSR_CUDA_CHECK(cudaMemcpyAsync(e.d_rgb_in, frames_in + (size_t)block_start * H * W * 3,
+                                   rgb_bytes, cudaMemcpyHostToDevice, s));
     rgb_to_lq_kernel<<<((size_t)valid * upscaled + kCh - 1) / kCh, kCh, 0, s>>>(
-        frames_in + (size_t)block_start * H * W * 3, reinterpret_cast<uint8_t*>(e.d_lq), valid,
-        H, W, e.out_h, e.out_w, (float)H / e.out_h);
+        reinterpret_cast<const uint8_t*>(e.d_rgb_in), reinterpret_cast<uint8_t*>(e.d_lq_u8),
+        valid, H, W, e.out_h, e.out_w, (float)H / e.out_h);
     norm_u8_to_bf16<<<(((size_t)valid * upscaled * 3) + kCh - 1) / kCh, kCh, 0, s>>>(
-        reinterpret_cast<uint8_t*>(e.d_lq), reinterpret_cast<__nv_bfloat16*>(e.d_lq),
+        reinterpret_cast<const uint8_t*>(e.d_lq_u8), reinterpret_cast<__nv_bfloat16*>(e.d_lq),
         (int)((size_t)valid * upscaled * 3));
 
     // --- DiT step ---------------------------------------------------------
@@ -682,9 +712,13 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
     // 3. recycled previous latents
     if (step > 0) {
       const int rc_tokens = e.body_latent * tokens_per_latent;
+      const int rc_count = e.latent_channels * 2 * e.latent_h * e.latent_w;
+      bf16_to_f32_kernel<<<(rc_count + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const __nv_bfloat16*>(e.d_recycle),
+          reinterpret_cast<float*>(e.d_recycle_f32), rc_count);
       dim3 grid(rc_tokens, (hidden_dim + 31) / 32);
       patch_embed_kernel<<<grid, dim3(32, 8), 0, s>>>(
-          reinterpret_cast<const float*>(e.d_latents),  // placeholder, replaced below
+          reinterpret_cast<const float*>(e.d_recycle_f32),
           reinterpret_cast<const __nv_bfloat16*>(e.patch_w),
           reinterpret_cast<const __nv_bfloat16*>(e.patch_b),
           reinterpret_cast<__nv_bfloat16*>(e.d_hidden2), e.body_latent, e.latent_channels,
@@ -714,6 +748,18 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
           reinterpret_cast<const __nv_bfloat16*>(e.d_proj),
           reinterpret_cast<float*>(e.d_latents), latent_frames, e.latent_channels, e.latent_h,
           e.latent_w, e.token_h, e.token_w, 192);
+      if (!e.latent_dump.empty()) {
+        char name[512];
+        std::snprintf(name, sizeof(name), "%s/latent_%02d.raw", e.latent_dump.c_str(), step);
+        std::vector<float> host(total);
+        RCSR_CUDA_CHECK(cudaMemcpy(host.data(), e.d_latents, sizeof(float) * total,
+                                  cudaMemcpyDeviceToHost));
+        FILE* f = std::fopen(name, "wb");
+        if (f) {
+          std::fwrite(host.data(), sizeof(float), total, f);
+          std::fclose(f);
+        }
+      }
       recycle_kernel<<<(total + kCh - 1) / kCh, kCh, 0, s>>>(
           reinterpret_cast<const float*>(e.d_latents),
           reinterpret_cast<__nv_bfloat16*>(e.d_recycle), latent_frames, e.latent_channels,
@@ -769,7 +815,7 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
             GemmOut::BF16, GemmAct::NONE, s);
   }
   lq_channel_norm_silu((char*)e.d_conv1 + (size_t)off1 * gy * gx * 2048 * 2, rows1, 2048,
-                        1e-6f, s);
+                        e.lqnorm1, 1e-6f, s);
   // keep the last three convolution-1 frames as history for convolution 2
   if (off1 != 0) {
     cudaMemcpyAsync(e.d_conv1,
@@ -790,7 +836,7 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
     gemm_nt(e.d_a, e.lqconv2_w, e.lqconv2_b, (char*)e.d_conv2 + (size_t)r0 * 3072 * 2, n, 3072,
             K2, GemmOut::BF16, GemmAct::NONE, s);
   }
-  lq_channel_norm_silu(e.d_conv2, rows2, 3072, 1e-6f, s);
+  lq_channel_norm_silu(e.d_conv2, rows2, 3072, e.lqnorm2, 1e-6f, s);
   gemm_nt(e.d_conv2, e.lqout_w, e.lqout_b, e.d_lqcond, rows2, 3072, 3072, GemmOut::BF16,
           GemmAct::NONE, s);
   e.conv1_frames += valid;
@@ -986,19 +1032,27 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
           e.latent_channels, GemmOut::BF16, GemmAct::NONE, s);
 
   // 2. LR conditioning
-  const int lr_frames = (e.fd_frame_index == 0) ? 4 : 4;
+  // The reference expands the first chunk to four LR frames (the first frame
+  // repeated three times) so that the early projection always covers one group.
+  const int lr_frames = (e.fd_frame_index == 0) ? 4 : take;
   lq_unshuffle((const char*)e.d_lq + (size_t)lr_offset * 3 * e.out_h * e.out_w * 2, e.d_unsh,
                take, e.out_h, e.out_w, s);
-  gemm_nt(e.d_unsh, e.fd_lr_stem_w, e.fd_lr_stem_b, e.d_conv1, take * tokens, 48, 768,
+  if (lr_frames != take) {
+    for (int r = 1; r < lr_frames; ++r) {
+      cudaMemcpyAsync((char*)e.d_unsh + (size_t)r * e.latent_h * e.latent_w * 768 * 2, e.d_unsh,
+                      (size_t)e.latent_h * e.latent_w * 768 * 2, cudaMemcpyDeviceToDevice, s);
+    }
+  }
+  gemm_nt(e.d_unsh, e.fd_lr_stem_w, e.fd_lr_stem_b, e.d_conv1, lr_frames * tokens, 48, 768,
           GemmOut::BF16, GemmAct::NONE, s);
   // grouped early projection: [groups*tokens][192]
-  group_features_kernel<<<(take * tokens * 4 * 48 + kCh - 1) / kCh, kCh, 0, s>>>(
+  group_features_kernel<<<(lr_frames * tokens * 4 * 48 + kCh - 1) / kCh, kCh, 0, s>>>(
       reinterpret_cast<const __nv_bfloat16*>(e.d_conv1),
-      reinterpret_cast<__nv_bfloat16*>(e.d_conv2), take / 4, tokens, 48);
-  gemm_nt(e.d_conv2, e.fd_lr_early_w, nullptr, e.d_lqcond, (take / 4) * tokens, dim, 192,
+      reinterpret_cast<__nv_bfloat16*>(e.d_conv2), lr_frames / 4, tokens, 48);
+  gemm_nt(e.d_conv2, e.fd_lr_early_w, nullptr, e.d_lqcond, (lr_frames / 4) * tokens, dim, 192,
           GemmOut::BF16, GemmAct::NONE, s);
-  gemm_nt(e.d_conv1, e.fd_lr_late_w, nullptr, e.d_cross, take * tokens, dim, 48, GemmOut::BF16,
-          GemmAct::NONE, s);
+  gemm_nt(e.d_conv1, e.fd_lr_late_w, nullptr, e.d_cross, lr_frames * tokens, dim, 48,
+          GemmOut::BF16, GemmAct::NONE, s);
   // add the early projection to the backbone hidden states
   {
     const int count = tokens * dim;
@@ -1009,9 +1063,7 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
   }
 
   // 3. backbone
-  const int back_prev = e.fd_backbone_frames;
-  const int back_nf = back_prev + 1;
-  fd_stack(e, false, back_prev, back_nf, 1, tokens, s);
+  fd_stack(e, false, e.fd_frame_index, 1, tokens, s);
   // 4. temporal projection and refinement
   gemm_nt(e.d_fd, e.fd_temporal_proj_w, e.fd_temporal_proj_b, e.d_conv1, tokens, e.fd_temporal * dim,
           dim, GemmOut::BF16, GemmAct::NONE, s);
@@ -1019,15 +1071,13 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
       reinterpret_cast<const __nv_bfloat16*>(e.d_conv1),
       reinterpret_cast<__nv_bfloat16*>(e.d_conv2), e.fd_temporal, tokens, dim, e.fd_temporal);
   {
-    const int count = e.fd_temporal * tokens * dim;
+    const int count = lr_frames * tokens * dim;
     add_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(
         reinterpret_cast<const __nv_bfloat16*>(e.d_conv2),
         reinterpret_cast<const __nv_bfloat16*>(e.d_cross),
         reinterpret_cast<__nv_bfloat16*>(e.d_conv2), count);
   }
-  const int ref_prev = e.fd_refine_frames;
-  const int ref_nf = ref_prev + e.fd_temporal;
-  fd_stack(e, true, ref_prev, ref_nf, e.fd_temporal, tokens, s);
+  fd_stack(e, true, e.fd_frame_index, e.fd_temporal, tokens, s);
 
   // 5. spatial projection + pixel shuffle + clamp
   gemm_nt(e.d_conv2, e.fd_spatial0_w, e.fd_spatial0_b, e.d_conv1, e.fd_temporal * tokens,
@@ -1045,8 +1095,6 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
         reinterpret_cast<uint8_t*>(e.d_rgb) + (size_t)rgb_offset * e.out_h * e.out_w * 3,
         rgb_total);
   }
-  e.fd_backbone_frames += 1;
-  e.fd_refine_frames += e.fd_temporal;
   e.fd_frame_index += 1;
   (void)latent_frames;
   (void)block_start;
@@ -1106,7 +1154,7 @@ __global__ void rmsnorm_heads_kernel(const __nv_bfloat16* __restrict__ x,
   }
 }
 
-void Executor::fd_stack(Impl& e, bool refinement, int prev, int nf, int current_frames,
+void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
                         int tokens, cudaStream_t s) {
   const int dim = e.fd_dim;
   const int heads = e.fd_heads;
@@ -1121,10 +1169,11 @@ void Executor::fd_stack(Impl& e, bool refinement, int prev, int nf, int current_
   char* base = reinterpret_cast<char*>(e.d_fd_cache) +
                (refinement ? (size_t)e.fd_kv_groups * e.fd_window * e.latent_h * e.latent_w * dim * 2
                            : 0);
-  // shift the cache so the newest frames stay contiguous
-  if (nf - current_frames + current_frames > cache_frames) {
-    // (handled by the caller trimming)
-  }
+  // The reference keeps the last (max_frames - current_frames) cached frames and
+  // appends the current ones, so the key tensor holds at most max_frames planes.
+  const int keep_frames = cache_frames - current_frames;
+  const int prev = step > 0 ? keep_frames : 0;   // cached planes retained
+  const int nf = prev + current_frames;          // key planes visible to attention
 
   for (int l = 0; l < depth; ++l) {
     const std::string tag = std::string(refinement ? "fd.refine." : "fd.backbone.") +
@@ -1181,6 +1230,19 @@ void Executor::fd_stack(Impl& e, bool refinement, int prev, int nf, int current_
       // cache layout: [group][frame][token][dim]
       char* kbase = base;
       char* vbase = base + (size_t)e.fd_kv_groups * cache_frames * cache_plane;
+      if (step > 0 && keep_frames > 0) {
+        // drop the oldest current_frames planes so the retained ones stay contiguous
+        for (int g = 0; g < groups; ++g) {
+          for (int j = 0; j < keep_frames; ++j) {
+            cudaMemcpyAsync(kbase + ((size_t)g * cache_frames + j) * cache_plane,
+                            kbase + ((size_t)g * cache_frames + current_frames + j) * cache_plane,
+                            (size_t)tokens * head_dim * 2, cudaMemcpyDeviceToDevice, s);
+            cudaMemcpyAsync(vbase + ((size_t)g * cache_frames + j) * cache_plane,
+                            vbase + ((size_t)g * cache_frames + current_frames + j) * cache_plane,
+                            (size_t)tokens * head_dim * 2, cudaMemcpyDeviceToDevice, s);
+          }
+        }
+      }
       for (int i = 0; i < current_frames; ++i) {
         const int frame = prev + i;
         for (int g = 0; g < groups; ++g) {
@@ -1197,26 +1259,13 @@ void Executor::fd_stack(Impl& e, bool refinement, int prev, int nf, int current_
         }
       }
     }
-    // query permutation to [head][token][dim]
-    {
-      const int total = current_frames * tokens * heads * head_dim;
-      permute_heads_kernel<<<(total + kCh - 1) / kCh, kCh, 0, s>>>(
-          reinterpret_cast<const __nv_bfloat16*>(e.d_qkv),
-          reinterpret_cast<__nv_bfloat16*>(e.d_attn), current_frames * tokens, heads, head_dim);
-    }
     // attention
-    attn_flash_local(e.d_attn, base, base + (size_t)e.fd_kv_groups * cache_frames * cache_plane,
+    attn_flash_local(e.d_attn, base,
+                     base + (size_t)e.fd_kv_groups * cache_frames * cache_plane,
                      e.d_conv1, e.fd_rope[0], e.fd_rope[1], e.fd_rope[2], e.fd_rope[3], e.fd_rope[4],
                      e.fd_rope[5], e.latent_h, e.latent_w, current_frames, nf, prev, group_size,
                      temporal_window, e.fd_spatial_window, head_dim, tokens, prev, heads, groups,
-                     s);
-    // the attention output is [head][token][dim]; transpose back to [token][dim]
-    {
-      const int total = current_frames * tokens * heads * head_dim;
-      permute_heads_kernel<<<(total + kCh - 1) / kCh, kCh, 0, s>>>(
-          reinterpret_cast<const __nv_bfloat16*>(e.d_conv1),
-          reinterpret_cast<__nv_bfloat16*>(e.d_qkv), current_frames * tokens, heads, head_dim);
-    }
+                     cache_frames, s);
     gemm_nt(e.d_qkv, ow, ob, e.d_hidden2, current_frames * tokens, dim, dim, GemmOut::BF16,
             GemmAct::NONE, s);
     {
@@ -1225,22 +1274,7 @@ void Executor::fd_stack(Impl& e, bool refinement, int prev, int nf, int current_
           reinterpret_cast<const __nv_bfloat16*>(e.d_fd),
           reinterpret_cast<const __nv_bfloat16*>(e.d_hidden2),
           reinterpret_cast<__nv_bfloat16*>(e.d_fd), count);
-    }
-    // feed forward
-    rmsnorm_bf16(e.d_fd, fnorm, e.d_hidden2, current_frames * tokens, dim, 1e-5f, s);
-    gemm_nt(e.d_hidden2, gw, gb, e.d_ffn, current_frames * tokens, e.fd_hidden, dim, GemmOut::BF16,
-            GemmAct::NONE, s);
-    gemm_nt(e.d_hidden2, uw, ub, e.d_conv2, current_frames * tokens, e.fd_hidden, dim,
-            GemmOut::BF16, GemmAct::NONE, s);
-    {
-      const int count = current_frames * tokens * e.fd_hidden;
-      silu_bf16(e.d_ffn, e.d_ffn, count, s);
-      mul_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(
-          reinterpret_cast<const __nv_bfloat16*>(e.d_ffn),
-          reinterpret_cast<const __nv_bfloat16*>(e.d_conv2),
-          reinterpret_cast<__nv_bfloat16*>(e.d_ffn), count);
-    }
-    gemm_nt(e.d_ffn, dw, db, e.d_hidden2, current_frames * tokens, dim, e.fd_hidden,
+    }    gemm_nt(e.d_ffn, dw, db, e.d_hidden2, current_frames * tokens, dim, e.fd_hidden,
             GemmOut::BF16, GemmAct::NONE, s);
     {
       const int count = current_frames * tokens * dim;

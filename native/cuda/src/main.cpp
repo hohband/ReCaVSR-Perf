@@ -8,6 +8,7 @@
 // the output file holds the same number of frames at the model output size.
 
 #include <cuda_runtime.h>
+#include <windows.h>
 
 #include <algorithm>
 #include <chrono>
@@ -52,7 +53,7 @@ void write_file(const std::string& path, const void* data, size_t bytes) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string pack_path, input_path, output_path, json_path;
+  std::string pack_path, input_path, output_path, json_path, latent_dump;
   int frames = 61, width = 320, height = 240, warmup = 1, runs = 3;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -61,6 +62,7 @@ int main(int argc, char** argv) {
     else if (a == "--input") input_path = next();
     else if (a == "--output") output_path = next();
     else if (a == "--json") json_path = next();
+    else if (a == "--dump-latents") latent_dump = next();
     else if (a == "--frames") frames = std::atoi(next().c_str());
     else if (a == "--width") width = std::atoi(next().c_str());
     else if (a == "--height") height = std::atoi(next().c_str());
@@ -80,6 +82,10 @@ int main(int argc, char** argv) {
   if (!exec.init(pack_path, &error)) {
     std::fprintf(stderr, "init failed: %s\n", error.c_str());
     return 3;
+  }
+  if (!latent_dump.empty()) {
+    exec.set_latent_dump(latent_dump);
+    ::CreateDirectoryA(latent_dump.c_str(), nullptr);
   }
   const int out_h = exec.out_h();
   const int out_w = exec.out_w();

@@ -181,41 +181,80 @@ e3 -> (row = lane/4 + 8, col = (lane%4)*2 + 1)
 | PyTorch 质量与确定性 | 三次正式运行输出 SHA-256 完全一致，且与冻结参考逐位相同（PSNR-Y=∞） | 同上 |
 | 自写 BF16 张量核 GEMM | 正确性 rel_rmse = 0.00166（BF16 舍入量级） | `native/cuda/tests/test_gemm.cu` |
 | 自写 GEMM 吞吐 | 32.35 TFLOP/s (1024×2048×3072)、24.38 TFLOP/s (7200×14336×3072) | 同上 |
-| 权重包生成 | 9707.8 MiB / 901 张量 / 31.4 s / SHA-256 `b79901a8…7353b` | `tools/pack_weights.py` |
+| 权重包生成 | 9707.8 MiB / 901 张量 / 31.4 s / SHA-256 `67e67e7cac72a7b6f6862de92129413da3adf22fd457ae3b9830f10c1697fe49` | `tools/pack_weights.py` |
+| 原生执行器端到端可运行 | 完整 61 帧（6 次 DiT + 16 次 decoder）跑通，**22.61 s**（2.698 fps），显存约 13.1 GB | `E:\ReCaVSR_minimax_01\logs\native_full2.log` |
 
-### 8.2 原生 CUDA 执行器当前状态
+### 8.2 本轮修复的缺陷（全部已定位并修复）
 
-**状态：源码完整、可编译、可启动，但尚未通过数值验收。**
+| # | 缺陷 | 症状 | 修复 |
+| --- | --- | --- | --- |
+| 1 | `rgb_to_lq_kernel` 收到**主机指针** | 设备端解引用主机地址 → `illegal memory access` | 先 `cudaMemcpy` 到设备缓冲再执行 kernel |
+| 2 | 放大后的 uint8 图像写成 **HWC**，而下游按 **CHW** 读取 | 通道错位 | 改为 CHW 索引 |
+| 3 | uint8→BF16 **原地**转换（元素大小不同） | 读/写竞争 | 拆成 `d_lq_u8` / `d_lq` 两个缓冲 |
+| 4 | conv1 权重重排维度写错 | 得到 `[3072,18432]` 而非 `[2048,27648]` | `permute(0,2,3,4,1).reshape(2048,-1)` |
+| 5 | 通道 RMSNorm **缺少逐通道权重**，且舍入顺序错误 | 数值偏差 | 先乘权重并舍入到 BF16，再做 SiLU |
+| 6 | FlashDecoder KV 缓存帧号**无界增长** | 越界写缓存 | 按参考裁剪到 `max_frames-current_frames` 帧 |
+| 7 | FlashDecoder 注意力**每个 warp 用各自 query 位置**算 key 区间 | block 内 warp 的 `__syncthreads()` 次数不一致 → **死锁** | key 区间改用 tile 索引（block 内一致） |
+| 8 | FlashDecoder 的 KV head 偏移用了**可见平面数**而非物理帧数 | 读错缓存 | 传入 `cache_frames` |
+| 9 | FlashDecoder 注意力 key 装载只由 **warp 0** 承担 | 串行化 | 4 个 warp 各装 1/4 |
+| 10 | 首个 latent 帧的 LR 未按参考**扩展成 4 帧** | early 投影缺一组 | 复制首帧 3 次 |
 
-已完成：完整 B1 流水线（6 次 DiT step + 16 次 decoder step，61 帧输出）的源码，
-包括 LQ 投影（pixel-unshuffle + 两个因果 3D 卷积 + 通道 RMSNorm + SiLU + 线性投影）、
-30 层 DiT（融合 QKV / QK RMSNorm / 空间与时间 RoPE / 局部窗口注意力 / 物理 KV 槽路由 /
-交叉注意力 / SwiGLU FFN）、FlashDecoder（12+2 层、GQA 8/2、3D-RoPE、局部窗口注意力、
-early/late LR 条件、pixel-shuffle 输出）、权重包读取器与 CLI。
+### 8.3 当前阻塞点（端到端质量验收未通过）
 
-构建：`powershell -File native\cuda\build.ps1 -Target recavsr_cuda`（NVCC 12.8，
-`-arch=sm_120`）。
+流水线已可完整跑完 61 帧，但 **DiT 数值仍与冻结参考不符**：逐步 latent 的
+最大绝对偏差约 7–8.6（参考量级 5.0–6.5，相对误差 ≈ 1.4），因此质量门禁
+（PSNR-Y ≥ 42.99 dB / SSIM-Y ≥ 0.9940）**未通过**，原生执行器没有任何可宣称的
+质量成绩。
 
-**当前阻塞点**：运行时在 LQ 投影阶段报告 `illegal memory access`。已定位到
-`Executor::lq_project`（`native/cuda/src/model.cu`）内的因果卷积流式帧映射 /
-im2col 索引；期间已修复三处已确认缺陷（权重包头尺寸不足导致索引区被覆盖、
-im2col 时间索引多减一次 kernel 偏移、卷积历史帧缓冲基址），仍有一处索引越界未定位。
-由于会话时间预算耗尽，该问题未完成闭环，**因此原生执行器没有任何可宣称的
-速度/显存/质量成绩**。
+已排除/待查项（按怀疑度排序）：
 
-### 8.3 已知缺陷清单（待修复）
+1. **DiT 自注意力**（`native/cuda/src/attn_dit.cu`）：窗口裁剪、时间 RoPE、
+   KV 槽路由、在线 softmax 的舍入次序都逐条对照过参考，但尚未用
+   「单层 hidden state」与参考逐元素比对锁定。
+2. **LQ 投影**：卷积 K 序 (tap,kh,kw,channel) 与权重重排已对齐；im2col 的
+   空间/时间偏移与参考的 `forward_streaming` 一致，但因果流的**帧映射**
+   （prefix 与 body 的 base/offset）仍需逐帧比对。
+3. **patch embedding / modulation / cross-attention**：均已按参考逐行核对，
+   仍可能有舍入次序差异。
 
-1. **LQ 投影越界**：卷积 1/2 的 im2col 时间索引与历史缓冲基址仍有越界（见 8.2）。
-2. **LQ 权重重排错误**：`tools/pack_weights.py` 中 conv1 的重排应为
-   `weight.permute(0,3,4,5,1).reshape(2048,-1)`（K 序 = tap,kh,kw,channel），
-   当前写法产生的是 `[3072,18432]` 而非 `[2048,27648]`；conv2 的 `[3072,73728]` 正确。
-3. **LQ 输入的 uint8 舍入顺序**：参考路径是「双线性放大 → uint8 舍入 → 归一化 →
-   pixel-unshuffle」；当前实现把归一化后的 BF16 直接送入反混洗，缺少 uint8 舍入，
-   需要保留一份放大后的 uint8 图像。
-4. **recycle 路径**：第 1 步之后的 recycle 应当取上一轮结果的末 2 个 latent
-   （BF16），当前实现误用了本轮 noise（FP32）。
-5. **注意力 kernel 的张量核化**：DiT/FlashDecoder 注意力目前用 FP32 FMA 实现
-   （寄存器内在线 softmax，语义与参考一致），尚未换成 mma 张量核。
+复现与诊断入口：
+
+```powershell
+# 构建
+powershell -File native\cuda\build.ps1 -Target recavsr_cuda
+# 生成权重包（会重建 9.7 GB 的包）
+python tools\pack_weights.py --checkpoint-dir <checkpoints> --out E:\ReCaVSR_minimax_01\pack\recavsr_b1.rcvspk
+# 运行 + 导出逐步 latent
+native\cuda\build\recavsr_cuda.exe --pack <pack> --input <raw rgb> --output <raw rgb> \
+    --frames 61 --width 320 --height 240 --dump-latents <dir>
+# 与参考逐步比对
+python tools\compare_latents.py --native <dir> --reference E:\ReCaVSR_minimax_01\reference\B1\latents
+```
+
+### 8.4 性能现状
+
+| 配置 | 稳态中位 | fps | 备注 |
+| --- | ---: | ---: | --- |
+| PyTorch BF16（统一基线，本次复测） | 9.218 s | 6.618 | 参考实现 |
+| 原生 CUDA 执行器（当前） | **22.61 s** | 2.698 | 数值未验收；注意力为 FP32 FMA 实现 |
+
+逐层实测（prefix 步，30 层）：
+
+| 子阶段 | 耗时/层 |
+| --- | ---: |
+| LayerNorm + 调制 | 1.1 ms |
+| 融合 QKV GEMM | 13.4 ms |
+| QK RMSNorm + 空间 RoPE | 0.8 ms |
+| **DiT 自注意力** | **226.0 ms** |
+| 输出投影 | 3.7 ms |
+| 交叉注意力 | 23.7 ms |
+| FFN | 36.9 ms |
+
+**瓶颈：DiT 自注意力（226 ms/层，占 74%）**。原因：当前注意力用 FP32 FMA 实现，
+每次访存都要做 bf16→fp32 转换并逐元素发射指令，指令吞吐受限。
+下一优化方向是把注意力换成 `mma.m16n8k16` 张量核 + `ldmatrix` 载入
+（QKᵀ 与 P·V 都走张量核，softmax 的行最大/行和通过 shared memory 往返），
+预计注意力可降到 10 ms 量级，整体可进入 5–6 s 区间。
 
 ---
 
@@ -223,21 +262,20 @@ im2col 时间索引多减一次 kernel 偏移、卷积历史帧缓冲基址）�
 
 | 任务 | 状态 | 说明 |
 | --- | --- | --- |
-| 阶段 1：ORT FP16 / ORT FP32 权重流式 / TensorRT FP16 / TensorRT FP32 复测 | **未完成** | 本机具备 TensorRT 11.1（含 sm120 resource）与 onnxruntime 1.25.1；脚本为基线自带的 `benchmarks/scripts/{export_onnx,bench_onnx,export_onnx_fp32_stream,bench_onnx_fp32,build_trt_engine,bench_trt}.py`，需大额磁盘（ONNX external data + engine）与较长构建时间。本次会话未执行。历史成绩（2026-12-17，基线提交内）：ORT FP16 15.828 s、ORT FP32-WS 91.655 s、TensorRT FP16 13.572 s、TensorRT FP32+WS 21.863 s；**这些是历史值，不是本次复测值**。 |
-| 阶段 2：原生 CUDA 执行器数值验收与性能优化 | **未完成** | 见 8.2/8.3。编译通过、数值未验收，故不提供任何速度/显存/质量结论。 |
-| 阶段 3：AMD 原生 Vulkan 执行器 | **未完成** | 未编写任何 Vulkan 源码。可行性结论（基于基线交接文档与本机实测）：transformer 权重 BF16 为 10.60 GB > RX 9060 XT 的 8 GB，**不量化或不做层间权重流式就必然 OOM**；推荐路线为 INT8（≈5.3 GB）+ FlashDecoder 常驻（BF16 115 MB）+ KV/工作区预留 ≤2 GB，并对 embedding / output / norm 层保持高精度。AMD 主机连通性已确认（`ssh win-6800xt` → `WIN9600XT`），本机无 Vulkan SDK/glslang，需先安装以编译 SPIR-V。 |
-| 阶段 4：Pareto 配置矩阵、最快/最低显存/均衡/质量优先四类配置 | **未完成** | 依赖上述两项完成。 |
-| 交付 ZIP `build/minimax-b1-win64.zip` | **未完成** | 依赖上述两项完成。 |
-| Git 提交与推送 | 见第 11 节 | 源码、脚本、文档、任务记录按清单提交，未提交任何大文件。 |
+| 阶段 1：ORT FP16 / ORT FP32 权重流式 / TensorRT FP16 / TensorRT FP32 复测 | **未完成** | 本机具备 TensorRT 11.1（含 sm120 resource）与 onnxruntime 1.25.1；脚本为基线自带的 `benchmarks/scripts/{export_onnx,bench_onnx,export_onnx_fp32_stream,bench_onnx_fp32,build_trt_engine,bench_trt}.py`，需大额磁盘与较长构建时间。本次会话未执行。历史成绩（2026-12-17，基线提交内）：ORT FP16 15.828 s、ORT FP32-WS 91.655 s、TensorRT FP16 13.572 s、TensorRT FP32+WS 21.863 s；**这些是历史值，不是本次复测值**。 |
+| 阶段 2：原生 CUDA 执行器数值验收与性能优化 | **部分完成** | 越界已修复、流水线可端到端跑完（22.61 s），但 DiT 数值仍与参考不符（见 8.3），质量门禁未通过。 |
+| 阶段 3：AMD 原生 Vulkan 执行器 | **未完成** | 未编写 Vulkan 源码。可行性结论：transformer 权重 BF16 为 10.60 GB > RX 9060 XT 的 8 GB，**不量化或不做层间权重流式就必然 OOM**；推荐 INT8（≈5.3 GB）+ FlashDecoder 常驻（BF16 115 MB）+ KV/工作区预留 ≤2 GB，并对 embedding / output / norm 层保持高精度。AMD 主机连通性已确认（`ssh win-6800xt` → `WIN9600XT`）；本机无 Vulkan SDK/glslang，需先安装以编译 SPIR-V。 |
+| 阶段 4：Pareto 配置矩阵、最快/最低显存/均衡/质量优先四类配置 | **未完成** | 依赖上面两项完成。 |
+| 交付 ZIP `build/minimax-b1-win64.zip` | **未完成** | 依赖上面两项完成。 |
+| Git 提交与推送 | 见第 11 节 | 源码、脚本、文档按清单提交，未提交任何大文件。 |
 
 ### 剩余瓶颈分析（基于已完成的实测）
 
-* PyTorch 基线 9.218 s 对应约 236 TFLOP 的理论计算量（DiT 168.6 TFLOP + FlashDecoder
-  36.8 TFLOP + LQ 投影 25.8 TFLOP + 注意力 ≈5 TFLOP），有效算力约 25.6 TFLOP/s，
-  约为 RTX 5060 Ti BF16 峰值（36 SM × 2.632 GHz × 512 FLOP/cycle ≈ 48.5 TFLOP/s）的 53%。
-* 自写 GEMM 已达 24–32 TFLOP/s，与 cuBLAS 同级，说明线性层不是主要瓶颈；
-  剩余空间在注意力（当前 FP32 FMA 实现）、LQ 卷积（隐式 GEMM 的 im2col 搬运）
-  与访存重叠。
-* 主要优化方向（已定位、未实施）：注意力改用 mma 张量核 + ldmatrix 以降低 shared
-  流量；GEMM 引入 ldmatrix 与更深预取；CUDA Graph 捕获 prefix/body 两种形状；
-  KV 槽位与权重分页以降低显存；FP8/INT8 量化仅在 AMD 8 GB 路线上评估。
+* PyTorch 基线 9.218 s 对应约 236 TFLOP 的理论计算量（DiT 168.6 TFLOP +
+  FlashDecoder 36.8 TFLOP + LQ 投影 25.8 TFLOP + 注意力 ≈5 TFLOP），
+  有效算力约 25.6 TFLOP/s，约为 RTX 5060 Ti BF16 峰值（36 SM × 2.632 GHz ×
+  512 FLOP/cycle ≈ 48.5 TFLOP/s）的 53%。
+* 自写 GEMM 已达 24–32 TFLOP/s，与 cuBLAS 同级 → **线性层不是瓶颈**。
+* 瓶颈是注意力（FFMA 实现）与 LQ 卷积的 im2col 搬运。
+* 已定位的下一步：注意力改张量核（预计 −200 ms/层）、GEMM 引入 ldmatrix、
+  CUDA Graph 捕获 prefix/body 两种形状、权重分页以进一步降显存。

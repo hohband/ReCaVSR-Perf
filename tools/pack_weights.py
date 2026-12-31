@@ -274,12 +274,10 @@ def main() -> None:
     writer.add_tensor("dit.lq.conv2.weight", model.lq_proj.conv2.weight)
     writer.add_tensor("dit.lq.conv2.bias", model.lq_proj.conv2.bias)
     # Repacked for the implicit GEMM: K order (tap, kh, kw, channel).
-    conv1_gemm = (
-        model.lq_proj.conv1.weight.permute(2, 3, 4, 1, 0).reshape(-1, 3072).t().contiguous()
-    )
-    conv2_gemm = (
-        model.lq_proj.conv2.weight.permute(2, 3, 4, 1, 0).reshape(-1, 3072).t().contiguous()
-    )
+    # K order = (tap, kh, kw, channel); channel is already (c, ph, pw) ordered.
+    # weight shape: [out, channel, tap, kh, kw] -> K order (tap, kh, kw, channel)
+    conv1_gemm = model.lq_proj.conv1.weight.permute(0, 2, 3, 4, 1).reshape(2048, -1).contiguous()
+    conv2_gemm = model.lq_proj.conv2.weight.permute(0, 2, 3, 4, 1).reshape(3072, -1).contiguous()
     writer.add_tensor("dit.lq.conv1.weight_gemm", conv1_gemm)
     writer.add_tensor("dit.lq.conv2.weight_gemm", conv2_gemm)
     writer.add_tensor("dit.lq.norm1.weight", model.lq_proj.norm1.weight.flatten())
