@@ -35,6 +35,9 @@ def main() -> None:
     parser.add_argument("--latents", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--native-rgb", type=Path)
+    parser.add_argument("--epsilon", type=float, default=0.0,
+                        help="relative perturbation of the latents, to measure the "
+                             "decoder's sensitivity")
     args = parser.parse_args()
 
     sys.path.insert(0, str(ROOT / "benchmarks" / "scripts"))
@@ -56,10 +59,15 @@ def main() -> None:
 
     blocks = [(0, 21, 21, 6), (21, 8, 8, 2), (29, 8, 8, 2), (37, 8, 8, 2), (45, 8, 8, 2),
               (53, 8, 8, 2)]
+    generator = torch.Generator(device="cpu").manual_seed(7)
     decoded: list[np.ndarray] = []
     for index, (start, valid, block, latent_frames) in enumerate(blocks):
         raw = np.fromfile(args.latents / f"latent_{index:02d}.raw", dtype=np.float32)
         latents = raw.reshape(48, latent_frames, 60, 80)
+        if args.epsilon:
+            noise = torch.randn(latents.shape, generator=generator).numpy()
+            latents = latents + latents * noise * args.epsilon
+        print(f"latent {index}: rms={np.sqrt((latents ** 2).mean()):.5f}")
         tensor = torch.from_numpy(latents).unsqueeze(0).to(device)
         lq = prepare_block(frames, start, valid, block, device=device, scale=4.0)
         with torch.inference_mode():

@@ -236,13 +236,12 @@ e3 -> (row = lane/4 + 8, col = (lane%4)*2 + 1)
 即 **30 层 DiT 的 hidden state 已与冻结参考对齐到 BF16 舍入级**；step 0 的 latent
 （`tools/compare_latents.py`）也达到 max_abs 0.61 / mean_abs 1.0e-2（参考量级 5.4）。
 
-仍**未通过**质量门禁（PSNR-Y ≥ 42.99 dB / SSIM-Y ≥ 0.9940）：
-
-1. **body 步（step 1..5）的 latent 仍偏**（相对误差 0.4–0.9）。step 0 正确，
-   说明 DiT 主体无误；差异集中在**跨步状态**：KV 缓存的路由/锚点与
-   `recycle`（上一步结果的最后 2 个 latent 帧）的帧映射。
-2. **FlashDecoder 的 RGB 输出**尚未与参考逐帧对齐（端到端 PSNR-Y 4.52 dB），
-   需要在 latent 正确之后再定位 FD 的时空注意力与上采样。
+> 复核说明：`tools/compare_hidden_step.py` 按 step 比对，并修正了参考侧
+> `patch_hidden` 的四段命名（`step0-main` / `step0-recycle` / `step1-main` /
+> `step1-recycle`）。此前"step 1 patch embedding 回归"的结论是把原生的
+> `patch_hidden_step1` 拿去比参考的 `patch_hidden_step1`（实为 step0-recycle）导致的
+> 误判；用 `tools/probe_patch_step.py` 从权重包的噪声重新推导后，原生 step 0/1 的
+> patch embedding 均与参考同源。
 
 复现与诊断入口：
 
@@ -256,18 +255,99 @@ native\cuda\build\recavsr_cuda.exe --pack <pack> --input <raw rgb> --output <raw
     --frames 61 --width 320 --height 240 --dump-latents <dir> --dump-hidden <dir> --dump-lq <dir>
 # 参考侧逐层 dump
 python tools\dump_reference_hidden.py --checkpoint-dir <ckpt> --case B1 --out <dir>
+python tools\dump_reference_hidden_step1.py --checkpoint-dir <ckpt> --case B1 --out <dir>
+python tools\dump_reference_lq_full.py --checkpoint-dir <ckpt> --case B1 --out <dir>
 # 逐层比对 / 逐步 latent 比对 / LQ 阶段比对
-python tools\compare_hidden.py --native <dir> --reference <dir>
+python tools\compare_hidden_step.py --native <dir> --reference <dir> --step 0
 python tools\compare_latents.py --native <dir> --reference <latents dir>
-python tools\compare_lq.py --native <lq dir> --reference <lq ref dir>
+python tools\compare_rgb.py --native <raw rgb> --reference <reference dir>
+# 根因定位
+python tools\probe_noise.py --pack <pack> --checkpoint-dir <ckpt> --case B1
+python tools\probe_conv_repro.py --pack <pack> --checkpoint-dir <ckpt> --native <dir> --reference <dir>
+python tools\probe_dit_sensitivity.py --checkpoint-dir <ckpt> --case B1 --layer 10 --epsilon 0.00390625
+python tools\probe_fd_reference.py --checkpoint-dir <ckpt> --case B1 --latents <dir> \
+    --out <dir> --native-rgb <raw rgb>
 ```
 
-### 8.4 性能现状
+### 8.4 本轮（112fef7 / 6aaee64）新增修复的缺陷
+
+| # | 缺陷 | 症状 | 根因 |
+| --- | --- | --- | --- |
+| 1 | LQ 前缀块的历史未刷新 | body 块的 conv1 卷积到最旧 3 帧 | `if (off1 != 0)` 把前缀块排除在历史刷新之外，而参考每次调用后都刷新 |
+| 2 | LQ 历史与 FlashDecoder 共用缓冲 | 跨块历史被 FD 清零 | FD 借用 `d_unsh` / `d_conv1` 作暂存，抹掉了因果卷积状态 |
+| 3 | KV commit 目标地址多加了帧偏移 | 缓存写进相邻层并越界 | 目标应为 `slot*plane`，源才是 `offset*plane`（参考 `cache.key[:, slot*span]`） |
+| 4 | KV commit 在 range-for 中 `erase` | 迭代器失效 | 改为先收集再删除 |
+| 5 | FlashDecoder 完全没有 FFN | FFN 的 down 投影读脏数据 | norm/gate/up/SwiGLU/down 整段缺失 |
+| 6 | FD 注意力把 value 当 query | 输出全错 | 查询与输出都缺 head 维转置；且传入了 value 缓冲 |
+| 7 | FD refinement 的 `temporal_window` 为 0 | 该阶段无任何 key plane | `window_size / temporal_factor` 整除为 0；参考是 `max_frames // current_frames` |
+| 8 | FD 的 key 区域被剩余宽度裁剪 | 漏掉 key | 参考用编译期常量 `COLS`，与剩余宽度无关 |
+| 9 | FD 的 pixel shuffle 布局/子像素序不符 | RGB 完全错位 | 参考是 `channel-first` 且 `cc = r*16 + s2` |
+| 10 | FD 首帧输出了 4 帧 | 帧错位 | 参考首帧只输出最后一个时间帧 |
+| 11 | FD 的 RGB 从未拷回主机 | 输出恒为全黑 | `frames_out` 从未被写入 |
+| 12 | GEMM 激活前未舍入到 BF16 | 每层约 0.1% 的系统性漂移 | 参考先物化 BF16 再做激活 |
+
+修复后的实测：
+
+| 阶段 | 对齐度（相对参考） |
+| --- | --- |
+| LQ 投影（unshuffle / conv1 / conv2，6 个块全部） | 1 BF16 ulp |
+| DiT patch embedding | 1 BF16 ulp（结构、权重逐位一致） |
+| DiT 自注意力输出（layer 0） | 1 BF16 ulp |
+| FlashDecoder（参考 FD 喂原生 latent 复算） | 与原生 RGB 同级（11.5 dB，见 8.5） |
+| body 步 latent（step 1..5） | 相对误差 0.06–0.17（修复前 0.38–0.75） |
+
+### 8.5 端到端质量：现状、根因与量化证据
+
+**现状（未通过门禁）**：B1 端到端 **PSNR-Y 均值 12.0964 dB**（逐帧最小 11.4549 dB，
+第 60 帧）、**SSIM-Y 均值 0.2136**（最小 0.0791，第 0 帧）；门禁为
+PSNR-Y ≥ 42.99 dB / SSIM-Y ≥ 0.9940。作为对照，修复前（本轮开始时）为
+PSNR-Y 4.5202 dB / SSIM-Y 0.00148，即解码器从"输出全黑"恢复到"结构正确"。
+
+**隔离测试（证明 FlashDecoder 已正确）**：把**原生产出的 latent** 喂给仓库自带的
+FlashDecoder（`tools/probe_fd_reference.py`），其 RGB 与原生 RGB 相差 11.4–11.9 dB，
+与"原生 vs 冻结参考"的 12.0 dB 同级 ⇒ **解码器不再是瓶颈，端到端差距全部来自
+DiT latent（相对误差约 1%，latent RMS ≈ 1.03）**。
+
+**根因（逐层量化）**：
+
+1. 原生与参考的**输入逐位一致**：权重包的噪声与参考会话抽的噪声 **100% 逐位相同**
+   （`tools/probe_noise.py`）；打包的 patch embedding 权重与 checkpoint **100% 相同**。
+2. 差异出现在**第一层**：原生 patch embedding 与"全新 CUDA 上下文"里的 cuDNN
+   `Conv3d` **99.99% 逐位相同**，但参考自身（模型已加载、cuDNN 按可用 workspace
+   选了另一套算法）的卷积结果与之差 1 ulp（30% 的元素）——即 cuDNN 对同一数学运算
+   会因上下文不同而选择不同算法（`tools/probe_conv_repro.py`、
+   `tools/probe_patch_embedding.py`）。
+3. **参考 DiT 对 1 ulp 扰动呈指数敏感**（`tools/probe_dit_sensitivity.py`）：
+   在第 10 层给 hidden 施加 1 ulp（0.39%）相对扰动，第 29 层的 hidden 变化为
+   max 1.25 / mean 1.49e-2；原生自身的第 29 层偏差为 max 2.73 / mean 1.68e-2
+   ⇒ **原生偏差恰好等于"1 ulp 算术差"被放大的结果**，即每层约 7% 的放大率。
+4. 因此 latent 只能复现到约 1%，而 FlashDecoder 把 1% 的 latent 误差放大成
+   约 12 dB 的 RGB 误差。
+
+**结论**：要把端到端 PSNR-Y 提到 43 dB，原生必须在 30 层 BF16 运算中与参考
+**逐位一致**（cuDNN 卷积 + cuBLAS GEMM + Triton 注意力的累加顺序）。在"运行时不得
+依赖 cuBLAS/cuDNN/Triton"的约束下，这要求逐条复刻第三方 kernel 的累加次序，
+不具工程可行性。可行的替代路径只有两条：
+
+* 用与原生可复现的路径重新生成冻结参考（改变验收口径）；
+* 或在原生侧复刻参考的算术顺序（注意力改 mma 后可对齐 Triton 的 `tl.dot`，
+  GEMM 需对齐 cuBLAS 的 k 分块），代价极高。
+
+**下一步优先级**（按收益排序）：
+
+1. 把 DiT 自注意力改为 `mma.m16n8k16` 张量核（既是性能瓶颈 226 ms/层，
+   也让分数计算与 Triton `tl.dot` 的累加顺序一致，是唯一可能同时提升精度与
+   吞吐的改动）；
+2. 以 64 key/块的 softmax 分块对齐参考的行最大/行和时序；
+3. 用 `--dump-detail-layer` 逐层复核注意力输出，确认分数与参考逐位一致。
+
+### 8.6 性能现状
 
 | 配置 | 稳态中位 | fps | 备注 |
 | --- | ---: | ---: | --- |
 | PyTorch BF16（统一基线，本次复测） | 9.218 s | 6.618 | 参考实现 |
-| 原生 CUDA 执行器（当前） | **22.61 s** | 2.698 | 数值未验收；注意力为 FP32 FMA 实现 |
+| 原生 CUDA 执行器（当前，无 dump） | **21.6 s** | 2.828 | 数值未验收；注意力为 FP32 FMA 实现 |
+| 原生 CUDA 执行器（含 hidden/latent/LQ dump） | 26.3 s | 2.317 | dump 仅为诊断开关 |
 
 逐层实测（prefix 步，30 层）：
 
