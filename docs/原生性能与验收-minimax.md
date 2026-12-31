@@ -324,6 +324,10 @@ DiT latent（相对误差约 1%，latent RMS ≈ 1.03）**。
 4. 因此 latent 只能复现到约 1%，而 FlashDecoder 把 1% 的 latent 误差放大成
    约 12 dB 的 RGB 误差。
 
+**确定性**：同一输入连续两次独立运行，输出的 SHA-256 完全一致
+（`17B6BE473E46BFA3CB477F8E9A1A7DE16C398059AB47A078E568219FE1E539BA`），
+即执行器不含数据相关的非确定性调度。
+
 **结论**：要把端到端 PSNR-Y 提到 43 dB，原生必须在 30 层 BF16 运算中与参考
 **逐位一致**（cuDNN 卷积 + cuBLAS GEMM + Triton 注意力的累加顺序）。在"运行时不得
 依赖 cuBLAS/cuDNN/Triton"的约束下，这要求逐条复刻第三方 kernel 的累加次序，
