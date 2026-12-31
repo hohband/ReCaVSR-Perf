@@ -86,7 +86,9 @@ __global__ __launch_bounds__(kThreads) void attn_dit_kernel(
     const int pair_base = i >> 1;
 #pragma unroll
     for (int e = 0; e < 4; ++e) {
-      const int pair = pair_base + (e >> 1);
+      // The rotary pair index is global over the head dimension: the second
+      // half of the head starts at pair dim/4.
+      const int pair = pair_base + (e >> 1) + dim_half * (half_dim / 2);
       float v = bf16_at(vals + e);
       if (pair < rope_pairs) {
         const float c = tcos[(size_t)tpos * rope_pairs + pair];
@@ -96,7 +98,8 @@ __global__ __launch_bounds__(kThreads) void attn_dit_kernel(
         const float odd = (e & 1) ? v : other;
         v = (e & 1) ? (even * s + odd * c) : (even * c - odd * s);
       }
-      q_reg[i + e] = v;
+      // The reference rounds the rotated query back to BF16 before the dot.
+      q_reg[i + e] = __float2bfloat16(v);
     }
   }
 
@@ -129,7 +132,9 @@ __global__ __launch_bounds__(kThreads) void attn_dit_kernel(
       src_k = ck + (size_t)f * tokens_per_latent * head_stride + (size_t)head * dim;
       src_v = cv + (size_t)f * tokens_per_latent * head_stride + (size_t)head * dim;
     }
-    const int plane_base = slot * tokens_per_latent;
+    // src_k / src_v already point at the first token of the plane, so the row
+    // index inside the plane is the spatial offset only.
+    const int plane_base = 0;
 
     for (int tile = 0; tile * kKeyTile < block_keys; ++tile) {
       const int tile_key0 = tile * kKeyTile;
@@ -211,12 +216,14 @@ __global__ __launch_bounds__(kThreads) void attn_dit_kernel(
         const float safe_max = (next_max == -INFINITY) ? 0.f : next_max;
         const float correction = exp2f(running_max - safe_max);
         const float prob = exp2f(score - safe_max);
+        // The reference casts the probability to BF16 before the value dot.
+        const float prob_bf16 = __bfloat162float(__float2bfloat16(prob));
         running_sum = running_sum * correction + prob;
         running_max = next_max;
         if (allowed) {
 #pragma unroll
           for (int d = 0; d < 64; ++d) {
-            acc[d] = acc[d] * correction + prob * bf16_at(sV[j] + dim_half * half_dim + d);
+            acc[d] = acc[d] * correction + prob_bf16 * bf16_at(sV[j] + dim_half * half_dim + d);
           }
         }
       }
@@ -225,11 +232,17 @@ __global__ __launch_bounds__(kThreads) void attn_dit_kernel(
   }
 
   const float denom = fmaxf(running_sum, 1e-20f);
-  __nv_bfloat16* out_ptr =
-      out + (size_t)qtoken * head_stride + (size_t)head * dim + dim_half * half_dim;
+  // The tile grid covers whole 4x8 tiles, so the last row and column tiles
+  // contain queries outside the token grid.  Their token index would alias the
+  // first rows of the next latent frame, so they must not write any output.
+  const bool good_q = (frame_local < frames) && (qy < height) && (qx < width);
+  if (good_q) {
+    __nv_bfloat16* out_ptr =
+        out + (size_t)qtoken * head_stride + (size_t)head * dim + dim_half * half_dim;
 #pragma unroll
-  for (int d = 0; d < 64; ++d) {
-    out_ptr[d] = __float2bfloat16(acc[d] / denom);
+    for (int d = 0; d < 64; ++d) {
+      out_ptr[d] = __float2bfloat16(acc[d] / denom);
+    }
   }
 }
 

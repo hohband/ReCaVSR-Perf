@@ -53,7 +53,8 @@ void write_file(const std::string& path, const void* data, size_t bytes) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string pack_path, input_path, output_path, json_path, latent_dump;
+  std::string pack_path, input_path, output_path, json_path, latent_dump, hidden_dump, lq_dump;
+  int hidden_layers = 4;
   int frames = 61, width = 320, height = 240, warmup = 1, runs = 3;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -63,6 +64,9 @@ int main(int argc, char** argv) {
     else if (a == "--output") output_path = next();
     else if (a == "--json") json_path = next();
     else if (a == "--dump-latents") latent_dump = next();
+    else if (a == "--dump-hidden") hidden_dump = next();
+    else if (a == "--dump-hidden-layers") hidden_layers = std::atoi(next().c_str());
+    else if (a == "--dump-lq") lq_dump = next();
     else if (a == "--frames") frames = std::atoi(next().c_str());
     else if (a == "--width") width = std::atoi(next().c_str());
     else if (a == "--height") height = std::atoi(next().c_str());
@@ -86,6 +90,14 @@ int main(int argc, char** argv) {
   if (!latent_dump.empty()) {
     exec.set_latent_dump(latent_dump);
     ::CreateDirectoryA(latent_dump.c_str(), nullptr);
+  }
+  if (!hidden_dump.empty()) {
+    exec.set_hidden_dump(hidden_dump, hidden_layers);
+    ::CreateDirectoryA(hidden_dump.c_str(), nullptr);
+  }
+  if (!lq_dump.empty()) {
+    exec.set_lq_dump(lq_dump);
+    ::CreateDirectoryA(lq_dump.c_str(), nullptr);
   }
   const int out_h = exec.out_h();
   const int out_w = exec.out_w();

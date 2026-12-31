@@ -50,6 +50,22 @@ RCSR_HOST_DEVICE inline float bf16_to_float(uint16_t value) {
 #endif
 }
 
+// Rounds a float to bfloat16 precision and returns it as a float.  Use this
+// instead of bf16_to_float(__float2bfloat16(x)): the latter converts the
+// *value* to uint16_t and therefore truncates it instead of keeping the bits.
+RCSR_HOST_DEVICE inline float bf16_round_to_float(float value) {
+#if defined(__CUDA_ARCH__)
+  return __bfloat162float(__float2bfloat16(value));
+#else
+  uint32_t bits;
+  std::memcpy(&bits, &value, sizeof(bits));
+  const uint32_t lsb = (bits >> 16) & 1u;
+  const uint32_t rounded = bits + 0x7fffu + lsb;
+  const uint16_t half = static_cast<uint16_t>(rounded >> 16);
+  return bf16_to_float(half);
+#endif
+}
+
 // torch.nn.GELU(approximate="tanh") evaluated in FP32, matching the PyTorch
 // CUDA kernel (opmath float, tanhf).
 RCSR_HOST_DEVICE inline float gelu_tanh(float x) {

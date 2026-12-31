@@ -125,14 +125,14 @@ __global__ void scale_shift_bf16_kernel(const float* __restrict__ x,
 
 // residual = (hidden.float() + x * gate).to(BF16)
 __global__ void residual_gate_kernel(const __nv_bfloat16* __restrict__ hidden,
-                                     const float* __restrict__ x,
+                                     const __nv_bfloat16* __restrict__ x,
                                      const float* __restrict__ gate,
                                      __nv_bfloat16* __restrict__ out, int M, int N) {
   const int idx = blockIdx.x * blockDim.x + threadIdx.x;
   if (idx >= M * N) return;
   const int col = idx % N;
   const float h = bf16_at(hidden + idx);
-  out[idx] = __float2bfloat16(h + x[idx] * gate[col]);
+  out[idx] = __float2bfloat16(h + bf16_at(x + idx) * gate[col]);
 }
 
 // residual = hidden + x  (BF16 addition, used by the cross attention branch)
@@ -193,13 +193,16 @@ __global__ void split_rope_kernel(
     const int i0 = p * 2;
     const int i1 = i0 + 1;
 
-    const float qe = bf16_at(q_src + i0) * inv_q * bf16_at(norm_q + i0);
-    const float qo = bf16_at(q_src + i1) * inv_q * bf16_at(norm_q + i1);
-    const float ke = bf16_at(k_src + i0) * inv_k * bf16_at(norm_k + i0);
-    const float ko = bf16_at(k_src + i1) * inv_k * bf16_at(norm_k + i1);
+    // The reference rounds the RMS-norm output to BF16 before the rotary.
+    const float qe = bf16_round_to_float(bf16_at(q_src + i0) * inv_q * bf16_at(norm_q + i0));
+    const float qo = bf16_round_to_float(bf16_at(q_src + i1) * inv_q * bf16_at(norm_q + i1));
+    const float ke = bf16_round_to_float(bf16_at(k_src + i0) * inv_k * bf16_at(norm_k + i0));
+    const float ko = bf16_round_to_float(bf16_at(k_src + i1) * inv_k * bf16_at(norm_k + i1));
 
-    const float c = cos_row[i0];
-    const float s = sin_row[i0];
+    // The rotary table holds one entry per head dimension, so the index has to
+    // be taken inside the head.
+    const float c = cos_row[i0 % dim];
+    const float s = sin_row[i0 % dim];
     q_out[(size_t)token * total + i0] = __float2bfloat16(qe * c - qo * s);
     q_out[(size_t)token * total + i1] = __float2bfloat16(qe * s + qo * c);
     k_out[(size_t)token * total + i0] = __float2bfloat16(ke * c - ko * s);
@@ -258,7 +261,7 @@ void residual_gate_bf16(const void* hidden, const void* x, const void* gate, voi
   const int threads = 256;
   const int blocks = (total + threads - 1) / threads;
   residual_gate_kernel<<<blocks, threads, 0, stream>>>(
-      reinterpret_cast<const __nv_bfloat16*>(hidden), reinterpret_cast<const float*>(x),
+      reinterpret_cast<const __nv_bfloat16*>(hidden), reinterpret_cast<const __nv_bfloat16*>(x),
       reinterpret_cast<const float*>(gate), reinterpret_cast<__nv_bfloat16*>(out), M, N);
 }
 

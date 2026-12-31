@@ -186,6 +186,10 @@ e3 -> (row = lane/4 + 8, col = (lane%4)*2 + 1)
 
 ### 8.2 本轮修复的缺陷（全部已定位并修复）
 
+第一轮（LQ 越界与 FlashDecoder 死锁）见下表；本轮用 `--dump-hidden` 逐层比对
+继续定位并修复了 **12 项**新缺陷，覆盖「patch embedding → LQ 条件 → recycle →
+30 层 DiT → 输出投影」整条链路。
+
 | # | 缺陷 | 症状 | 修复 |
 | --- | --- | --- | --- |
 | 1 | `rgb_to_lq_kernel` 收到**主机指针** | 设备端解引用主机地址 → `illegal memory access` | 先 `cudaMemcpy` 到设备缓冲再执行 kernel |
@@ -198,24 +202,47 @@ e3 -> (row = lane/4 + 8, col = (lane%4)*2 + 1)
 | 8 | FlashDecoder 的 KV head 偏移用了**可见平面数**而非物理帧数 | 读错缓存 | 传入 `cache_frames` |
 | 9 | FlashDecoder 注意力 key 装载只由 **warp 0** 承担 | 串行化 | 4 个 warp 各装 1/4 |
 | 10 | 首个 latent 帧的 LR 未按参考**扩展成 4 帧** | early 投影缺一组 | 复制首帧 3 次 |
+| 11 | `patch_im2col_kernel` 把源当作 `[T][C][H][W]` 寻址 | 实际是 `[C][T][H][W]`，每个 token 取到错误的帧 | 索引改为 `(c*frames + t)`，并显式传入帧数 |
+| 12 | `final_kernel` / `recycle_kernel` 的 latent 缓冲按 `[F][C][H][W]` 寻址 | 与参考的 `[C][F][H][W]` 不一致 | 统一为通道优先 |
+| 13 | 首个 DiT 步**缺少** `sr_proj(patch_embedding(recycle))` | 参考对零 recycle 也加一项常数偏置 | 首步用清零 recycle 走同一条路径 |
+| 14 | 输出调制只用了 `scale_shift_table`，**缺 `+ temb`** | 输出投影整体偏移 | 打包时把 `temb` 折进 `dit.out_scale_shift`，并修正 shift/scale 行号 |
+| 15 | conv2 的 im2col 把**输出网格**与**源网格**混用 | conv2 的 30×40 输出被当成 60×80 | im2col 拆分 `out_w/out_h` 与 `src_w/src_h` |
+| 16 | conv1/conv2 的 im2col **每块都从第 0 行开始** | 除首块外所有块重复计算前 512 行 | im2col 增加行偏移参数 |
+| 17 | `bf16_to_float(__float2bfloat16(x))` 会先转成 **float 再截断成 uint16** | 归一化结果变成 ~1e-39 的非正规数 | 新增 `bf16_round_to_float()` 保持位模式 |
+| 18 | `residual_gate_kernel` 的 `x` 声明为 `const float*`，实际是 BF16 数据 | 残差项读成垃圾小值，注意力分支被抹掉 | 改为 `const __nv_bfloat16*` |
+| 19 | 注意力查询端的时序 RoPE **pair 索引**少了半个 head 的偏移 | head 后半段的旋转全部错位 | pair 索引加上 `dim_half * (dim/4)` |
+| 20 | 注意力 tile 网格尾部的**无效查询**仍写输出 | 它们的 token 索引与下一帧前两行重名 → 两个 block 竞争写同一地址 | 按 `good_q`（参考同款）跳过无效查询 |
+| 21 | 注意力 **plane 偏移**被加了两次（`src_k` 与 `plane_base`） | 第 1 个 plane 之后读到越界数据 | `plane_base` 只保留平面内偏移 |
+| 22 | `sr_proj` GEMM **原地**（A 与 C 同一缓冲） | epilogue 写入与尚未完成的 `cp.async` 读竞争 → 结果不确定 | 改写到独立缓冲 |
 
-### 8.3 当前阻塞点（端到端质量验收未通过）
+### 8.3 逐层比对结果与当前阻塞点
 
-流水线已可完整跑完 61 帧，但 **DiT 数值仍与冻结参考不符**：逐步 latent 的
-最大绝对偏差约 7–8.6（参考量级 5.0–6.5，相对误差 ≈ 1.4），因此质量门禁
-（PSNR-Y ≥ 42.99 dB / SSIM-Y ≥ 0.9940）**未通过**，原生执行器没有任何可宣称的
-质量成绩。
+新增 `--dump-hidden <dir>` / `--dump-hidden-layers <N>` / `--dump-lq <dir>` 开关，
+原生执行器把 DiT 的 hidden state（BF16）在**进入第 0 层之前**以及**每层之后**逐层
+落盘；参考侧用 `tools/dump_reference_hidden.py`（包装 `PreparedBlock.forward`、
+`patch_embedding`、`lq_proj.forward_streaming`）导出完全同布局的原始字节；
+`tools/compare_hidden.py` 按因果顺序逐元素比对。
 
-已排除/待查项（按怀疑度排序）：
+修复后（step 0，61 帧 B1）：
 
-1. **DiT 自注意力**（`native/cuda/src/attn_dit.cu`）：窗口裁剪、时间 RoPE、
-   KV 槽路由、在线 softmax 的舍入次序都逐条对照过参考，但尚未用
-   「单层 hidden state」与参考逐元素比对锁定。
-2. **LQ 投影**：卷积 K 序 (tap,kh,kw,channel) 与权重重排已对齐；im2col 的
-   空间/时间偏移与参考的 `forward_streaming` 一致，但因果流的**帧映射**
-   （prefix 与 body 的 base/offset）仍需逐帧比对。
-3. **patch embedding / modulation / cross-attention**：均已按参考逐行核对，
-   仍可能有舍入次序差异。
+| 张量 | max_abs | ref 量级 | 相对偏差 |
+| --- | --- | --- | --- |
+| `patch_hidden` | 3.1e-2 | 6.44 | 4.9e-3 |
+| `lqcond` | 3.9e-2 | 4.34 | 9.1e-3 |
+| `hidden_in` | 6.3e-2 | 7.94 | 7.9e-3 |
+| `hidden_out_00` | 5.0e-1 | 98.5 | 5.1e-3 |
+| `hidden_out_29` | 2.7 | 89.5 | 3.0e-2 |
+
+即 **30 层 DiT 的 hidden state 已与冻结参考对齐到 BF16 舍入级**；step 0 的 latent
+（`tools/compare_latents.py`）也达到 max_abs 0.61 / mean_abs 1.0e-2（参考量级 5.4）。
+
+仍**未通过**质量门禁（PSNR-Y ≥ 42.99 dB / SSIM-Y ≥ 0.9940）：
+
+1. **body 步（step 1..5）的 latent 仍偏**（相对误差 0.4–0.9）。step 0 正确，
+   说明 DiT 主体无误；差异集中在**跨步状态**：KV 缓存的路由/锚点与
+   `recycle`（上一步结果的最后 2 个 latent 帧）的帧映射。
+2. **FlashDecoder 的 RGB 输出**尚未与参考逐帧对齐（端到端 PSNR-Y 4.52 dB），
+   需要在 latent 正确之后再定位 FD 的时空注意力与上采样。
 
 复现与诊断入口：
 
@@ -224,11 +251,15 @@ e3 -> (row = lane/4 + 8, col = (lane%4)*2 + 1)
 powershell -File native\cuda\build.ps1 -Target recavsr_cuda
 # 生成权重包（会重建 9.7 GB 的包）
 python tools\pack_weights.py --checkpoint-dir <checkpoints> --out E:\ReCaVSR_minimax_01\pack\recavsr_b1.rcvspk
-# 运行 + 导出逐步 latent
+# 运行 + 导出逐层 hidden / 逐步 latent / LQ 中间量
 native\cuda\build\recavsr_cuda.exe --pack <pack> --input <raw rgb> --output <raw rgb> \
-    --frames 61 --width 320 --height 240 --dump-latents <dir>
-# 与参考逐步比对
-python tools\compare_latents.py --native <dir> --reference E:\ReCaVSR_minimax_01\reference\B1\latents
+    --frames 61 --width 320 --height 240 --dump-latents <dir> --dump-hidden <dir> --dump-lq <dir>
+# 参考侧逐层 dump
+python tools\dump_reference_hidden.py --checkpoint-dir <ckpt> --case B1 --out <dir>
+# 逐层比对 / 逐步 latent 比对 / LQ 阶段比对
+python tools\compare_hidden.py --native <dir> --reference <dir>
+python tools\compare_latents.py --native <dir> --reference <latents dir>
+python tools\compare_lq.py --native <lq dir> --reference <lq ref dir>
 ```
 
 ### 8.4 性能现状

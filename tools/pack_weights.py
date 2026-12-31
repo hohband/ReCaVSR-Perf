@@ -11,6 +11,7 @@ Offline transformations performed here (all disclosed in the final report):
   * fused self-attention QKV projection (three [3072,3072] matrices -> one [9216,3072])
   * cross-attention KV pre-computed from the fixed prompt embedding
   * per-layer modulation (scale_shift_table + timestep projection) in FP32
+  * the output normalisation modulation (scale_shift_table + temb) in BF16
   * rolling RoPE tables (spatial + temporal) for the DiT
   * 3D-RoPE tables (temporal / height / width) for the FlashDecoder
   * FlashDecoder master FP32 weights converted to BF16 (matches the PyTorch
@@ -244,7 +245,6 @@ def main() -> None:
         "rope_window_latents": ROPE_WINDOW_LATENTS,
         "seed": args.seed,
         "timestep": 1000,
-        "eps": model.config.eps,
         "lq_hidden1": model.config.lq_proj_hidden_dim1,
         "lq_hidden2": model.config.lq_proj_hidden_dim2,
         "fd_depth": 12,
@@ -264,11 +264,23 @@ def main() -> None:
 
     # ---------------------------------------------------------------- DiT core
     print("[pack] writing DiT tensors ...", flush=True)
+    # The geometry block stores integers, so the layer-norm epsilon travels as
+    # a scalar tensor instead of a truncated integer.
+    writer.add_tensor("dit.eps", torch.tensor([model.config.eps], dtype=torch.float32))
     writer.add_tensor("dit.patch_emb.weight", model.patch_embedding.weight)
+    # Flattened for the implicit GEMM: k index = c*4 + r*2 + s.
+    writer.add_tensor(
+        "dit.patch_emb.weight_gemm",
+        model.patch_embedding.weight.reshape(3072, 48 * 4),
+    )
     writer.add_tensor("dit.patch_emb.bias", model.patch_embedding.bias)
     writer.add_tensor("dit.proj_out.weight", model.proj_out.weight)
     writer.add_tensor("dit.proj_out.bias", model.proj_out.bias)
-    writer.add_tensor("dit.out_scale_shift", model.scale_shift_table.squeeze(0))
+    # The output normalisation is driven by (scale_shift_table + temb).  The
+    # timestep embedding is constant for the whole video, so it is folded in
+    # offline and stored as [shift; scale].
+    out_scale_shift = model.scale_shift_table.squeeze(0) + session.conditioning.temb[0]
+    writer.add_tensor("dit.out_scale_shift", out_scale_shift)
     writer.add_tensor("dit.lq.conv1.weight", model.lq_proj.conv1.weight)
     writer.add_tensor("dit.lq.conv1.bias", model.lq_proj.conv1.bias)
     writer.add_tensor("dit.lq.conv2.weight", model.lq_proj.conv2.weight)

@@ -58,15 +58,18 @@ __global__ void unshuffle_kernel(const __nv_bfloat16* __restrict__ rgb,
 //   row   -> (frame, y, x) of the output grid
 //   st    -> out_base + stride_t*frame - (taps-1) + tap, clamped at 0
 //   index -> st - buffer_base (the buffer starts at global frame buffer_base)
+// row_base lets the caller materialise a chunk of the matrix without
+// recomputing the first rows of every chunk.
 __global__ void im2col_rgb_kernel(const __nv_bfloat16* __restrict__ unsh,
                                   __nv_bfloat16* __restrict__ A, int rows, int K, int gx,
                                   int gy, int cdim, int taps, int out_base, int buffer_base,
-                                  int stride_t, int stride_y, int stride_x) {
-  const int row = blockIdx.x;
+                                  int stride_t, int stride_y, int stride_x, int row_base) {
+  const int local = blockIdx.x;   // the row inside the chunk (the GEMM reads A[0..rows))
+  const int row = row_base + local;
   const int lane = threadIdx.x & 31;
   const int warp = threadIdx.x >> 5;
   const int nwarps = blockDim.x >> 5;
-  __nv_bfloat16* dst = A + (size_t)row * K;
+  __nv_bfloat16* dst = A + (size_t)local * K;
   const int frame = row / (gx * gy);
   const int rem = row - frame * gx * gy;
   const int y = rem / gx;
@@ -94,20 +97,23 @@ __global__ void im2col_rgb_kernel(const __nv_bfloat16* __restrict__ unsh,
 
 // im2col for convolution 2 (token source, channel last).
 // A[row][k] with k = (tap, kh, kw, c).
+// The output grid (out_w x out_h) and the source grid (src_w x src_h) differ
+// whenever the convolution has a spatial stride.
 __global__ void im2col_tokens_kernel(const __nv_bfloat16* __restrict__ src,
-                                     __nv_bfloat16* __restrict__ A, int rows, int K, int gx,
-                                     int gy, int cdim, int taps, int out_base,
-                                     int buffer_base, int stride_t, int stride_y,
-                                     int stride_x) {
-  const int row = blockIdx.x;
+                                     __nv_bfloat16* __restrict__ A, int rows, int K,
+                                     int out_w, int out_h, int src_w, int src_h, int cdim,
+                                     int taps, int out_base, int buffer_base, int stride_t,
+                                     int stride_y, int stride_x, int row_base) {
+  const int local = blockIdx.x;   // the row inside the chunk (the GEMM reads A[0..rows))
+  const int row = row_base + local;
   const int lane = threadIdx.x & 31;
   const int warp = threadIdx.x >> 5;
   const int nwarps = blockDim.x >> 5;
-  __nv_bfloat16* dst = A + (size_t)row * K;
-  const int frame = row / (gx * gy);
-  const int rem = row - frame * gx * gy;
-  const int y = rem / gx;
-  const int x = rem % gx;
+  __nv_bfloat16* dst = A + (size_t)local * K;
+  const int frame = row / (out_w * out_h);
+  const int rem = row - frame * out_w * out_h;
+  const int y = rem / out_w;
+  const int x = rem % out_w;
   for (int k = warp * 32 + lane; k < K; k += nwarps * 32) {
     int rest = k;
     const int c = rest % cdim; rest /= cdim;
@@ -119,8 +125,8 @@ __global__ void im2col_tokens_kernel(const __nv_bfloat16* __restrict__ src,
     const int sy = y * stride_y + kh - 1;
     const int sx = x * stride_x + kw - 1;
     float v = 0.f;
-    if (sy >= 0 && sy < gy && sx >= 0 && sx < gx) {
-      v = bf16_at(src + ((size_t)(st - buffer_base) * gy + sy) * gx * cdim +
+    if (sy >= 0 && sy < src_h && sx >= 0 && sx < src_w) {
+      v = bf16_at(src + ((size_t)(st - buffer_base) * src_h + sy) * src_w * cdim +
                   (size_t)sx * cdim + c);
     }
     dst[k] = __float2bfloat16(v);
@@ -156,7 +162,9 @@ __global__ void channel_norm_silu_kernel(__nv_bfloat16* __restrict__ x, int posi
   for (int c = threadIdx.x; c < channels; c += blockDim.x) {
     const float v = bf16_at(p + c);
     // The reference rounds the normalised value to BF16 before the SiLU.
-    const float n = bf16_to_float(__float2bfloat16(v * inv * bf16_at(weight + c)));
+    // Note: bf16_round_to_float keeps the bit pattern; routing through
+    // bf16_to_float(uint16_t) would convert the value, not the bits.
+    const float n = bf16_round_to_float(v * inv * bf16_at(weight + c));
     p[c] = __float2bfloat16(silu(n));
   }
 }
@@ -174,18 +182,20 @@ void lq_unshuffle(const void* rgb, void* out, int T, int H, int W, cudaStream_t 
 
 void lq_im2col_rgb(const void* unsh, void* A, int rows, int K, int gx, int gy, int cdim,
                    int taps, int out_base, int buffer_base, int stride_t, int stride_y,
-                   int stride_x, cudaStream_t stream) {
+                   int stride_x, int row_base, cudaStream_t stream) {
   im2col_rgb_kernel<<<rows, 128, 0, stream>>>(
       reinterpret_cast<const __nv_bfloat16*>(unsh), reinterpret_cast<__nv_bfloat16*>(A), rows,
-      K, gx, gy, cdim, taps, out_base, buffer_base, stride_t, stride_y, stride_x);
+      K, gx, gy, cdim, taps, out_base, buffer_base, stride_t, stride_y, stride_x, row_base);
 }
 
-void lq_im2col_tokens(const void* src, void* A, int rows, int K, int gx, int gy, int cdim,
-                      int taps, int out_base, int buffer_base, int stride_t, int stride_y,
-                      int stride_x, cudaStream_t stream) {
+void lq_im2col_tokens(const void* src, void* A, int rows, int K, int out_w, int out_h,
+                      int src_w, int src_h, int cdim, int taps, int out_base, int buffer_base,
+                      int stride_t, int stride_y, int stride_x, int row_base,
+                      cudaStream_t stream) {
   im2col_tokens_kernel<<<rows, 128, 0, stream>>>(
       reinterpret_cast<const __nv_bfloat16*>(src), reinterpret_cast<__nv_bfloat16*>(A), rows, K,
-      gx, gy, cdim, taps, out_base, buffer_base, stride_t, stride_y, stride_x);
+      out_w, out_h, src_w, src_h, cdim, taps, out_base, buffer_base, stride_t, stride_y,
+      stride_x, row_base);
 }
 
 void lq_channel_norm_silu(void* x, int positions, int channels, const void* weight,

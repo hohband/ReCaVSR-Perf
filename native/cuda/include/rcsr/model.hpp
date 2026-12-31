@@ -47,10 +47,11 @@ void attn_dense(const void* q, const void* k, const void* v, void* out, int rows
 void lq_unshuffle(const void* rgb, void* out, int T, int H, int W, cudaStream_t stream);
 void lq_im2col_rgb(const void* unsh, void* A, int rows, int K, int gx, int gy, int cdim,
                    int taps, int out_base, int buffer_base, int stride_t, int stride_y,
-                   int stride_x, cudaStream_t stream);
-void lq_im2col_tokens(const void* src, void* A, int rows, int K, int gx, int gy, int cdim,
-                      int taps, int out_base, int buffer_base, int stride_t, int stride_y,
-                      int stride_x, cudaStream_t stream);
+                   int stride_x, int row_base, cudaStream_t stream);
+void lq_im2col_tokens(const void* src, void* A, int rows, int K, int out_w, int out_h,
+                      int src_w, int src_h, int cdim, int taps, int out_base, int buffer_base,
+                      int stride_t, int stride_y, int stride_x, int row_base,
+                      cudaStream_t stream);
 void lq_channel_norm_silu(void* x, int positions, int channels, const void* weight,
                           float eps, cudaStream_t stream);
 
@@ -76,6 +77,13 @@ class Executor {
 
   // Optional diagnostic dump of the per-step DiT latents (FP32).
   void set_latent_dump(const std::string& directory);
+
+  // Optional diagnostic dump of the DiT hidden states (BF16), one file per
+  // layer boundary, so a single layer can be compared with the reference.
+  void set_hidden_dump(const std::string& directory, int layers);
+
+  // Optional diagnostic dump of the LQ conditioning intermediates (first block).
+  void set_lq_dump(const std::string& directory);
 
   int out_h() const;
   int out_w() const;

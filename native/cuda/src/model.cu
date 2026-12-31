@@ -67,6 +67,32 @@ __global__ void mul_kernel(const __nv_bfloat16* __restrict__ a,
   out[idx] = __float2bfloat16(bf16_at(a + idx) * bf16_at(b + idx));
 }
 
+// Materialises the 2x2 patch im2col matrix of the DiT patch embedding.
+//   source : [1][C][T][lh][lw] FP32 (noise or the recycled latents)
+//   A      : [tokens][C*4] BF16, k index = c*4 + r*2 + s
+// The source is channel-major, exactly like the reference tensors: the flat
+// offset of (c, t, y, x) is (c * src_frames + t) * lh * lw + y * lw + x.
+__global__ void patch_im2col_kernel(const float* __restrict__ source,
+                                    __nv_bfloat16* __restrict__ A, int ch, int lh,
+                                    int lw, int tokens_per_frame, int tokens,
+                                    int token_h, int token_w, int frame_offset,
+                                    int src_frames) {
+  const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (idx >= tokens * 4 * ch) return;
+  const int tok = idx / (4 * ch);
+  const int k = idx % (4 * ch);
+  const int c = k / 4;
+  const int r = (k % 4) / 2;
+  const int s = k % 2;
+  const int frame = tok / tokens_per_frame;
+  const int rem = tok - frame * tokens_per_frame;
+  const int py = rem / token_w;
+  const int px = rem % token_w;
+  const float v = source[((size_t)(c * src_frames + frame_offset + frame)) * lh * lw +
+                        (size_t)(2 * py + r) * lw + (2 * px + s)];
+  A[idx] = __float2bfloat16(v);
+}
+
 __global__ void add_kernel(const __nv_bfloat16* __restrict__ a,
                            const __nv_bfloat16* __restrict__ b,
                            __nv_bfloat16* __restrict__ out, int count) {
@@ -75,6 +101,9 @@ __global__ void add_kernel(const __nv_bfloat16* __restrict__ a,
   out[idx] = __float2bfloat16(bf16_at(a + idx) + bf16_at(b + idx));
 }
 
+// Unpatchifies the DiT prediction and subtracts it from the noise.
+//   noise : [1][C][T][lh][lw] FP32, channel-major (the reference layout)
+//   proj  : [tokens][C*4] BF16, col index = c*4 + (y%2)*2 + (x%2)
 __global__ void final_kernel(const float* __restrict__ noise, const __nv_bfloat16* __restrict__ proj,
                              float* __restrict__ out, int frames, int ch, int lh, int lw,
                              int token_h, int token_w, int proj_ch) {
@@ -83,10 +112,13 @@ __global__ void final_kernel(const float* __restrict__ noise, const __nv_bfloat1
   if (idx >= total) return;
   const int x = idx % lw;
   const int y = (idx / lw) % lh;
-  const int c = (idx / ((size_t)lw * lh)) % ch;
-  const int f = idx / ((size_t)lw * lh * ch);
+  const int f = (idx / ((size_t)lw * lh)) % frames;
+  const int c = idx / ((size_t)lw * lh * frames);
   const int token = f * token_h * token_w + (y / 2) * token_w + (x / 2);
-  const int col = c * 4 + (y % 2) * 2 + (x % 2);
+  // The reference reshapes the projection to (..., pt, ph, pw, channels), so the
+  // channel axis is the innermost one and the patch position selects the block.
+  const int chan_block = proj_ch / 4;
+  const int col = (y % 2) * (2 * chan_block) + (x % 2) * chan_block + c;
   out[idx] = noise[idx] - bf16_at(proj + (size_t)token * proj_ch + col);
 }
 
@@ -98,17 +130,22 @@ __global__ void bf16_to_f32_kernel(const __nv_bfloat16* __restrict__ src,
   dst[idx] = bf16_at(src + idx);
 }
 
+// Copies the last `keep` latent frames of the finished block into the recycle
+// buffer consumed by the next DiT step.  The reference keeps
+// result[:, :, -BODY_LATENT_FRAMES:]; both buffers are channel-major
+// [C][T][H][W].
 __global__ void recycle_kernel(const float* __restrict__ latents, __nv_bfloat16* __restrict__ dst,
-                               int frames, int ch, int lh, int lw) {
+                               int frames, int keep, int ch, int lh, int lw) {
   const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-  const int total = ch * lh * lw;
+  const int total = keep * ch * lh * lw;
   if (idx >= total) return;
   const int x = idx % lw;
   const int y = (idx / lw) % lh;
   const int c = (idx / ((size_t)lw * lh)) % ch;
   const int f = idx / ((size_t)lw * lh * ch);
-  dst[(size_t)(f - (frames - 2)) * ch * lh * lw + (size_t)c * lh * lw + (size_t)y * lw + x] =
-      __float2bfloat16(latents[idx]);
+  const int src_frame = frames - keep + f;
+  dst[(size_t)(c * keep + f) * lh * lw + (size_t)y * lw + x] =
+      __float2bfloat16(latents[(size_t)(c * frames + src_frame) * lh * lw + (size_t)y * lw + x]);
 }
 
 __global__ void cast_f32_bf16(const float* __restrict__ src, __nv_bfloat16* __restrict__ dst,
@@ -252,6 +289,8 @@ struct Impl {
   std::vector<std::map<int, int>> kv_slots;
   std::string error;
   std::string latent_dump;
+  std::string hidden_dump;
+  int hidden_dump_layers = 4;
   double last_step_ms = 0.0;
 
   std::vector<const void*> qkv_w, qkv_b, attn1_w, attn1_b, nq_w, nk_w, crossq_w, crossq_b,
@@ -283,6 +322,9 @@ struct Impl {
   int conv1_outputs = 0;
   int conv2_frames = 0;
   int dit_frames = 0;
+  std::string lq_dump;
+  void* pinned = nullptr;
+  size_t pinned_bytes = 0;
   bool unsh_hist_valid = false;
   std::vector<int> kv_action;
   const void* patch_w = nullptr;
@@ -305,6 +347,8 @@ struct Impl {
   const void* temporal_cos = nullptr;
   const void* temporal_sin = nullptr;
   const void* noise[6] = {nullptr};
+  // Host copies of the packed noise tensors: the upload must not use a device pointer.
+  const void* noise_host[6] = {nullptr};
   const void* fd_latent_mean = nullptr;
   const void* fd_latent_std = nullptr;
   const void* fd_rope[6] = {nullptr};
@@ -318,6 +362,24 @@ namespace {
 const void* pack_data(const Pack& pack, const std::string& name) {
   const TensorInfo* info = pack.find(name);
   return info ? pack.data(*info) : nullptr;
+}
+
+// Diagnostic device-to-host copy.
+//
+// The copy has to be issued on the work stream and the host buffer has to be
+// pinned: with pageable memory the driver may perform the device side read
+// long after the call, so the dump would capture a buffer that later kernels
+// are already overwriting.
+void dump_device_buffer(FILE* f, const void* src, size_t bytes, cudaStream_t stream,
+                        void** pinned, size_t* pinned_bytes) {
+  if (*pinned_bytes < bytes) {
+    if (*pinned) RCSR_CUDA_CHECK(cudaFreeHost(*pinned));
+    *pinned_bytes = bytes;
+    RCSR_CUDA_CHECK(cudaHostAlloc(pinned, bytes, cudaHostAllocDefault));
+  }
+  RCSR_CUDA_CHECK(cudaMemcpyAsync(*pinned, src, bytes, cudaMemcpyDeviceToHost, stream));
+  RCSR_CUDA_CHECK(cudaStreamSynchronize(stream));
+  std::fwrite(*pinned, 1, bytes, f);
 }
 }  // namespace
 
@@ -339,6 +401,11 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   e.fd_hidden = G("fd_hidden");
   e.prefix_latent = G("prefix_latent_frames"); e.body_latent = G("body_latent_frames");
   e.prefix_rgb = G("prefix_rgb_frames"); e.body_rgb = G("body_rgb_frames");
+  // The geometry block stores integers only, so the layer-norm epsilon is
+  // packed as a scalar tensor.
+  if (const TensorInfo* eps_info = e.pack.find("dit.eps")) {
+    e.eps = *static_cast<const float*>(e.pack.data(*eps_info));
+  }
 
   RCSR_CUDA_CHECK(cudaSetDevice(e.device));
   RCSR_CUDA_CHECK(cudaStreamCreate(&e.stream));
@@ -348,7 +415,7 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   auto alloc = [&](void** p, size_t bytes) { RCSR_CUDA_CHECK(cudaMalloc(p, bytes)); };
   alloc(&e.d_lq, (size_t)e.prefix_rgb * 3 * e.out_h * e.out_w * 2);
   alloc(&e.d_lq_u8, (size_t)e.prefix_rgb * 3 * e.out_h * e.out_w);
-  alloc(&e.d_recycle_f32, (size_t)e.latent_channels * 2 * e.latent_h * e.latent_w * 4);
+  alloc(&e.d_recycle_f32, (size_t)e.latent_channels * max_frames * e.latent_h * e.latent_w * 4);
   alloc(&e.d_unsh, (size_t)(e.prefix_rgb + 4) * e.latent_h * e.latent_w * 768 * 2);
   alloc(&e.d_hidden, (size_t)max_tokens * e.hidden_dim * 2);
   alloc(&e.d_hidden2, (size_t)max_tokens * e.hidden_dim * 2);
@@ -411,7 +478,7 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
     for (int l = 0; l < e.layers; ++l) e.kv_action[l] = acts ? acts[l] : 0;
   }
 
-  e.patch_w = pack_data(e.pack, "dit.patch_emb.weight");
+  e.patch_w = pack_data(e.pack, "dit.patch_emb.weight_gemm");
   e.patch_b = pack_data(e.pack, "dit.patch_emb.bias");
   e.proj_out_w = pack_data(e.pack, "dit.proj_out.weight");
   e.proj_out_b = pack_data(e.pack, "dit.proj_out.bias");
@@ -430,7 +497,7 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   e.spatial_sin = pack_data(e.pack, "rope.spatial_sin");
   e.temporal_cos = pack_data(e.pack, "rope.temporal_cos");
   e.temporal_sin = pack_data(e.pack, "rope.temporal_sin");
-  for (int s = 0; s < 6; ++s) e.noise[s] = pack_data(e.pack, "noise" + std::to_string(s));
+  for (int s = 0; s < 6; ++s) e.noise_host[s] = pack_data(e.pack, "noise" + std::to_string(s));
   e.fd_latent_mean = pack_data(e.pack, "fd.latent_mean");
   e.fd_latent_std = pack_data(e.pack, "fd.latent_std");
   const char* rope_names[6] = {"fd.rope.cos_t", "fd.rope.sin_t", "fd.rope.cos_h",
@@ -489,7 +556,7 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   e.sr_w = D(e.sr_w); e.sr_b = D(e.sr_b);
   e.spatial_cos = D(e.spatial_cos); e.spatial_sin = D(e.spatial_sin);
   e.temporal_cos = D(e.temporal_cos); e.temporal_sin = D(e.temporal_sin);
-  for (int s = 0; s < 6; ++s) e.noise[s] = D(e.noise[s]);
+  for (int s = 0; s < 6; ++s) e.noise[s] = D(e.noise_host[s]);
   e.fd_latent_mean = D(e.fd_latent_mean); e.fd_latent_std = D(e.fd_latent_std);
   for (int i = 0; i < 6; ++i) e.fd_rope[i] = D(e.fd_rope[i]);
   e.fd_latent_proj_w = D(e.fd_latent_proj_w); e.fd_latent_proj_b = D(e.fd_latent_proj_b);
@@ -517,6 +584,15 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
 
 void Executor::set_latent_dump(const std::string& directory) {
   impl_->latent_dump = directory;
+}
+
+void Executor::set_hidden_dump(const std::string& directory, int layers) {
+  impl_->hidden_dump = directory;
+  impl_->hidden_dump_layers = layers;
+}
+
+void Executor::set_lq_dump(const std::string& directory) {
+  impl_->lq_dump = directory;
 }
 
 void Executor::destroy() {
@@ -586,10 +662,12 @@ __global__ void rgb_to_lq_kernel(const uint8_t* __restrict__ rgb, uint8_t* __res
   int x0 = (int)std::floor(sx);
   float fy = sy - y0;
   float fx = sx - x0;
-  if (y0 < 0) { y0 = 0; fy = 0.f; }
-  if (y0 > H - 2) { y0 = H - 2; fy = 1.f; }
-  if (x0 < 0) { x0 = 0; fx = 0.f; }
-  if (x0 > W - 2) { x0 = W - 2; fx = 1.f; }
+  // OpenCV's INTER_LINEAR keeps the fractional weight for every source pixel
+  // that exists; only coordinates outside the image are clamped.
+  if (sy < 0.f) { y0 = 0; fy = 0.f; }
+  else if (sy > (float)(H - 1)) { y0 = H - 2; fy = 1.f; }
+  if (sx < 0.f) { x0 = 0; fx = 0.f; }
+  else if (sx > (float)(W - 1)) { x0 = W - 2; fx = 1.f; }
   const int y1 = y0 + 1;
   const int x1 = x0 + 1;
   const uint8_t* src = rgb + (size_t)f * H * W * 3;
@@ -686,22 +764,44 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
 
     // --- DiT step ---------------------------------------------------------
     const int tokens = latent_frames * tokens_per_latent;
+    auto dump_input = [&](const char* tag, const void* src, int count) {
+      if (e.hidden_dump.empty() || step != 0) return;
+      char name[512];
+      std::snprintf(name, sizeof(name), "%s/%s_step0.bin", e.hidden_dump.c_str(), tag);
+      FILE* f = std::fopen(name, "wb");
+      if (!f) return;
+      dump_device_buffer(f, src, sizeof(uint16_t) * count, s, &e.pinned, &e.pinned_bytes);
+      std::fclose(f);
+    };
     // 1. patch embedding of the noise
-    RCSR_CUDA_CHECK(cudaMemcpyAsync(e.d_latents, e.noise[step], (size_t)e.latent_channels *
+    RCSR_CUDA_CHECK(cudaMemcpyAsync(e.d_latents, e.noise_host[step], (size_t)e.latent_channels *
                                                                           latent_frames *
                                                                           e.latent_h * e.latent_w * 4,
                                    cudaMemcpyHostToDevice, s));
     {
-      dim3 grid(tokens, (hidden_dim + 31) / 32);
-      patch_embed_kernel<<<grid, dim3(32, 8), 0, s>>>(
-          reinterpret_cast<const float*>(e.d_latents),
-          reinterpret_cast<const __nv_bfloat16*>(e.patch_w),
-          reinterpret_cast<const __nv_bfloat16*>(e.patch_b),
-          reinterpret_cast<__nv_bfloat16*>(e.d_hidden), latent_frames, e.latent_channels,
-          e.latent_h, e.latent_w, hidden_dim, e.token_h, e.token_w);
+      const int total = tokens * 4 * e.latent_channels;
+      patch_im2col_kernel<<<(total + kCh - 1) / kCh, kCh, 0, s>>>(
+          reinterpret_cast<const float*>(e.d_latents), reinterpret_cast<__nv_bfloat16*>(e.d_a),
+          e.latent_channels, e.latent_h, e.latent_w, e.tokens_per_latent, tokens, e.token_h,
+          e.token_w, 0, latent_frames);
+      gemm_nt(e.d_a, e.patch_w, e.patch_b, e.d_hidden, tokens, hidden_dim,
+              4 * e.latent_channels, GemmOut::BF16, GemmAct::NONE, s);
     }
+    {
+      const int ncount = latent_frames * e.latent_channels * e.latent_h * e.latent_w;
+      char name[512];
+      std::snprintf(name, sizeof(name), "%s/noise_uploaded_step0.bin", e.hidden_dump.c_str());
+      FILE* f = std::fopen(name, "wb");
+      if (f) {
+        dump_device_buffer(f, e.d_latents, sizeof(float) * ncount, s, &e.pinned,
+                           &e.pinned_bytes);
+        std::fclose(f);
+      }
+    }
+    dump_input("patch_hidden", e.d_hidden, tokens * hidden_dim);
     // 2. LQ conditioning
     lq_project(e, valid, rgb_frames, block_start, latent_frames, tokens, s);
+    dump_input("lqcond", e.d_lqcond, tokens * hidden_dim);
     {
       const int count = tokens * hidden_dim;
       add_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(
@@ -709,25 +809,67 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
           reinterpret_cast<const __nv_bfloat16*>(e.d_lqcond),
           reinterpret_cast<__nv_bfloat16*>(e.d_hidden), count);
     }
-    // 3. recycled previous latents
-    if (step > 0) {
-      const int rc_tokens = e.body_latent * tokens_per_latent;
-      const int rc_count = e.latent_channels * 2 * e.latent_h * e.latent_w;
-      bf16_to_f32_kernel<<<(rc_count + kCh - 1) / kCh, kCh, 0, s>>>(
-          reinterpret_cast<const __nv_bfloat16*>(e.d_recycle),
-          reinterpret_cast<float*>(e.d_recycle_f32), rc_count);
-      dim3 grid(rc_tokens, (hidden_dim + 31) / 32);
-      patch_embed_kernel<<<grid, dim3(32, 8), 0, s>>>(
-          reinterpret_cast<const float*>(e.d_recycle_f32),
-          reinterpret_cast<const __nv_bfloat16*>(e.patch_w),
-          reinterpret_cast<const __nv_bfloat16*>(e.patch_b),
-          reinterpret_cast<__nv_bfloat16*>(e.d_hidden2), e.body_latent, e.latent_channels,
-          e.latent_h, e.latent_w, hidden_dim, e.token_h, e.token_w);
-      gemm_nt(e.d_hidden2, e.sr_w, e.sr_b, e.d_hidden2, rc_tokens, hidden_dim, hidden_dim,
+    if (step == 0) {
+      char name[512];
+      std::snprintf(name, sizeof(name), "%s/dit_after_lq.bin", e.hidden_dump.c_str());
+      FILE* f = std::fopen(name, "wb");
+      if (f) {
+        dump_device_buffer(f, e.d_hidden, sizeof(uint16_t) * (size_t)tokens * hidden_dim, s,
+                           &e.pinned, &e.pinned_bytes);
+        std::fclose(f);
+      }
+    }
+    // 3. recycled previous latents.  The reference always adds
+    //    sr_proj(patch_embedding(recycle)); for the first block the recycle is
+    //    a zero tensor, so the term degenerates to the constant
+    //    sr_proj(patch bias) and must still be applied.
+    {
+      const int rc_frames = (step > 0) ? e.body_latent : latent_frames;
+      const int rc_tokens = rc_frames * tokens_per_latent;
+      const int rc_count = e.latent_channels * rc_frames * e.latent_h * e.latent_w;
+      if (step > 0) {
+        bf16_to_f32_kernel<<<(rc_count + kCh - 1) / kCh, kCh, 0, s>>>(
+            reinterpret_cast<const __nv_bfloat16*>(e.d_recycle),
+            reinterpret_cast<float*>(e.d_recycle_f32), rc_count);
+      } else {
+        RCSR_CUDA_CHECK(cudaMemsetAsync(e.d_recycle_f32, 0, sizeof(float) * rc_count, s));
+      }
+      {
+        const int rc_total = rc_tokens * 4 * e.latent_channels;
+        patch_im2col_kernel<<<(rc_total + kCh - 1) / kCh, kCh, 0, s>>>(
+            reinterpret_cast<const float*>(e.d_recycle_f32),
+            reinterpret_cast<__nv_bfloat16*>(e.d_a), e.latent_channels, e.latent_h, e.latent_w,
+            e.tokens_per_latent, rc_tokens, e.token_h, e.token_w, 0, rc_frames);
+        gemm_nt(e.d_a, e.patch_w, e.patch_b, e.d_hidden2, rc_tokens, hidden_dim,
+                4 * e.latent_channels, GemmOut::BF16, GemmAct::NONE, s);
+      }
+      if (step == 0) {
+        char name[512];
+        std::snprintf(name, sizeof(name), "%s/dit_recycle_patch.bin", e.hidden_dump.c_str());
+        FILE* f = std::fopen(name, "wb");
+        if (f) {
+          dump_device_buffer(f, e.d_hidden2, sizeof(uint16_t) * (size_t)rc_tokens * hidden_dim, s,
+                             &e.pinned, &e.pinned_bytes);
+          std::fclose(f);
+        }
+      }
+      // The sr_proj projection must not use its input as the output: the GEMM
+      // streams the A matrix through shared memory while the epilogue writes C.
+      gemm_nt(e.d_hidden2, e.sr_w, e.sr_b, e.d_q, rc_tokens, hidden_dim, hidden_dim,
               GemmOut::BF16, GemmAct::NONE, s);
+      if (step == 0) {
+        char name[512];
+        std::snprintf(name, sizeof(name), "%s/dit_recycle_sr.bin", e.hidden_dump.c_str());
+        FILE* f = std::fopen(name, "wb");
+        if (f) {
+          dump_device_buffer(f, e.d_q, sizeof(uint16_t) * (size_t)rc_tokens * hidden_dim, s,
+                             &e.pinned, &e.pinned_bytes);
+          std::fclose(f);
+        }
+      }
       add_kernel<<<(rc_tokens * hidden_dim + kCh - 1) / kCh, kCh, 0, s>>>(
           reinterpret_cast<const __nv_bfloat16*>(e.d_hidden),
-          reinterpret_cast<const __nv_bfloat16*>(e.d_hidden2),
+          reinterpret_cast<const __nv_bfloat16*>(e.d_q),
           reinterpret_cast<__nv_bfloat16*>(e.d_hidden), rc_tokens * hidden_dim);
     }
     RCSR_CUDA_CHECK(cudaDeviceSynchronize());
@@ -737,9 +879,10 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
     {
       const int count = tokens * hidden_dim;
       layernorm_fp32(e.d_hidden, nullptr, nullptr, e.d_norm, tokens, hidden_dim, e.eps, s);
-      scale_shift_out_bf16(e.d_norm, e.out_scale_shift,
-                            (const uint16_t*)e.out_scale_shift + 2, e.d_hidden, tokens,
-                            hidden_dim, s);
+      // The pack stores (scale_shift_table + temb) as [shift; scale]; the
+      // reference applies norm * (1 + scale) + shift.
+      scale_shift_out_bf16(e.d_norm, (const uint16_t*)e.out_scale_shift + hidden_dim,
+                            e.out_scale_shift, e.d_hidden, tokens, hidden_dim, s);
       gemm_nt(e.d_hidden, e.proj_out_w, e.proj_out_b, e.d_proj, tokens, 192, hidden_dim,
               GemmOut::BF16, GemmAct::NONE, s);
       const int total = latent_frames * e.latent_channels * e.latent_h * e.latent_w;
@@ -751,18 +894,17 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
       if (!e.latent_dump.empty()) {
         char name[512];
         std::snprintf(name, sizeof(name), "%s/latent_%02d.raw", e.latent_dump.c_str(), step);
-        std::vector<float> host(total);
-        RCSR_CUDA_CHECK(cudaMemcpy(host.data(), e.d_latents, sizeof(float) * total,
-                                  cudaMemcpyDeviceToHost));
         FILE* f = std::fopen(name, "wb");
         if (f) {
-          std::fwrite(host.data(), sizeof(float), total, f);
-          std::fclose(f);
+          dump_device_buffer(f, e.d_latents, sizeof(float) * total, s, &e.pinned,
+                             &e.pinned_bytes);
         }
       }
-      recycle_kernel<<<(total + kCh - 1) / kCh, kCh, 0, s>>>(
+      const int keep = e.body_latent;
+      recycle_kernel<<<(keep * e.latent_channels * e.latent_h * e.latent_w + kCh - 1) / kCh, kCh,
+                       0, s>>>(
           reinterpret_cast<const float*>(e.d_latents),
-          reinterpret_cast<__nv_bfloat16*>(e.d_recycle), latent_frames, e.latent_channels,
+          reinterpret_cast<__nv_bfloat16*>(e.d_recycle), latent_frames, keep, e.latent_channels,
           e.latent_h, e.latent_w);
     }
 
@@ -788,6 +930,18 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
 void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
                           int latent_frames, int tokens, cudaStream_t s) {
   const int gy = e.latent_h, gx = e.latent_w;
+  // Diagnostic dump of the LQ intermediates for the first block.
+  auto dump_lq = [&](const char* tag, const void* src, size_t bytes) {
+    if (e.lq_dump.empty() || e.dit_frames != 0) return;
+    char name[512];
+    std::snprintf(name, sizeof(name), "%s/%s.bin", e.lq_dump.c_str(), tag);
+    FILE* f = std::fopen(name, "wb");
+    if (!f) return;
+    RCSR_CUDA_CHECK(cudaStreamSynchronize(s));
+    std::vector<uint8_t> host(bytes);
+    dump_device_buffer(f, src, bytes, s, &e.pinned, &e.pinned_bytes);
+    std::fclose(f);
+  };
   // --- unshuffle the current block into the buffer (history first) ---------
   const int seen1 = e.conv1_frames;
   const int base1 = std::max(0, seen1 - 3);
@@ -809,13 +963,24 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
   const int chunk = 512;
   for (int r0 = 0; r0 < rows1; r0 += chunk) {
     const int n = std::min(chunk, rows1 - r0);
-    lq_im2col_rgb(e.d_unsh, e.d_a, n, K1, gx, gy, 768, 4, next1 - 3, base1, 2, 1, 1, s);
+    lq_im2col_rgb(e.d_unsh, e.d_a, n, K1, gx, gy, 768, 4, next1 - 3, base1, 2, 1, 1, r0, s);
+    if (r0 == 0) {
+      dump_lq("lq_im2col_row0", e.d_a, (size_t)K1 * 2);
+    }
     gemm_nt(e.d_a, e.lqconv1_w, e.lqconv1_b,
             (char*)e.d_conv1 + (size_t)(off1 * gy * gx * 2048 + r0 * 2048) * 2, n, 2048, K1,
             GemmOut::BF16, GemmAct::NONE, s);
+    if (r0 == 0) {
+      dump_lq("lq_conv1_raw_f0",
+              (char*)e.d_conv1 + (size_t)(off1 * gy * gx * 2048 + r0 * 2048) * 2,
+              (size_t)n * 2048 * 2);
+    }
   }
   lq_channel_norm_silu((char*)e.d_conv1 + (size_t)off1 * gy * gx * 2048 * 2, rows1, 2048,
                         e.lqnorm1, 1e-6f, s);
+  dump_lq("lq_unsh_f0", e.d_unsh, (size_t)gy * gx * 768 * 2);
+  dump_lq("lq_norm1_weight", e.lqnorm1, (size_t)2048 * 2);
+  dump_lq("lq_conv1_f0", e.d_conv1, (size_t)gy * gx * 2048 * 2);
   // keep the last three convolution-1 frames as history for convolution 2
   if (off1 != 0) {
     cudaMemcpyAsync(e.d_conv1,
@@ -832,11 +997,18 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
   const int rows2 = t2 * e.token_h * e.token_w;
   for (int r0 = 0; r0 < rows2; r0 += chunk) {
     const int n = std::min(chunk, rows2 - r0);
-    lq_im2col_tokens(e.d_conv1, e.d_a, n, K2, gx, gy, 2048, 4, next2 - 3, base2, 2, 2, 2, s);
+    // Convolution 2 runs on the 1/16 grid and emits the 1/32 token grid, so the
+    // output grid (token_w x token_h) differs from the source grid.
+    lq_im2col_tokens(e.d_conv1, e.d_a, n, K2, e.token_w, e.token_h, gx, gy, 2048, 4,
+                      next2 - 3, base2, 2, 2, 2, r0, s);
     gemm_nt(e.d_a, e.lqconv2_w, e.lqconv2_b, (char*)e.d_conv2 + (size_t)r0 * 3072 * 2, n, 3072,
             K2, GemmOut::BF16, GemmAct::NONE, s);
+    if (r0 == 0) {
+      dump_lq("lq_conv2_raw_f0", (char*)e.d_conv2 + (size_t)r0 * 3072 * 2, (size_t)n * 3072 * 2);
+    }
   }
   lq_channel_norm_silu(e.d_conv2, rows2, 3072, e.lqnorm2, 1e-6f, s);
+  dump_lq("lq_conv2_f0", e.d_conv2, (size_t)e.token_h * e.token_w * 3072 * 2);
   gemm_nt(e.d_conv2, e.lqout_w, e.lqout_b, e.d_lqcond, rows2, 3072, 3072, GemmOut::BF16,
           GemmAct::NONE, s);
   e.conv1_frames += valid;
@@ -860,8 +1032,21 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
                                    cudaMemcpyHostToDevice, s));
   RCSR_CUDA_CHECK(cudaStreamSynchronize(s));
 
+  // Optional hidden-state dump (first step only) for layer wise bisection.
+  auto dump_hidden = [&](const char* tag) {
+    if (e.hidden_dump.empty() || step != 0) return;
+    char name[512];
+    std::snprintf(name, sizeof(name), "%s/%s_step0.bin", e.hidden_dump.c_str(), tag);
+    FILE* f = std::fopen(name, "wb");
+    if (!f) return;
+    dump_device_buffer(f, e.d_hidden, sizeof(uint16_t) * (size_t)tokens * hidden_dim, s,
+                       &e.pinned, &e.pinned_bytes);
+    std::fclose(f);
+  };
+
   // Per layer KV bookkeeping.
   std::vector<int> candidates;
+  dump_hidden("hidden_in");
   for (int l = 0; l < e.layers; ++l) {
     const float* mod = reinterpret_cast<const float*>(e.modulation[l]);
     const float* shift = mod;
@@ -877,9 +1062,37 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
     // 2. fused QKV projection
     gemm_nt(e.d_hidden2, e.qkv_w[l], e.qkv_b[l], e.d_qkv, tokens, 3 * hidden_dim, hidden_dim,
             GemmOut::BF16, GemmAct::NONE, s);
+    if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
+      const char* tags[2] = {"dit_norm0", "dit_qkv0"};
+      const void* srcs[2] = {e.d_hidden2, e.d_qkv};
+      const size_t counts[2] = {(size_t)tokens * hidden_dim, (size_t)tokens * 3 * hidden_dim};
+      for (int t = 0; t < 2; ++t) {
+        char name[512];
+        std::snprintf(name, sizeof(name), "%s/%s.bin", e.hidden_dump.c_str(), tags[t]);
+        FILE* f = std::fopen(name, "wb");
+        if (!f) continue;
+        dump_device_buffer(f, srcs[t], sizeof(uint16_t) * counts[t], s, &e.pinned,
+                           &e.pinned_bytes);
+        std::fclose(f);
+      }
+    }
     // 3. split, QK norm, spatial rotary
     split_rope_qkv(e.d_qkv, e.nq_w[l], e.nk_w[l], e.spatial_cos, e.spatial_sin, e.d_q, e.d_k,
                    e.d_v, tokens, e.heads, e.head_dim, tokens_per_latent, e.eps, s);
+    if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
+      const char* tags[2] = {"dit_q0", "dit_k0"};
+      const void* srcs[2] = {e.d_q, e.d_k};
+      const size_t counts[2] = {(size_t)tokens * hidden_dim, (size_t)tokens * hidden_dim};
+      for (int t = 0; t < 2; ++t) {
+        char name[512];
+        std::snprintf(name, sizeof(name), "%s/%s.bin", e.hidden_dump.c_str(), tags[t]);
+        FILE* f = std::fopen(name, "wb");
+        if (!f) continue;
+        dump_device_buffer(f, srcs[t], sizeof(uint16_t) * counts[t], s, &e.pinned,
+                           &e.pinned_bytes);
+        std::fclose(f);
+      }
+    }
     // 4. self attention over the retained KV slots
     {
       std::vector<int> ids;
@@ -903,11 +1116,45 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
                      e.d_attn,
                      latent_frames, e.token_h, e.token_w, e.heads, e.head_dim, e.window_h,
                      e.window_w, e.kv_capacity[l], tokens_per_latent, e.rope_pairs, s);
+      if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
+        RCSR_CUDA_CHECK(cudaMemcpyAsync(e.d_scratch, e.d_attn,
+                                        sizeof(uint16_t) * tokens * hidden_dim,
+                                        cudaMemcpyDeviceToDevice, s));
+      }
     }
     // 5. output projection + gated residual
     gemm_nt(e.d_attn, e.attn1_w[l], e.attn1_b[l], e.d_hidden2, tokens, hidden_dim, hidden_dim,
             GemmOut::BF16, GemmAct::NONE, s);
+    if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
+      char name[512];
+      std::snprintf(name, sizeof(name), "%s/dit_attnout0.bin", e.hidden_dump.c_str());
+      FILE* f = std::fopen(name, "wb");
+      if (f) {
+        dump_device_buffer(f, e.d_hidden2, sizeof(uint16_t) * ((size_t)tokens * hidden_dim), s, &e.pinned, &e.pinned_bytes);
+        std::fclose(f);
+      }
+    }
+    if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
+      // The cross attention reuses d_attn, so the self attention output was
+      // copied into a scratch buffer right after the attention kernel.
+      char name[512];
+      std::snprintf(name, sizeof(name), "%s/dit_attn0.bin", e.hidden_dump.c_str());
+      FILE* f = std::fopen(name, "wb");
+      if (f) {
+        dump_device_buffer(f, e.d_scratch, sizeof(uint16_t) * ((size_t)tokens * hidden_dim), s, &e.pinned, &e.pinned_bytes);
+        std::fclose(f);
+      }
+    }
     residual_gate_bf16(e.d_hidden, e.d_hidden2, gate, e.d_hidden, tokens, hidden_dim, s);
+    if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
+      char name[512];
+      std::snprintf(name, sizeof(name), "%s/dit_blk0_mid.bin", e.hidden_dump.c_str());
+      FILE* f = std::fopen(name, "wb");
+      if (f) {
+        dump_device_buffer(f, e.d_hidden, sizeof(uint16_t) * ((size_t)tokens * hidden_dim), s, &e.pinned, &e.pinned_bytes);
+        std::fclose(f);
+      }
+    }
     // 6. cross attention
     layernorm_fp32(e.d_hidden, e.n2_w[l], e.n2_b[l], e.d_norm, tokens, hidden_dim, e.eps, s);
     const int ncount = tokens * hidden_dim;
@@ -918,6 +1165,18 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
     rmsnorm_bf16(e.d_cross, e.cross_norm_q[l], e.d_cross, tokens, hidden_dim, e.eps, s);
     attn_dense(e.d_cross, e.cross_k[l], e.cross_v[l], e.d_attn, tokens, 512, e.heads, e.head_dim,
                s);
+    if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
+      const char* tags[2] = {"dit_scratch0", "dit_attn_after_cross"};
+      const void* srcs[2] = {e.d_scratch, e.d_attn};
+      for (int t = 0; t < 2; ++t) {
+        char name[512];
+        std::snprintf(name, sizeof(name), "%s/%s.bin", e.hidden_dump.c_str(), tags[t]);
+        FILE* f = std::fopen(name, "wb");
+        if (!f) continue;
+        dump_device_buffer(f, srcs[t], sizeof(uint16_t) * ((size_t)tokens * hidden_dim), s, &e.pinned, &e.pinned_bytes);
+        std::fclose(f);
+      }
+    }
     gemm_nt(e.d_attn, e.crossout_w[l], e.crossout_b[l], e.d_hidden2, tokens, hidden_dim,
             hidden_dim, GemmOut::BF16, GemmAct::NONE, s);
     residual_add_bf16(e.d_hidden, e.d_hidden2, e.d_hidden, tokens * hidden_dim, s);
@@ -931,6 +1190,11 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
     residual_gate_bf16(e.d_hidden, e.d_hidden2, cgate, e.d_hidden, tokens, hidden_dim, s);
 
     RCSR_CUDA_CHECK(cudaStreamSynchronize(s));
+    if (l < e.hidden_dump_layers) {
+      char tag[32];
+      std::snprintf(tag, sizeof(tag), "hidden_out_%02d", l);
+      dump_hidden(tag);
+    }
     // 8. commit the new KV planes
     {
       std::vector<int> cand;
