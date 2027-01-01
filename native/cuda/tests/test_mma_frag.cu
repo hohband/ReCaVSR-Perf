@@ -7,11 +7,23 @@
 // core attention needs exactly this pair of layouts, so the test pins down the
 // mapping before it is used in a kernel.
 //
-// A = row + 1 (so every element carries its own row), B[k][n] = k + 1 (so every
-// element carries its own contraction index).  The mma output is then
-// D[m][n] = sum_k A[m][k] * B[k][n] = (m + 1) * (k + 1) summed over the single
-// k that matches, which identifies (row, col) and the contraction index at
-// once.
+// A = row + 1 (so every element carries its own row) and B = column + 1 (so
+// every element carries its own column).  Both are constant along the
+// contraction index, so the mma sums the same product sixteen times:
+//
+//   D[m][n] = sum_k A[m][k] * B[k][n] = 16 * (m + 1) * (n + 1)
+//
+// The product alone does not identify (m, n): 16 * 2 * 1 and 16 * 1 * 2 are
+// the same number.  The test therefore checks the value against the layout
+// documented in rcsr/mma.hpp directly, which is what actually pins the
+// mapping down:
+//
+//   e0 -> (row = group,   col = tig * 2)
+//   e1 -> (row = group,   col = tig * 2 + 1)
+//   e2 -> (row = group+8, col = tig * 2)
+//   e3 -> (row = group+8, col = tig * 2 + 1)
+//
+// with group = lane / 4 and tig = lane % 4.
 
 #include <cuda_bf16.h>
 #include <cuda_runtime.h>
@@ -63,30 +75,23 @@ int main() {
   std::vector<float> h(32 * 4);
   RCSR_CUDA_CHECK(cudaMemcpy(h.data(), d, h.size() * sizeof(float), cudaMemcpyDeviceToHost));
 
-  // A[m][k] = m + 1 and B[k][n] = n + 1, so the mma produces
-  // D[m][n] = sum_k (m + 1) * (n + 1) = 136 * (m + 1) * (n + 1).
   int failures = 0;
   printf("lane  e0(m,n)     e1(m,n)     e2(m,n)     e3(m,n)\n");
   for (int lane = 0; lane < 32; ++lane) {
+    const int group = lane >> 2;
+    const int tig = lane & 3;
+    // The layout documented in rcsr/mma.hpp.
+    const int want_m[4] = {group, group, group + 8, group + 8};
+    const int want_n[4] = {tig * 2, tig * 2 + 1, tig * 2, tig * 2 + 1};
     printf("%4d ", lane);
     for (int e = 0; e < 4; ++e) {
       const float v = h[lane * 4 + e];
-      int m = -1, n = -1;
-      for (int mm = 0; mm < 16 && m < 0; ++mm) {
-        for (int nn = 0; nn < 8; ++nn) {
-          const float want = 136.0f * (float)(mm + 1) * (float)(nn + 1);
-          if (v == want) {
-            m = mm;
-            n = nn;
-            break;
-          }
-        }
-      }
-      if (m < 0) {
-        printf("  UNMATCHED(%g)", v);
+      const float want = 16.0f * (float)(want_m[e] + 1) * (float)(want_n[e] + 1);
+      if (v != want) {
+        printf("  MISMATCH got %g want %g", v, want);
         ++failures;
       } else {
-        printf("  (%2d,%2d)   ", m, n);
+        printf("  (%2d,%2d)   ", want_m[e], want_n[e]);
       }
     }
     printf("\n");

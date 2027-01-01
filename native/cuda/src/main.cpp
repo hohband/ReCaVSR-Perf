@@ -57,6 +57,7 @@ int main(int argc, char** argv) {
   int hidden_layers = 4;
  int detail_layer = -1;
  bool profile_attn = false;
+ bool profile_stage = false;
   int frames = 61, width = 320, height = 240, warmup = 1, runs = 3;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -70,6 +71,7 @@ int main(int argc, char** argv) {
     else if (a == "--dump-hidden-layers") hidden_layers = std::atoi(next().c_str());
     else if (a == "--dump-detail-layer") detail_layer = std::atoi(next().c_str());
     else if (a == "--profile-attn") profile_attn = true;
+    else if (a == "--profile-stage") profile_stage = true;
     else if (a == "--dump-lq") lq_dump = next();
     else if (a == "--frames") frames = std::atoi(next().c_str());
     else if (a == "--width") width = std::atoi(next().c_str());
@@ -101,6 +103,7 @@ int main(int argc, char** argv) {
     ::CreateDirectoryA(hidden_dump.c_str(), nullptr);
   }
   exec.set_profile_attention(profile_attn);
+  exec.set_profile_stages(profile_stage);
   if (!lq_dump.empty()) {
     exec.set_lq_dump(lq_dump);
     ::CreateDirectoryA(lq_dump.c_str(), nullptr);

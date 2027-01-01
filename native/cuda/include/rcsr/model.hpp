@@ -88,6 +88,10 @@ class Executor {
   // Optional per-layer timing of the self attention kernel.
   void set_profile_attention(bool enabled);
 
+  // Optional timing of the named pipeline stages (LQ conditioning, the DiT
+  // blocks, the FlashDecoder, ...).
+  void set_profile_stages(bool enabled);
+
   // Optional diagnostic dump of the LQ conditioning intermediates (first block).
   void set_lq_dump(const std::string& directory);
 

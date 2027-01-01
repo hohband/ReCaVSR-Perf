@@ -234,6 +234,83 @@ __global__ void lq_upload_kernel(const uint8_t* __restrict__ rgb, __nv_bfloat16*
 }  // namespace
 
 // ---------------------------------------------------------------------------
+// Stage profiler
+// ---------------------------------------------------------------------------
+//
+// The profiler brackets named regions with a pair of CUDA events and
+// accumulates their duration.  The regions may be nested: every begin pushes a
+// frame and every end pops it, so a region that spans a whole step also
+// contains the per-layer regions.
+//
+// The events are only read back after the pipeline finished, so measuring does
+// not synchronise the stream and does not change the schedule.
+
+class StageTimer {
+ public:
+  void set_enabled(bool enabled) { enabled_ = enabled; }
+  bool enabled() const { return enabled_; }
+
+  void begin(const char* name, cudaStream_t stream) {
+    if (!enabled_) return;
+    cudaEvent_t ev = nullptr;
+    RCSR_CUDA_CHECK(cudaEventCreateWithFlags(&ev, cudaEventDefault));
+    RCSR_CUDA_CHECK(cudaEventRecord(ev, stream));
+    stack_.push_back({std::string(name), ev});
+  }
+
+  void end(cudaStream_t stream) {
+    if (!enabled_ || stack_.empty()) return;
+    const Frame frame = stack_.back();
+    stack_.pop_back();
+    cudaEvent_t ev = nullptr;
+    RCSR_CUDA_CHECK(cudaEventCreateWithFlags(&ev, cudaEventDefault));
+    RCSR_CUDA_CHECK(cudaEventRecord(ev, stream));
+    regions_.push_back({frame.name, frame.start, ev});
+  }
+
+  void report() {
+    if (regions_.empty()) return;
+    RCSR_CUDA_CHECK(cudaDeviceSynchronize());
+    std::map<std::string, double> total;
+    std::map<std::string, long long> calls;
+    for (const Region& r : regions_) {
+      float ms = 0.f;
+      RCSR_CUDA_CHECK(cudaEventElapsedTime(&ms, r.start, r.stop));
+      total[r.name] += ms;
+      ++calls[r.name];
+      cudaEventDestroy(r.start);
+      cudaEventDestroy(r.stop);
+    }
+    std::vector<std::pair<std::string, double>> sorted;
+    for (const auto& kv : total) sorted.push_back({kv.first, kv.second});
+    std::sort(sorted.begin(), sorted.end(),
+              [](const std::pair<std::string, double>& a,
+                 const std::pair<std::string, double>& b) { return a.second > b.second; });
+    double sum = 0.0;
+    for (const auto& kv : sorted) sum += kv.second;
+    std::fprintf(stderr, "[stage] total %.1f ms\n", sum);
+    for (const auto& kv : sorted) {
+      std::fprintf(stderr, "[stage] %-14s %9.1f ms  x%-5lld  %8.3f ms/call\n", kv.first.c_str(),
+                   kv.second, calls[kv.first], kv.second / (double)calls[kv.first]);
+    }
+  }
+
+ private:
+  struct Frame {
+    std::string name;
+    cudaEvent_t start;
+  };
+  struct Region {
+    std::string name;
+    cudaEvent_t start;
+    cudaEvent_t stop;
+  };
+  bool enabled_ = false;
+  std::vector<Frame> stack_;
+  std::vector<Region> regions_;
+};
+
+// ---------------------------------------------------------------------------
 // Executor state
 // ---------------------------------------------------------------------------
 
@@ -306,6 +383,8 @@ struct Impl {
   std::vector<double> attn_ms;
   std::vector<cudaEvent_t> attn_ev0;
   std::vector<cudaEvent_t> attn_ev1;
+  bool profile_stages = false;
+  StageTimer stages;
   double last_step_ms = 0.0;
 
   std::vector<const void*> qkv_w, qkv_b, attn1_w, attn1_b, nq_w, nk_w, crossq_w, crossq_b,
@@ -607,6 +686,11 @@ void Executor::set_profile_attention(bool enabled) {
   impl_->profile_attention = enabled;
 }
 
+void Executor::set_profile_stages(bool enabled) {
+  impl_->profile_stages = enabled;
+  impl_->stages.set_enabled(enabled);
+}
+
 void Executor::set_detail_layer(int layer) {
   impl_->detail_layer = layer;
 }
@@ -826,7 +910,9 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
     }
     dump_input("patch_hidden", e.d_hidden, tokens * hidden_dim);
     // 2. LQ conditioning
+    e.stages.begin("lq_project", s);
     lq_project(e, valid, rgb_frames, block_start, latent_frames, tokens, s);
+    e.stages.end(s);
     dump_input("lqcond", e.d_lqcond, tokens * hidden_dim);
     {
       const int count = tokens * hidden_dim;
@@ -900,7 +986,9 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
     }
     RCSR_CUDA_CHECK(cudaDeviceSynchronize());
     // 4. transformer blocks
+    e.stages.begin("dit_blocks", s);
     dit_blocks(e, step, latent_frames, tokens, s);
+    e.stages.end(s);
     // 5. output projection
     {
       const int count = tokens * hidden_dim;
@@ -964,6 +1052,7 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
     }
     std::fprintf(stderr, "  (total %.1f ms)\n", total);
   }
+  if (e.profile_stages) e.stages.report();
   (void)frames_out;
   return true;
 }
@@ -997,6 +1086,7 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
                     cudaMemcpyDeviceToDevice, s);
   }
   // --- convolution 1 -------------------------------------------------------
+  e.stages.begin("lq_conv1", s);
   const int next1 = ((seen1 + 1) / 2) * 2;
   const int last1 = ((seen1 + valid - 1) / 2) * 2;
   const int t1 = 1 + (last1 - next1) / 2;
@@ -1035,6 +1125,7 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
   dump_lq("lq_conv1_f0", (char*)e.d_conv1 + (size_t)off1 * gy * gx * 2048 * 2,
            (size_t)t1 * gy * gx * 2048 * 2);
   // --- convolution 2 -------------------------------------------------------
+  e.stages.end(s);
   const int seen2 = e.conv1_outputs;   // convolution-1 frames already produced
   const int base2 = std::max(0, seen2 - 3);
   if (base2 != 0) {
@@ -1073,6 +1164,7 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
   }
   gemm_nt(e.d_conv2, e.lqout_w, e.lqout_b, e.d_lqcond, rows2, 3072, 3072, GemmOut::BF16,
           GemmAct::NONE, s);
+  e.stages.end(s);
   e.conv1_frames += valid;
   e.conv1_outputs += t1;
   e.conv2_frames += t2;
@@ -1122,8 +1214,10 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
     layernorm_fp32(e.d_hidden, nullptr, nullptr, e.d_norm, tokens, hidden_dim, e.eps, s);
     scale_shift_bf16(e.d_norm, scale, shift, e.d_hidden2, tokens, hidden_dim, s);
     // 2. fused QKV projection
+    e.stages.begin("dit_qkv_gemm", s);
     gemm_nt(e.d_hidden2, e.qkv_w[l], e.qkv_b[l], e.d_qkv, tokens, 3 * hidden_dim, hidden_dim,
             GemmOut::BF16, GemmAct::NONE, s);
+    e.stages.end(s);
     if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
       const char* tags[2] = {"dit_norm0", "dit_qkv0"};
       const void* srcs[2] = {e.d_hidden2, e.d_qkv};
@@ -1139,8 +1233,10 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
       }
     }
     // 3. split, QK norm, spatial rotary
+    e.stages.begin("dit_split_rope", s);
     split_rope_qkv(e.d_qkv, e.nq_w[l], e.nk_w[l], e.spatial_cos, e.spatial_sin, e.d_q, e.d_k,
                    e.d_v, tokens, e.heads, e.head_dim, tokens_per_latent, e.eps, s);
+    e.stages.end(s);
     if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
       const char* tags[2] = {"dit_q0", "dit_k0"};
       const void* srcs[2] = {e.d_q, e.d_k};
@@ -1215,8 +1311,10 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
       }
     }
     // 5. output projection + gated residual
+    e.stages.begin("dit_attn_out", s);
     gemm_nt(e.d_attn, e.attn1_w[l], e.attn1_b[l], e.d_hidden2, tokens, hidden_dim, hidden_dim,
             GemmOut::BF16, GemmAct::NONE, s);
+    e.stages.end(s);
     if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
       char name[512];
       std::snprintf(name, sizeof(name), "%s/dit_attnout0_step%d.bin", e.hidden_dump.c_str(), step);
@@ -1248,6 +1346,7 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
       }
     }
     // 6. cross attention
+    e.stages.begin("dit_cross_attn", s);
     layernorm_fp32(e.d_hidden, e.n2_w[l], e.n2_b[l], e.d_norm, tokens, hidden_dim, e.eps, s);
     const int ncount = tokens * hidden_dim;
     cast_f32_bf16<<<(ncount + kCh - 1) / kCh, kCh, 0, s>>>(
@@ -1255,8 +1354,10 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
     gemm_nt(e.d_hidden2, e.crossq_w[l], e.crossq_b[l], e.d_cross, tokens, hidden_dim, hidden_dim,
             GemmOut::BF16, GemmAct::NONE, s);
     rmsnorm_bf16(e.d_cross, e.cross_norm_q[l], e.d_cross, tokens, hidden_dim, e.eps, s);
+    e.stages.begin("cross_dense", s);
     attn_dense(e.d_cross, e.cross_k[l], e.cross_v[l], e.d_attn, tokens, 512, e.heads, e.head_dim,
                s);
+    e.stages.end(s);
     if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
       const char* tags[2] = {"dit_scratch0", "dit_attn_after_cross"};
       const void* srcs[2] = {e.d_scratch, e.d_attn};
@@ -1272,7 +1373,9 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
     gemm_nt(e.d_attn, e.crossout_w[l], e.crossout_b[l], e.d_hidden2, tokens, hidden_dim,
             hidden_dim, GemmOut::BF16, GemmAct::NONE, s);
     residual_add_bf16(e.d_hidden, e.d_hidden2, e.d_hidden, tokens * hidden_dim, s);
+    e.stages.end(s);
     // 7. feed forward
+    e.stages.begin("dit_ffn", s);
     layernorm_fp32(e.d_hidden, nullptr, nullptr, e.d_norm, tokens, hidden_dim, e.eps, s);
     scale_shift_bf16(e.d_norm, cscale, cshift, e.d_hidden2, tokens, hidden_dim, s);
     gemm_nt(e.d_hidden2, e.ffnin_w[l], e.ffnin_b[l], e.d_ffn, tokens, e.ffn_dim, hidden_dim,
@@ -1280,6 +1383,7 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
     gemm_nt(e.d_ffn, e.ffnout_w[l], e.ffnout_b[l], e.d_hidden2, tokens, hidden_dim, e.ffn_dim,
             GemmOut::BF16, GemmAct::NONE, s);
     residual_gate_bf16(e.d_hidden, e.d_hidden2, cgate, e.d_hidden, tokens, hidden_dim, s);
+    e.stages.end(s);
 
     RCSR_CUDA_CHECK(cudaStreamSynchronize(s));
     if (l < e.hidden_dump_layers) {
@@ -1450,7 +1554,9 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
   }
 
   // 3. backbone
+  e.stages.begin("fd_backbone", s);
   fd_stack(e, false, e.fd_frame_index, 1, tokens, s);
+  e.stages.end(s);
   // 4. temporal projection and refinement
   gemm_nt(e.d_fd, e.fd_temporal_proj_w, e.fd_temporal_proj_b, e.d_conv1, tokens, e.fd_temporal * dim,
           dim, GemmOut::BF16, GemmAct::NONE, s);
@@ -1464,9 +1570,12 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
         reinterpret_cast<const __nv_bfloat16*>(e.d_cross),
         reinterpret_cast<__nv_bfloat16*>(e.d_conv2), count);
   }
+  e.stages.begin("fd_refine", s);
   fd_stack(e, true, e.fd_frame_index, e.fd_temporal, tokens, s);
+  e.stages.end(s);
 
   // 5. spatial projection + pixel shuffle + clamp
+  e.stages.begin("fd_spatial", s);
   gemm_nt(e.d_conv2, e.fd_spatial0_w, e.fd_spatial0_b, e.d_conv1, e.fd_temporal * tokens,
           e.fd_hidden, dim, GemmOut::BF16, GemmAct::SILU, s);
   gemm_nt(e.d_conv1, e.fd_spatial2_w, e.fd_spatial2_b, e.d_conv2, e.fd_temporal * tokens, 768,
@@ -1487,6 +1596,7 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
         reinterpret_cast<uint8_t*>(e.d_rgb) + (size_t)rgb_offset * e.out_h * e.out_w * 3,
         rgb_total);
   }
+  e.stages.end(s);
   e.fd_frame_index += 1;
   (void)latent_frames;
   (void)block_start;

@@ -13,9 +13,14 @@
 // rate instead of by FP32 fused multiply-adds.
 //
 // Each warp owns 16 queries, which is exactly the M dimension of the mma.  A
-// 16 key chunk produces the scores with two mma groups of eight keys; the
-// online softmax statistics (row maximum, row sum) are reduced across the four
-// lanes that share a query.
+// 16 key chunk produces the scores with two mma groups of eight keys and
+// updates the online softmax once per chunk; the value product uses one mma per
+// eight output dimensions with a 16 key contraction.
+//
+// The key and value tiles are double buffered: the next chunk is fetched from
+// global memory into registers while the current chunk is being consumed, so
+// only one barrier per chunk is needed and the global latency overlaps with the
+// tensor core work.
 
 #include <cuda_bf16.h>
 #include <cuda_runtime.h>
@@ -35,6 +40,7 @@ constexpr int kKeyGroup = 8;   // the mma N dimension of the score product
 constexpr int kDimBlock = 8;   // the mma N dimension of the value product
 constexpr int kHeadDim = 128;  // the released checkpoint's attention head dimension
 constexpr int kPairsPerRow = kHeadDim / 2;
+constexpr int kStagePairs = kKeyChunk * kPairsPerRow / kThreads;  // pairs per thread
 
 __device__ __forceinline__ float bf16_at(const __nv_bfloat16* p) {
   return __bfloat162float(*reinterpret_cast<const __nv_bfloat16*>(p));
@@ -49,6 +55,18 @@ __device__ __forceinline__ uint32_t pack_bf16x2(float a, float b) {
   } bits;
   bits.v = packed;
   return bits.u;
+}
+
+// Unpacks a 32 bit register into its two bf16 halves.
+__device__ __forceinline__ void unpack_bf16x2(uint32_t bits, __nv_bfloat16& lo,
+                                               __nv_bfloat16& hi) {
+  union {
+    uint32_t u;
+    __nv_bfloat162 v;
+  } cast;
+  cast.u = bits;
+  lo = cast.v.x;
+  hi = cast.v.y;
 }
 
 // Rotates one pair of the DiT head dimension.  Only the temporal part of the
@@ -80,10 +98,10 @@ __global__ __launch_bounds__(kThreads) void attn_dit_kernel(
     __nv_bfloat16* __restrict__ out, int frames, int height, int width, int heads,
     int dim, int window_h, int window_w, int cap, int tokens_per_latent,
     int rope_pairs) {
-  // The warp queries, the key chunk and the transposed value chunk.
+  // The warp queries and the double buffered key / value chunks.
   __shared__ __nv_bfloat16 sQ[kWarps][kQueriesPerWarp][kHeadDim];
-  __shared__ __nv_bfloat16 sK[kKeyChunk][kHeadDim];
-  __shared__ __nv_bfloat16 sV[kHeadDim][kKeyChunk];
+  __shared__ __nv_bfloat16 sK[2][kKeyChunk][kHeadDim];
+  __shared__ __nv_bfloat16 sV[2][kHeadDim][kKeyChunk];
 
   const int lane = threadIdx.x & 31;
   const int warp = threadIdx.x >> 5;
@@ -184,12 +202,16 @@ __global__ __launch_bounds__(kThreads) void attn_dit_kernel(
       src_v = vcur + (size_t)f * tokens_per_latent * head_stride;
     }
 
-    for (int chunk0 = 0; chunk0 < block_keys; chunk0 += kKeyChunk) {
-      // Stage the keys (temporal rotary applied) and the transposed values.
-      __syncthreads();
-      for (int i = threadIdx.x; i < kKeyChunk * kPairsPerRow; i += kThreads) {
-        const int key = i / kPairsPerRow;
-        const int pair = i % kPairsPerRow;
+    // Registers that hold the chunk fetched from global memory.
+    uint32_t kstage[kStagePairs];
+    uint32_t vstage[kStagePairs];
+
+    auto fetch = [&](int chunk0) {
+#pragma unroll
+      for (int slot = 0; slot < kStagePairs; ++slot) {
+        const int idx = threadIdx.x + slot * kThreads;
+        const int key = idx / kPairsPerRow;
+        const int pair = idx % kPairsPerRow;
         const int p = chunk0 + key;
         const bool valid = p < block_keys;
         int ky = 0, kx = 0;
@@ -198,26 +220,49 @@ __global__ __launch_bounds__(kThreads) void attn_dit_kernel(
           kx = base_x + p % cols;
         }
         float even = 0.f, odd = 0.f;
+        float veven = 0.f, vodd = 0.f;
         if (valid) {
-          const __nv_bfloat16* src =
+          const __nv_bfloat16* ksrc =
               src_k + ((size_t)ky * width + kx) * head_stride + (size_t)pair * 2;
-          even = bf16_at(src);
-          odd = bf16_at(src + 1);
+          even = bf16_at(ksrc);
+          odd = bf16_at(ksrc + 1);
           rope_pair(even, odd, pair, ktpos, tcos, tsin, rope_pairs);
-        }
-        sK[key][pair * 2] = __float2bfloat16(even);
-        sK[key][pair * 2 + 1] = __float2bfloat16(odd);
-        if (valid) {
-          const __nv_bfloat16* src =
+          const __nv_bfloat16* vsrc =
               src_v + ((size_t)ky * width + kx) * head_stride + (size_t)pair * 2;
-          sV[pair * 2][key] = src[0];
-          sV[pair * 2 + 1][key] = src[1];
-        } else {
-          sV[pair * 2][key] = __float2bfloat16(0.f);
-          sV[pair * 2 + 1][key] = __float2bfloat16(0.f);
+          veven = bf16_at(vsrc);
+          vodd = bf16_at(vsrc + 1);
         }
+        kstage[slot] = pack_bf16x2(even, odd);
+        vstage[slot] = pack_bf16x2(veven, vodd);
       }
+    };
+
+    auto store = [&](int buffer) {
+#pragma unroll
+      for (int slot = 0; slot < kStagePairs; ++slot) {
+        const int idx = threadIdx.x + slot * kThreads;
+        const int key = idx / kPairsPerRow;
+        const int pair = idx % kPairsPerRow;
+        __nv_bfloat16 lo, hi;
+        unpack_bf16x2(kstage[slot], lo, hi);
+        sK[buffer][key][pair * 2] = lo;
+        sK[buffer][key][pair * 2 + 1] = hi;
+        unpack_bf16x2(vstage[slot], lo, hi);
+        sV[buffer][pair * 2][key] = lo;
+        sV[buffer][pair * 2 + 1][key] = hi;
+      }
+    };
+
+    const int chunks = (block_keys + kKeyChunk - 1) / kKeyChunk;
+    fetch(0);
+    for (int chunk = 0; chunk < chunks; ++chunk) {
+      const int buffer = chunk & 1;
+      store(buffer);
       __syncthreads();
+      // The next chunk is fetched while the current one is consumed.
+      if (chunk + 1 < chunks) fetch((chunk + 1) * kKeyChunk);
+
+      const int chunk0 = chunk * kKeyChunk;
 
       // ------------------------------------------------------------- scores
       float d0[4] = {0.f, 0.f, 0.f, 0.f};
@@ -225,35 +270,35 @@ __global__ __launch_bounds__(kThreads) void attn_dit_kernel(
 #pragma unroll
       for (int s = 0; s < kHeadDim / 16; ++s) {
         uint32_t b0[2], b1[2];
-        load_b_frag(b0, &sK[0][0], kHeadDim, s * 16, 0);
-        load_b_frag(b1, &sK[0][0], kHeadDim, s * 16, kKeyGroup);
+        load_b_frag(b0, &sK[buffer][0][0], kHeadDim, s * 16, 0);
+        load_b_frag(b1, &sK[buffer][0][0], kHeadDim, s * 16, kKeyGroup);
         mma_m16n8k16(d0, qfrag[s], b0);
         mma_m16n8k16(d1, qfrag[s], b1);
       }
 
-      // The window mask: a key is visible when it lies in the query window.
-      const int key_idx[4] = {tig * 2, tig * 2 + 1, kKeyGroup + tig * 2,
-                              kKeyGroup + tig * 2 + 1};
-      bool vis[4];
-      bool vis_b[4];
+      // The window mask.  The scores of the group g cover the keys
+      // g * 8 + tig * 2 (+ 1); the two query rows have their own windows.
+      const int key_idx[4] = {tig * 2, tig * 2 + 1, kKeyGroup + tig * 2, kKeyGroup + tig * 2 + 1};
+      bool ok_a[4];
+      bool ok_b[4];
 #pragma unroll
       for (int e = 0; e < 4; ++e) {
         const int p = chunk0 + key_idx[e];
         const int ky = base_y + p / cols;
         const int kx = base_x + p % cols;
-        vis[e] = p < block_keys && ky >= top_a && ky < top_a + window_h &&
-                 kx >= left_a && kx < left_a + window_w;
-        vis_b[e] = p < block_keys && ky >= top_b && ky < top_b + window_h &&
-                   kx >= left_b && kx < left_b + window_w;
+        ok_a[e] = p < block_keys && ky >= top_a && ky < top_a + window_h && kx >= left_a &&
+                  kx < left_a + window_w;
+        ok_b[e] = p < block_keys && ky >= top_b && ky < top_b + window_h && kx >= left_b &&
+                  kx < left_b + window_w;
       }
-      d0[0] = vis[0] ? d0[0] * scale : -INFINITY;
-      d0[1] = vis[1] ? d0[1] * scale : -INFINITY;
-      d0[2] = vis_b[0] ? d0[2] * scale : -INFINITY;
-      d0[3] = vis_b[1] ? d0[3] * scale : -INFINITY;
-      d1[0] = vis[2] ? d1[0] * scale : -INFINITY;
-      d1[1] = vis[3] ? d1[1] * scale : -INFINITY;
-      d1[2] = vis_b[2] ? d1[2] * scale : -INFINITY;
-      d1[3] = vis_b[3] ? d1[3] * scale : -INFINITY;
+      d0[0] = ok_a[0] ? d0[0] * scale : -INFINITY;
+      d0[1] = ok_a[1] ? d0[1] * scale : -INFINITY;
+      d0[2] = ok_b[0] ? d0[2] * scale : -INFINITY;
+      d0[3] = ok_b[1] ? d0[3] * scale : -INFINITY;
+      d1[0] = ok_a[2] ? d1[0] * scale : -INFINITY;
+      d1[1] = ok_a[3] ? d1[1] * scale : -INFINITY;
+      d1[2] = ok_b[2] ? d1[2] * scale : -INFINITY;
+      d1[3] = ok_b[3] ? d1[3] * scale : -INFINITY;
 
       // ----------------------------------------------------------- softmax
       float chunk_max0 = fmaxf(fmaxf(d0[0], d0[1]), fmaxf(d1[0], d1[1]));
@@ -306,7 +351,7 @@ __global__ __launch_bounds__(kThreads) void attn_dit_kernel(
 #pragma unroll
       for (int b = 0; b < kHeadDim / kDimBlock; ++b) {
         uint32_t vfrag[2];
-        load_b_frag(vfrag, &sV[0][0], kKeyChunk, 0, b * kDimBlock);
+        load_b_frag(vfrag, &sV[buffer][0][0], kKeyChunk, 0, b * kDimBlock);
         mma_m16n8k16(acc[b], pfrag, vfrag);
       }
     }
