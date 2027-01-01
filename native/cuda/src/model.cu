@@ -302,6 +302,10 @@ struct Impl {
   std::string hidden_dump;
   int hidden_dump_layers = 4;
   int detail_layer = -1;
+  bool profile_attention = false;
+  std::vector<double> attn_ms;
+  std::vector<cudaEvent_t> attn_ev0;
+  std::vector<cudaEvent_t> attn_ev1;
   double last_step_ms = 0.0;
 
   std::vector<const void*> qkv_w, qkv_b, attn1_w, attn1_b, nq_w, nk_w, crossq_w, crossq_b,
@@ -597,6 +601,10 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
 
 void Executor::set_latent_dump(const std::string& directory) {
   impl_->latent_dump = directory;
+}
+
+void Executor::set_profile_attention(bool enabled) {
+  impl_->profile_attention = enabled;
 }
 
 void Executor::set_detail_layer(int layer) {
@@ -947,6 +955,15 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
     block_start += valid;
     ++step;
   }
+  if (e.profile_attention && !e.attn_ms.empty()) {
+    double total = 0.0;
+    for (double v : e.attn_ms) total += v;
+    std::fprintf(stderr, "[attn] per-layer ms:");
+    for (size_t i = 0; i < e.attn_ms.size(); ++i) {
+      std::fprintf(stderr, " %.1f", e.attn_ms[i]);
+    }
+    std::fprintf(stderr, "  (total %.1f ms)\n", total);
+  }
   (void)frames_out;
   return true;
 }
@@ -1153,6 +1170,18 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
                                        cudaMemcpyHostToDevice, s));
       RCSR_CUDA_CHECK(cudaMemcpyAsync(e.d_positions, positions.data(), positions.size() * 4,
                                        cudaMemcpyHostToDevice, s));
+      if (e.profile_attention) {
+        if (e.attn_ev0.empty()) {
+          e.attn_ev0.resize(e.layers);
+          e.attn_ev1.resize(e.layers);
+          for (int i = 0; i < e.layers; ++i) {
+            RCSR_CUDA_CHECK(cudaEventCreateWithFlags(&e.attn_ev0[i], cudaEventDefault));
+            RCSR_CUDA_CHECK(cudaEventCreateWithFlags(&e.attn_ev1[i], cudaEventDefault));
+          }
+          e.attn_ms.assign(e.layers, 0.0);
+        }
+        RCSR_CUDA_CHECK(cudaEventRecord(e.attn_ev0[l], s));
+      }
       char* base = reinterpret_cast<char*>(e.d_kv) + e.kv_offset[l];
       const size_t plane = (size_t)e.tokens_per_latent * hidden_dim * 2;
       attn_dit_local(e.d_q, e.d_k, e.d_v, base, base + (size_t)e.kv_capacity[l] * plane,
@@ -1161,6 +1190,13 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
                      e.d_attn,
                      latent_frames, e.token_h, e.token_w, e.heads, e.head_dim, e.window_h,
                      e.window_w, e.kv_capacity[l], tokens_per_latent, e.rope_pairs, s);
+      if (e.profile_attention) {
+        RCSR_CUDA_CHECK(cudaEventRecord(e.attn_ev1[l], s));
+        RCSR_CUDA_CHECK(cudaEventSynchronize(e.attn_ev1[l]));
+        float ms = 0.f;
+        RCSR_CUDA_CHECK(cudaEventElapsedTime(&ms, e.attn_ev0[l], e.attn_ev1[l]));
+        e.attn_ms[l] += ms;
+      }
       if (step == 0 && l == 0 && !e.hidden_dump.empty()) {
         RCSR_CUDA_CHECK(cudaMemcpyAsync(e.d_scratch, e.d_attn,
                                         sizeof(uint16_t) * tokens * hidden_dim,
