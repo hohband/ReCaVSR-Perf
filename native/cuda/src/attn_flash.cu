@@ -308,8 +308,8 @@ __global__ __launch_bounds__(kThreads) void attn_dense_kernel(
     const __nv_bfloat16* __restrict__ q, const __nv_bfloat16* __restrict__ k,
     const __nv_bfloat16* __restrict__ v, __nv_bfloat16* __restrict__ out, int keys,
     int heads, int dim) {
-  __shared__ __nv_bfloat16 sK[kKeyTile][128];
-  __shared__ __nv_bfloat16 sV[kKeyTile][128];
+  __shared__ __align__(16) __nv_bfloat16 sK[kKeyTile][128];
+  __shared__ __align__(16) __nv_bfloat16 sV[kKeyTile][128];
 
   const int lane = threadIdx.x & 31;
   const int warp = threadIdx.x >> 5;
@@ -339,25 +339,27 @@ __global__ __launch_bounds__(kThreads) void attn_dense_kernel(
 
   for (int tile = 0; tile * kKeyTile < keys; ++tile) {
     const int tile_key0 = tile * kKeyTile;
-    if (warp == 0) {
-      for (int j = 0; j < kKeyTile; ++j) {
+    {
+      // Every warp stages a quarter of the tile; a single staging warp would
+      // serialise the whole block.
+      for (int j = warp * (kKeyTile / 4); j < (warp + 1) * (kKeyTile / 4); ++j) {
         const int key = tile_key0 + j;
         const bool valid = key < keys;
         const __nv_bfloat16* kp = k + (size_t)key * head_stride + (size_t)head * dim;
         const __nv_bfloat16* vp = v + (size_t)key * head_stride + (size_t)head * dim;
-        for (int d = lane * 4; d < 128; d += 32 * 4) {
+        for (int d = lane * 8; d < 128; d += 32 * 8) {
           if (valid) {
-            const uint2 raw = *reinterpret_cast<const uint2*>(kp + d);
+            const uint4 raw = *reinterpret_cast<const uint4*>(kp + d);
             const __nv_bfloat16* vals = reinterpret_cast<const __nv_bfloat16*>(&raw);
 #pragma unroll
-            for (int e = 0; e < 4; ++e) sK[j][d + e] = vals[e];
-            const uint2 raw2 = *reinterpret_cast<const uint2*>(vp + d);
+            for (int e = 0; e < 8; ++e) sK[j][d + e] = vals[e];
+            const uint4 raw2 = *reinterpret_cast<const uint4*>(vp + d);
             const __nv_bfloat16* vals2 = reinterpret_cast<const __nv_bfloat16*>(&raw2);
 #pragma unroll
-            for (int e = 0; e < 4; ++e) sV[j][d + e] = vals2[e];
+            for (int e = 0; e < 8; ++e) sV[j][d + e] = vals2[e];
           } else {
 #pragma unroll
-            for (int e = 0; e < 4; ++e) {
+            for (int e = 0; e < 8; ++e) {
               sK[j][d + e] = __float2bfloat16(0.f);
               sV[j][d + e] = __float2bfloat16(0.f);
             }
@@ -369,10 +371,25 @@ __global__ __launch_bounds__(kThreads) void attn_dense_kernel(
 
     const int tile_count = min(kKeyTile, keys - tile_key0);
     for (int j = 0; j < tile_count; ++j) {
+      // The key and value rows are contiguous, so eight bf16 values are read
+      // at a time instead of one 16 bit value per instruction.  The order of
+      // the additions is unchanged.
+      const __nv_bfloat16* kp = &sK[j][dim_half * half_dim];
+      const __nv_bfloat16* vp = &sV[j][dim_half * half_dim];
       float partial = 0.f;
 #pragma unroll
-      for (int d = 0; d < 64; ++d) {
-        partial += q_reg[d] * bf16_at(sK[j] + dim_half * half_dim + d);
+      for (int d0 = 0; d0 < 64; d0 += 8) {
+        const uint4 raw = *reinterpret_cast<const uint4*>(kp + d0);
+        const __nv_bfloat162* h = reinterpret_cast<const __nv_bfloat162*>(&raw);
+        float kv[8];
+#pragma unroll
+        for (int e = 0; e < 4; ++e) {
+          const float2 f = __bfloat1622float2(h[e]);
+          kv[e * 2] = f.x;
+          kv[e * 2 + 1] = f.y;
+        }
+#pragma unroll
+        for (int e = 0; e < 8; ++e) partial += q_reg[d0 + e] * kv[e];
       }
       partial += __shfl_xor_sync(0xffffffff, partial, 1);
       const float score = partial * scale;
@@ -383,8 +400,20 @@ __global__ __launch_bounds__(kThreads) void attn_dense_kernel(
       running_sum = running_sum * correction + prob;
       running_max = next_max;
 #pragma unroll
-      for (int d = 0; d < 64; ++d) {
-        acc[d] = acc[d] * correction + prob * bf16_at(sV[j] + dim_half * half_dim + d);
+      for (int d0 = 0; d0 < 64; d0 += 8) {
+        const uint4 raw = *reinterpret_cast<const uint4*>(vp + d0);
+        const __nv_bfloat162* h = reinterpret_cast<const __nv_bfloat162*>(&raw);
+        float vv[8];
+#pragma unroll
+        for (int e = 0; e < 4; ++e) {
+          const float2 f = __bfloat1622float2(h[e]);
+          vv[e * 2] = f.x;
+          vv[e * 2 + 1] = f.y;
+        }
+#pragma unroll
+        for (int e = 0; e < 8; ++e) {
+          acc[d0 + e] = acc[d0 + e] * correction + prob * vv[e];
+        }
       }
     }
     __syncthreads();
