@@ -66,7 +66,7 @@ __global__ __launch_bounds__(kThreads) void gemm_nt_kernel(
     const __nv_bfloat16* __restrict__ A, const __nv_bfloat16* __restrict__ B,
     const __nv_bfloat16* __restrict__ bias, void* __restrict__ C, int M, int N,
     int K) {
-  extern __shared__ __nv_bfloat16 smem[];
+  extern __shared__ __align__(16) __nv_bfloat16 smem[];
   __nv_bfloat16* sA = smem;                   // [2][kBM][kLda]
   __nv_bfloat16* sB = smem + 2 * kBM * kLda;  // [2][kBN][kLdb]
 
@@ -139,11 +139,11 @@ __global__ __launch_bounds__(kThreads) void gemm_nt_kernel(
     for (int kf = 0; kf < kKFrag; ++kf) {
 #pragma unroll
       for (int i = 0; i < kMFrag; ++i) {
-        load_a_frag(afrag[i][kf], aStage, kLda, warp_m * kWarpM + i * 16, kf * 16);
+        load_a_frag_lds(afrag[i][kf], aStage, kLda, warp_m * kWarpM + i * 16, kf * 16);
       }
 #pragma unroll
       for (int j = 0; j < kNFrag; ++j) {
-        load_b_frag(bfrag[j][kf], bStage, kLdb, kf * 16, warp_n * kWarpN + j * 8);
+        load_b_frag_lds(bfrag[j][kf], bStage, kLdb, kf * 16, warp_n * kWarpN + j * 8);
       }
 #pragma unroll
       for (int i = 0; i < kMFrag; ++i) {

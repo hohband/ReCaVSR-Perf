@@ -151,8 +151,23 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
     const int ky_hi = min(warp_qy + window_size / 2, height);
     const int kx_lo = max(tile_x * 16 - window_size / 2, 0);
     const int kx_hi = min(tile_x * 16 + 16 + window_size / 2, width);
+    // The reference tiles the keys with a column count of at least 64, so the
+    // staged region is much wider than the window.  Only the columns below
+    // kx_hi can ever be allowed, and the bound does not depend on the warp, so
+    // the whole block agrees on which tiles to drop.
+    const int usable_cols = kx_hi - kx_lo;
+    // A tile covers kKeyTile consecutive keys.  When the column count is a
+    // multiple of the tile size the tiles line up with the rows, and the
+    // columns a tile covers are known without a division.
+    const int tiles_per_row = (cols % kKeyTile == 0) ? (cols / kKeyTile) : 0;
 
     for (int tile = 0; tile * kKeyTile < rows * cols; ++tile) {
+      if (tiles_per_row > 0) {
+        // The tile covers the columns [tile_off, tile_off + kKeyTile) of one
+        // row.  The column offset is relative to left, which is kx_lo.
+        const int tile_off = (tile % tiles_per_row) * kKeyTile;
+        if (tile_off >= usable_cols) continue;
+      }
       const int tile_key0 = tile * kKeyTile;
       {
         // Every warp stages a quarter of the tile; a single staging warp would
