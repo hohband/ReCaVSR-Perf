@@ -1,0 +1,73 @@
+// Public declarations of the ReCaVSR native Vulkan executor.
+//
+// The interface mirrors the CUDA executor (native/cuda/include/rcsr/model.hpp)
+// so that the main program can be written the same way for both backends.
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
+namespace rcsvk {
+
+struct Impl;
+
+// The host orchestration of the ReCaVSR pipeline.
+//
+// The executor owns the Vulkan device, the weight package and every compute
+// pipeline; the kernels themselves live in the shader families (kern_gemm,
+// kern_norms, kern_attn, kern_lq, kern_misc).
+class Executor {
+ public:
+  Executor();
+  ~Executor();
+
+  // Opens the weight package, creates the device and every compute pipeline.
+  bool init(const std::string& pack_path, std::string* error);
+  void destroy();
+
+  // Runs the full pipeline over one video; returns the RGB frames.
+  // frames_in:  [T][H][W][3] uint8 (the decoded low resolution RGB frames).
+  // frames_out: [T][out_h][out_w][3] uint8.
+  bool run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frames_out,
+           bool reset_state);
+
+  // Optional diagnostic dump of the per-step DiT latents (FP32).
+  void set_latent_dump(const std::string& directory);
+
+  // Optional diagnostic dump of the DiT hidden states (BF16), one file per
+  // layer boundary, so a single layer can be compared with the reference.
+  void set_hidden_dump(const std::string& directory, int layers);
+
+  // Optional diagnostic dump of one block's attention output.
+  void set_detail_layer(int layer);
+
+  // Optional per-layer timing of the self attention kernel.
+  void set_profile_attention(bool enabled);
+
+  // Optional timing of the named pipeline stages (LQ conditioning, the DiT
+  // blocks, the FlashDecoder, ...).
+  void set_profile_stages(bool enabled);
+
+  // Optional diagnostic dump of the LQ conditioning intermediates (first block).
+  void set_lq_dump(const std::string& directory);
+
+  int out_h() const;
+  int out_w() const;
+
+  // The wall clock time of the last block that was submitted.
+  double last_step_ms() const;
+  const char* last_error() const;
+
+ private:
+  void lq_project(Impl& e, int valid, int rgb_frames, int block_start, int latent_frames,
+                  int tokens);
+  void dit_blocks(Impl& e, int step, int latent_frames, int tokens);
+  void fd_step(Impl& e, int f, int latent_frames, int take, int lr_offset, int rgb_offset,
+               int block_start, int valid);
+  void fd_stack(Impl& e, bool refinement, int step, int current_frames, int tokens);
+
+  std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace rcsvk

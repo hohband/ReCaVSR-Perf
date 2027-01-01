@@ -191,12 +191,11 @@ void main() {
     const int tiles_per_row = (cols % kKeyTile == 0) ? (cols / kKeyTile) : 0;
 
     for (int tile = 0; tile * kKeyTile < rows * cols; ++tile) {
-      if (tiles_per_row > 0) {
-        // The tile covers the columns [tile_off, tile_off + kKeyTile) of one
-        // row.  The column offset is relative to left, which is kx_lo.
-        const int tile_off = (tile % tiles_per_row) * kKeyTile;
-        if (tile_off >= usable_cols) continue;
-      }
+      const int tile_off = (tiles_per_row > 0) ? (tile % tiles_per_row) * kKeyTile : 0;
+      // A tile whose columns are outside the usable range is not staged.  The
+      // barriers below must still be reached by every thread of the block, so
+      // the tile is dropped with a flag instead of a continue statement.
+      const bool drop = (tiles_per_row > 0) && (tile_off >= usable_cols);
       const int tile_key0 = tile * kKeyTile;
 
       // The previous tile is consumed before the shared tile is overwritten.
@@ -204,7 +203,8 @@ void main() {
 
       // ------------------------------------------------------- stage the tile
       // Every warp stages a quarter of the tile.
-      for (int j = warp * (kKeyTile / 4); j < (warp + 1) * (kKeyTile / 4); ++j) {
+      if (!drop) {
+        for (int j = warp * (kKeyTile / 4); j < (warp + 1) * (kKeyTile / 4); ++j) {
         const int p = tile_key0 + j;
         const bool valid = p < rows * cols;
         int ky = 0;
@@ -232,6 +232,7 @@ void main() {
         } else {
           sV[j][d] = rcsr_f32_to_bf16(0.0);
           sV[j][d + 1] = rcsr_f32_to_bf16(0.0);
+        }
         }
       }
       barrier();

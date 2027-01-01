@@ -68,9 +68,14 @@ def fetch_range(name: str, start: int, end: int, path: Path) -> bool:
     200 would deliver the whole file, and writing its beginning at the chunk
     offset silently corrupts the file (that is how the first download of the
     transformer checkpoint went wrong).
+
+    Every attempt asks for the same range.  Resuming from the byte where the
+    previous attempt stopped would ask for a range the CDN does not have
+    cached, and it answers with the range of the first request instead.
     """
     request = urllib.request.Request(f"{BASE}/{name}")
     request.add_header("Range", f"bytes={start}-{end - 1}")
+    expected_range = f"bytes {start}-{end - 1}/"
     for attempt in range(6):
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
@@ -78,9 +83,9 @@ def fetch_range(name: str, start: int, end: int, path: Path) -> bool:
                 content_range = response.headers.get("Content-Range", "")
                 if status != 206:
                     raise OSError(f"expected 206, got {status}")
-                expected_range = f"bytes {start}-{end - 1}/"
                 if not content_range.startswith(expected_range):
                     raise OSError(f"unexpected Content-Range {content_range!r}")
+                cursor = start
                 with open(path, "r+b") as handle:
                     handle.seek(start)
                     while True:
@@ -88,12 +93,10 @@ def fetch_range(name: str, start: int, end: int, path: Path) -> bool:
                         if not block:
                             break
                         handle.write(block)
-                        start += len(block)
-                        if start >= end:
+                        cursor += len(block)
+                        if cursor >= end:
                             return True
-                if start >= end:
-                    return True
-            return start >= end
+                raise OSError(f"short range: {cursor - start} of {end - start} bytes")
         except Exception as error:  # noqa: BLE001 - retry any transport error
             if attempt == 5:
                 print(f"  chunk {start}-{end} failed: {error}", flush=True)

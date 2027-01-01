@@ -321,46 +321,79 @@ bool Device::allocateBufferMemory(Buffer* out, VkDeviceSize bytes,
                                   VkMemoryPropertyFlags flags) {
   VkMemoryRequirements requirements{};
   vkGetBufferMemoryRequirements(device_, out->handle, &requirements);
-  const VkMemoryPropertyFlags wanted = flags | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-  uint32_t type = UINT32_MAX;
-  for (uint32_t i = 0; i < memory_properties_.memoryTypeCount; ++i) {
-    if ((requirements.memoryTypeBits & (1u << i)) == 0) continue;
-    const VkMemoryPropertyFlags have = memory_properties_.memoryTypes[i].propertyFlags;
-    if ((have & wanted) == wanted) {
-      type = i;
-      break;
+
+  // The candidate memory types, in preference order.  A discrete card often
+  // exposes its host visible device local memory through a ReBAR aperture that
+  // is much smaller than the card, so a large allocation has to fall back to
+  // the plain device local heap - and a host visible request must never fall
+  // back to a type that cannot be mapped, or the caller would write to a null
+  // pointer.
+  std::vector<uint32_t> candidates;
+  const bool want_host_visible = (flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
+  if (want_host_visible) {
+    const VkMemoryPropertyFlags with_coherent =
+        flags | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    const VkMemoryPropertyFlags plain_visible = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+    for (const VkMemoryPropertyFlags wanted : {with_coherent, flags, plain_visible}) {
+      for (uint32_t i = 0; i < memory_properties_.memoryTypeCount; ++i) {
+        if ((requirements.memoryTypeBits & (1u << i)) == 0) continue;
+        const VkMemoryPropertyFlags have = memory_properties_.memoryTypes[i].propertyFlags;
+        if ((have & wanted) == wanted) candidates.push_back(i);
+      }
     }
-  }
-  if (type == UINT32_MAX) {
+  } else {
     for (uint32_t i = 0; i < memory_properties_.memoryTypeCount; ++i) {
       if ((requirements.memoryTypeBits & (1u << i)) == 0) continue;
       const VkMemoryPropertyFlags have = memory_properties_.memoryTypes[i].propertyFlags;
-      if ((have & flags) == flags) {
-        type = i;
-        break;
-      }
+      if ((have & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0) candidates.push_back(i);
     }
   }
-  if (type == UINT32_MAX) {
-    std::fprintf(stderr, "vulkan: no memory type for flags %x\n", (unsigned)flags);
+  for (uint32_t i = 0; i < memory_properties_.memoryTypeCount; ++i) {
+    if ((requirements.memoryTypeBits & (1u << i)) == 0) continue;
+    const VkMemoryPropertyFlags have = memory_properties_.memoryTypes[i].propertyFlags;
+    const bool host_visible = (have & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
+    if (host_visible == want_host_visible) candidates.push_back(i);
+  }
+
+  uint32_t chosen = UINT32_MAX;
+  VkDeviceSize chosen_size = 0;
+  for (uint32_t type : candidates) {
+    VkMemoryAllocateInfo alloc{};
+    alloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    alloc.allocationSize = requirements.size;
+    alloc.memoryTypeIndex = type;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    const VkResult result = vkAllocateMemory(device_, &alloc, nullptr, &memory);
+    if (result == VK_SUCCESS) {
+      out->memory = memory;
+      chosen = type;
+      chosen_size = requirements.size;
+      break;
+    }
+    // Out of memory or a fragmented pool: try the next candidate.
+    if (result != VK_ERROR_OUT_OF_DEVICE_MEMORY && result != VK_ERROR_FRAGMENTED_POOL) {
+      vk_check(result, "vkAllocateMemory");
+    }
+  }
+  if (chosen == UINT32_MAX) {
+    std::fprintf(stderr, "vulkan: no memory type could hold %llu bytes\n",
+                 static_cast<unsigned long long>(requirements.size));
     return false;
   }
-  VkMemoryAllocateInfo alloc{};
-  alloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-  alloc.allocationSize = requirements.size;
-  alloc.memoryTypeIndex = type;
-  RCSR_VK_CHECK(vkAllocateMemory(device_, &alloc, nullptr, &out->memory));
   RCSR_VK_CHECK(vkBindBufferMemory(device_, out->handle, out->memory, 0));
-  if (flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) {
+  const bool host_visible =
+      (memory_properties_.memoryTypes[chosen].propertyFlags &
+       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
+  if (host_visible) {
     void* mapped = nullptr;
     RCSR_VK_CHECK(vkMapMemory(device_, out->memory, 0, VK_WHOLE_SIZE, 0, &mapped));
     out->mapped = mapped;
-    out->coherent = (memory_properties_.memoryTypes[type].propertyFlags &
+    out->coherent = (memory_properties_.memoryTypes[chosen].propertyFlags &
                      VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
   }
-  if (memory_properties_.memoryTypes[type].propertyFlags &
+  if (memory_properties_.memoryTypes[chosen].propertyFlags &
       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
-    used_bytes_ += requirements.size;
+    used_bytes_ += chosen_size;
   }
   return true;
 }
@@ -434,11 +467,13 @@ bool submit_and_wait(VkDevice device, VkQueue queue, VkCommandPool pool,
   submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
   submit.commandBufferCount = 1;
   submit.pCommandBuffers = &cmd;
-  RCSR_VK_CHECK(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
+  // The fence has to exist before the submission: a fence that is created
+  // afterwards is never signalled, and the wait below would block forever.
   VkFenceCreateInfo fence_info{};
   fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
   VkFence fence = VK_NULL_HANDLE;
   RCSR_VK_CHECK(vkCreateFence(device, &fence_info, nullptr, &fence));
+  RCSR_VK_CHECK(vkQueueSubmit(queue, 1, &submit, fence));
   RCSR_VK_CHECK(vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX));
   vkDestroyFence(device, fence, nullptr);
   vkFreeCommandBuffers(device, pool, 1, &cmd);
@@ -467,6 +502,11 @@ bool Device::upload(const Buffer& dst, const void* src, VkDeviceSize bytes,
   }
   Buffer staging{};
   if (!createBuffer(&staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true)) return false;
+  if (staging.mapped == nullptr) {
+    std::fprintf(stderr, "vulkan: the staging buffer is not host visible\n");
+    destroyBuffer(&staging);
+    return false;
+  }
   std::memcpy(staging.mapped, src, static_cast<size_t>(bytes));
   bool ok = true;
   submit_and_wait(device_, queue_, command_pool_, [&](VkCommandBuffer cmd) {

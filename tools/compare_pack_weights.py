@@ -5,6 +5,9 @@ re-downloaded later the two can drift, and every backend that uses the pack
 would then be measured with different weights than the backends that read the
 safetensors directly.  This script reports the tensors that differ.
 
+The pack is memory mapped, so only the tensors that are actually compared are
+read from the disk.
+
     python tools/compare_pack_weights.py --pack <pack> --model-dir checkpoints
 """
 
@@ -12,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import mmap
 import struct
 from pathlib import Path
 
@@ -19,23 +23,27 @@ import torch
 from safetensors import safe_open
 
 MAGIC = b"RCVSPK01"
-HEADER_BYTES = 4096
 INDEX_ENTRY_BYTES = 160
 
 
-def read_pack(path: Path):
-    data = path.read_bytes()
-    if data[:8] != MAGIC:
-        raise SystemExit(f"{path} is not an RCVSPK01 package")
-    (version,) = struct.unpack_from("<I", data, 8)
-    if version != 1:
-        raise SystemExit(f"unsupported pack version {version}")
-    (count,) = struct.unpack_from("<I", data, 12)
-    (index_offset,) = struct.unpack_from("<Q", data, 16)
-    (data_offset,) = struct.unpack_from("<Q", data, 24)
+def read_pack_index(path: Path):
+    """Returns the tensor index of the package without reading the payload."""
+    with open(path, "rb") as handle:
+        header = handle.read(4096)
+        if header[:8] != MAGIC:
+            raise SystemExit(f"{path} is not an RCVSPK01 package")
+        (version,) = struct.unpack_from("<I", header, 8)
+        if version != 1:
+            raise SystemExit(f"unsupported pack version {version}")
+        (count,) = struct.unpack_from("<I", header, 12)
+        (index_offset,) = struct.unpack_from("<Q", header, 16)
+        (data_offset,) = struct.unpack_from("<Q", header, 24)
+        handle.seek(index_offset)
+        index = handle.read(count * INDEX_ENTRY_BYTES)
+
     tensors = {}
     for i in range(count):
-        entry = data[index_offset + i * INDEX_ENTRY_BYTES :]
+        entry = index[i * INDEX_ENTRY_BYTES : (i + 1) * INDEX_ENTRY_BYTES]
         name = entry[:96].split(b"\0", 1)[0].decode("utf-8")
         (dtype,) = struct.unpack_from("<I", entry, 96)
         (ndim,) = struct.unpack_from("<I", entry, 100)
@@ -47,7 +55,7 @@ def read_pack(path: Path):
             "dims": dims[:ndim],
             "offset": data_offset + offset,
         }
-    return data, tensors
+    return tensors
 
 
 def main() -> int:
@@ -57,7 +65,7 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=0, help="0 = check every tensor")
     args = parser.parse_args()
 
-    data, tensors = read_pack(args.pack)
+    tensors = read_pack_index(args.pack)
     print(f"pack {args.pack} holds {len(tensors)} tensors")
 
     files = sorted(args.model_dir.glob("*.safetensors"))
@@ -68,31 +76,45 @@ def main() -> int:
     identical = 0
     differing = []
     missing = []
-    for file in files:
-        with safe_open(file, framework="pt") as stream:
-            for key in stream.keys():
-                name = key
-                if name not in tensors:
-                    missing.append(name)
-                    continue
-                tensor = stream.get_tensor(key)
-                # bfloat16 has no numpy dtype, so compare the raw bytes.
-                raw = tensor.detach().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()
-                info = tensors[name]
-                start = info["offset"]
-                pack_bytes = data[start : start + len(raw)]
-                if len(pack_bytes) != len(raw):
-                    differing.append((name, "size"))
-                    continue
-                checked += 1
-                if hashlib.sha256(pack_bytes).digest() == hashlib.sha256(raw).digest():
-                    identical += 1
-                else:
-                    differing.append((name, "content"))
+    with open(args.pack, "rb") as handle:
+        mapped = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
+        try:
+            for file in files:
+                with safe_open(file, framework="pt") as stream:
+                    for key in stream.keys():
+                        name = key
+                        if name not in tensors:
+                            missing.append(name)
+                            continue
+                        tensor = stream.get_tensor(key)
+                        # bfloat16 has no numpy dtype, so compare raw bytes.
+                        raw = (
+                            tensor.detach()
+                            .contiguous()
+                            .reshape(-1)
+                            .view(torch.uint8)
+                            .numpy()
+                            .tobytes()
+                        )
+                        info = tensors[name]
+                        start = info["offset"]
+                        pack_bytes = mapped[start : start + len(raw)]
+                        if len(pack_bytes) != len(raw):
+                            differing.append((name, "size"))
+                            continue
+                        checked += 1
+                        if hashlib.sha256(pack_bytes).digest() == hashlib.sha256(
+                            raw
+                        ).digest():
+                            identical += 1
+                        else:
+                            differing.append((name, "content"))
+                        if args.limit and checked >= args.limit:
+                            break
                 if args.limit and checked >= args.limit:
                     break
-        if args.limit and checked >= args.limit:
-            break
+        finally:
+            mapped.close()
 
     print(f"checked {checked} tensors: {identical} identical, {len(differing)} differing")
     for name, why in differing[:40]:
