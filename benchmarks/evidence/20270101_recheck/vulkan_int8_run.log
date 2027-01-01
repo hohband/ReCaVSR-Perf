@@ -1,7 +1,7 @@
 [native] decoding video ...
 [native] E:\ReCaVSR-minimax-perf\native\vulkan\build\recavsr_vulkan.exe --pack E:\ReCaVSR_minimax_01\pack\recavsr_b1.rcvspk --input E:\ReCaVSR_minimax_01\native\B1\input.rgb --output E:\ReCaVSR_minimax_01\native\B1\output.rgb --frames 61 --width 320 --height 240 --warmup 1 --runs 3 --int8-weights --stream-weights
 python.exe : [vk] opening the pack E:\ReCaVSR_minimax_01\pack\recavsr_b1.rcvspk
-所在位置 行:15 字符: 1
+所在位置 行:12 字符: 1
 + & $py "$repo\tools\run_native.py" --exe "$repo\native\vulkan\build\re ...
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: ([vk] opening th...cavsr_b1.rcvspk:String) [], RemoteException
@@ -112,7 +112,7 @@ python.exe : [vk] opening the pack E:\ReCaVSR_minimax_01\pack\recavsr_b1.rcvspk
 [vk]   fd frame 0/2
 [vk]   fd frame 1/2
 [vk] block 0 start (prefix=1 frames=21 latent=6 tokens=7200)
-[recavsr_vulkan] warmup run 1: 77.785 s
+[recavsr_vulkan] warmup run 1: 77.511 s
 [vk]   lq stage A submitted
 [vk]   lq stage B submitted
 [vk]   lq projection done
@@ -171,7 +171,7 @@ python.exe : [vk] opening the pack E:\ReCaVSR_minimax_01\pack\recavsr_b1.rcvspk
 [vk]   fd frame 0/2
 [vk]   fd frame 1/2
 [vk] block 0 start (prefix=1 frames=21 latent=6 tokens=7200)
-[recavsr_vulkan] steady run 2: 76.011 s
+[recavsr_vulkan] steady run 2: 76.804 s
 [vk]   lq stage A submitted
 [vk]   lq stage B submitted
 [vk]   lq projection done
@@ -230,7 +230,7 @@ python.exe : [vk] opening the pack E:\ReCaVSR_minimax_01\pack\recavsr_b1.rcvspk
 [vk]   fd frame 0/2
 [vk]   fd frame 1/2
 [vk] block 0 start (prefix=1 frames=21 latent=6 tokens=7200)
-[recavsr_vulkan] steady run 3: 76.054 s
+[recavsr_vulkan] steady run 3: 76.890 s
 [vk]   lq stage A submitted
 [vk]   lq stage B submitted
 [vk]   lq projection done
@@ -288,17 +288,17 @@ python.exe : [vk] opening the pack E:\ReCaVSR_minimax_01\pack\recavsr_b1.rcvspk
 [vk]   dit blocks submitted
 [vk]   fd frame 0/2
 [vk]   fd frame 1/2
-[recavsr_vulkan] steady run 4: 77.030 s
-[recavsr_vulkan] steady median 76.054 s (min 76.011, max 77.030), fps 0.802
+[recavsr_vulkan] steady run 4: 78.134 s
+[recavsr_vulkan] steady median 76.890 s (min 76.804, max 78.134), fps 0.793
 [native] wrote E:\ReCaVSR-minimax-perf\benchmarks\evidence\20270101_recheck\vulkan_int8_B1.json
 {
   "case": "B1",
   "exe": "E:\\ReCaVSR-minimax-perf\\native\\vulkan\\build\\recavsr_vulkan.exe",
-  "exe_sha256": "72849cb33815c60d94e5ae35080dee5b3028f7ff6b34a8179f5b37ffeef1918c",
+  "exe_sha256": "9502d706e982a0a1ee0d3effb9746915a2c687ff925d203ed2c09fb3292f422c",
   "pack": "E:\\ReCaVSR_minimax_01\\pack\\recavsr_b1.rcvspk",
   "pack_sha256": "a0bb1bed768cc691d63e7ad7eafe9ba4402aaae7a708910c892387e9909a0855",
   "input_sha256": "c130dc554f44cb4210b9656dc00108d2056d2761923ee42c371acd9c5e7a5753",
-  "output_sha256": "4ba1f5fbeb1942f75f718f5c4b4eef76fe20a0b4a728fdaae7ae5202a509d2d3",
+  "output_sha256": "eb460edade4a542ad3b8c5bb28259dc55c7c0b36d1769bd71e962f6581178ca9",
   "frames": 61,
   "output_shape": [
     61,
@@ -308,20 +308,20 @@ python.exe : [vk] opening the pack E:\ReCaVSR_minimax_01\pack\recavsr_b1.rcvspk
   ],
   "summary": {
     "runs": 3,
-    "loop_s": 76.365,
-    "fps": 0.7987952596084594,
+    "loop_s": 77.27600000000001,
+    "fps": 0.7893783322118121,
     "steady_s": [
-      76.011,
-      76.054,
-      77.03
+      76.804,
+      76.89,
+      78.134
     ],
     "external_peak_total_mib": 6905.0,
     "quality_vs_reference": {
-      "psnr_y_mean": 12.062735423163957,
-      "psnr_y_min": 11.43370089806223,
-      "ssim_y_mean": 0.19615963596067998,
-      "ssim_y_min": 0.08077305075495886
+      "psnr_y_mean": 12.064243866349058,
+      "psnr_y_min": 11.425231574312706,
+      "ssim_y_mean": 0.2050111777097838,
+      "ssim_y_min": 0.08152611137405336
     }
   }
 }
-PSNR-Y mean 12.0627 min 11.4337 (frame 60) | SSIM-Y mean 0.196160 min 0.080773 (frame 1)
+PSNR-Y mean 12.0642 min 11.4252 (frame 60) | SSIM-Y mean 0.205011 min 0.081526 (frame 1)

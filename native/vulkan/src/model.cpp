@@ -1642,13 +1642,20 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames, 
       for (int i = 0; i < current_frames; ++i) {
         const int frame = prev + i;
         for (int g = 0; g < groups; ++g) {
+          // The staging buffer holds the keys and values as
+          // [group][frame * token][head_dim], so the frame i of the group g
+          // starts at (g * current_frames * tokens + i * tokens) * head_dim.
+          // The index used to be the transpose of that, which copied the
+          // values of another group into the cache.
           e.copy_bf16(
-              view_at(e.b_kvcache, ((size_t)i * tokens * groups + g * tokens) * head_dim * 2),
+              view_at(e.b_kvcache,
+                      ((size_t)g * current_frames * tokens + (size_t)i * tokens) * head_dim * 2),
               view_at(kbase, ((size_t)g * cache_frames + frame) * cache_plane +
                                  (size_t)i * tokens * head_dim * 2),
               tokens * head_dim);
           e.copy_bf16(
-              view_at(e.b_vcache, ((size_t)i * tokens * groups + g * tokens) * head_dim * 2),
+              view_at(e.b_vcache,
+                      ((size_t)g * current_frames * tokens + (size_t)i * tokens) * head_dim * 2),
               view_at(vbase, ((size_t)g * cache_frames + frame) * cache_plane +
                                  (size_t)i * tokens * head_dim * 2),
               tokens * head_dim);

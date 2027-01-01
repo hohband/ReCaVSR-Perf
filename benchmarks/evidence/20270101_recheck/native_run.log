@@ -1,19 +1,19 @@
 [native] decoding video ...
 [native] E:\ReCaVSR-minimax-perf\native\cuda\build\recavsr_cuda.exe --pack E:\ReCaVSR_minimax_01\pack\recavsr_b1.rcvspk --input E:\ReCaVSR_minimax_01\native\B1\input.rgb --output E:\ReCaVSR_minimax_01\native\B1\output.rgb --frames 61 --width 320 --height 240 --warmup 1 --runs 3
-[recavsr_cuda] warmup run 1: 11.862 s
-[recavsr_cuda] steady run 2: 12.417 s
-[recavsr_cuda] steady run 3: 12.382 s
-[recavsr_cuda] steady run 4: 12.357 s
-[recavsr_cuda] steady median 12.382 s (min 12.357, max 12.417), fps 4.926
+[recavsr_cuda] warmup run 1: 12.129 s
+[recavsr_cuda] steady run 2: 12.664 s
+[recavsr_cuda] steady run 3: 12.236 s
+[recavsr_cuda] steady run 4: 12.659 s
+[recavsr_cuda] steady median 12.659 s (min 12.236, max 12.664), fps 4.819
 [native] wrote E:\ReCaVSR-minimax-perf\benchmarks\evidence\20270101_recheck\native_B1.json
 {
   "case": "B1",
   "exe": "E:\\ReCaVSR-minimax-perf\\native\\cuda\\build\\recavsr_cuda.exe",
-  "exe_sha256": "c988668eed49ae43b2b514c273c2a7c16e323efd61a9cd14c8ad566e6ebff231",
+  "exe_sha256": "4d1c85c346f096c88054cbb797c1fdf2d952da347fcd802edafc73befc0350cb",
   "pack": "E:\\ReCaVSR_minimax_01\\pack\\recavsr_b1.rcvspk",
   "pack_sha256": "a0bb1bed768cc691d63e7ad7eafe9ba4402aaae7a708910c892387e9909a0855",
   "input_sha256": "c130dc554f44cb4210b9656dc00108d2056d2761923ee42c371acd9c5e7a5753",
-  "output_sha256": "1b54b3e442bd2a6bda94c27a1f2936cbc7722d8d7c18131d5dd2b9b21d65f5c8",
+  "output_sha256": "30d9dde25f63666af4bf0440020b93cf31552cf5b09a5fe80e11c5644b9755b0",
   "frames": 61,
   "output_shape": [
     61,
@@ -23,20 +23,20 @@
   ],
   "summary": {
     "runs": 3,
-    "loop_s": 12.385333333333334,
-    "fps": 4.9251803208095595,
+    "loop_s": 12.519666666666666,
+    "fps": 4.872334194201124,
     "steady_s": [
-      12.417,
-      12.382,
-      12.357
+      12.664,
+      12.236,
+      12.659
     ],
-    "external_peak_total_mib": 13221.0,
+    "external_peak_total_mib": 13223.0,
     "quality_vs_reference": {
-      "psnr_y_mean": 12.10488990616128,
-      "psnr_y_min": 11.46553688192654,
-      "ssim_y_mean": 0.19781531983928233,
-      "ssim_y_min": 0.08216103977331655
+      "psnr_y_mean": 12.097140902601224,
+      "psnr_y_min": 11.435023038284145,
+      "ssim_y_mean": 0.2055940958578891,
+      "ssim_y_min": 0.08302434941027846
     }
   }
 }
-PSNR-Y mean 12.1049 min 11.4655 (frame 60) | SSIM-Y mean 0.197815 min 0.082161 (frame 5)
+PSNR-Y mean 12.0971 min 11.4350 (frame 60) | SSIM-Y mean 0.205594 min 0.083024 (frame 5)

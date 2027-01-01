@@ -549,6 +549,12 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   const size_t fd_ref = (size_t)e.fd_kv_groups * (e.fd_temporal * e.fd_window) *
                         e.latent_h * e.latent_w * e.fd_dim * 2;
   alloc(&e.d_fd_cache, (fd_back + fd_ref) * 2);
+  // The FlashDecoder cache keeps the frames that exist, but the attention
+  // still stages a whole tile of keys, so the planes that were never written
+  // have to hold a defined value: otherwise the output depends on the memory
+  // content of the allocation and the first run of a process differs from the
+  // runs after it.
+  cudaMemset(e.d_fd_cache, 0, (fd_back + fd_ref) * 2);
   alloc(&e.d_fd, (size_t)e.fd_temporal * e.latent_h * e.latent_w * e.fd_dim * 2 * 8);
   alloc(&e.d_qpos, 64 * sizeof(int));
   alloc(&e.d_slots, 64 * sizeof(int));
@@ -1772,15 +1778,22 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
       for (int i = 0; i < current_frames; ++i) {
         const int frame = prev + i;
         for (int g = 0; g < groups; ++g) {
+          // The staging buffer holds the keys and values as
+          // [group][frame * token][head_dim], so the frame i of the group g
+          // starts at (g * current_frames * tokens + i * tokens) * head_dim.
+          // The index used to be the transpose of that, which copied the
+          // values of another group into the cache.
           cudaMemcpyAsync(kbase + ((size_t)g * cache_frames + frame) * cache_plane +
                               (size_t)i * tokens * head_dim * 2,
                           (char*)e.d_kvcache +
-                              ((size_t)i * tokens * groups + g * tokens) * head_dim * 2,
+                              ((size_t)g * current_frames * tokens + (size_t)i * tokens) *
+                                  head_dim * 2,
                           (size_t)tokens * head_dim * 2, cudaMemcpyDeviceToDevice, s);
           cudaMemcpyAsync(vbase + ((size_t)g * cache_frames + frame) * cache_plane +
                               (size_t)i * tokens * head_dim * 2,
                           (char*)e.d_vcache +
-                              ((size_t)i * tokens * groups + g * tokens) * head_dim * 2,
+                              ((size_t)g * current_frames * tokens + (size_t)i * tokens) *
+                                  head_dim * 2,
                           (size_t)tokens * head_dim * 2, cudaMemcpyDeviceToDevice, s);
         }
       }

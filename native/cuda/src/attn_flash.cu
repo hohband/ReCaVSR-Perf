@@ -29,6 +29,15 @@ __device__ __forceinline__ float bf16_at(const __nv_bfloat16* p) {
   return __bfloat162float(*reinterpret_cast<const __nv_bfloat16*>(p));
 }
 
+// The temporal rotary frequencies of the FlashDecoder: inv_freq[k] =
+// 1 / theta^(2k/16) with theta = 10000, which is what the reference computes
+// from its own buffer.  The reference evaluates cos and sin from these
+// frequencies, so the frame index may be any integer, while the packed table
+// only holds the first eight positions.
+__device__ __constant__ float kFdTemporalInvFreq[8] = {
+    1.0f, 0.31622776601683794f, 0.1f, 0.03162277660168379f,
+    0.01f, 0.003162277660168379f, 0.001f, 0.00031622776601683794f};
+
 // Rotates one pair of the FlashDecoder head dimension.
 // pair: 0..7 temporal, 8..19 height, 20..31 width.
 __device__ __forceinline__ void fd_rope_pair(float& even, float& odd, int pair, int t,
@@ -38,8 +47,9 @@ __device__ __forceinline__ void fd_rope_pair(float& even, float& odd, int pair, 
                                              const float* sin_w) {
   float c, s;
   if (pair < 8) {
-    c = cos_t[(size_t)t * 16 + pair * 2];
-    s = sin_t[(size_t)t * 16 + pair * 2];
+    const float angle = (float)t * kFdTemporalInvFreq[pair];
+    c = cosf(angle);
+    s = sinf(angle);
   } else if (pair < 20) {
     c = cos_h[(size_t)h * 24 + (pair - 8) * 2];
     s = sin_h[(size_t)h * 24 + (pair - 8) * 2];

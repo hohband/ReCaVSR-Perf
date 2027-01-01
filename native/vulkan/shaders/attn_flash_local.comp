@@ -90,14 +90,24 @@ shared uint16_t sK[kKeyTile][kHeadDim];
 shared uint16_t sV[kKeyTile][kHeadDim];
 shared float sExch[kThreads][kRound];
 
+// The temporal rotary frequencies of the FlashDecoder: inv_freq[k] =
+// 1 / theta^(2k/16) with theta = 10000, which is what the reference computes
+// from its own buffer.  The reference evaluates cos and sin from these
+// frequencies, so the frame index may be any integer, while the packed table
+// only holds the first eight positions.
+const float kFdTemporalInvFreq[8] = float[8](1.0, 0.31622776601683794, 0.1, 0.03162277660168379,
+                                              0.01, 0.003162277660168379, 0.001,
+                                              0.00031622776601683794);
+
 // Rotates one pair of the FlashDecoder head dimension.
 // pair: 0..7 temporal, 8..19 height, 20..31 width.
 void fd_rope_pair(inout float even, inout float odd, int pair, int t, int h, int w) {
   float c;
   float s;
   if (pair < 8) {
-    c = cos_t.x[t * 16 + pair * 2];
-    s = sin_t.x[t * 16 + pair * 2];
+    const float angle = float(t) * kFdTemporalInvFreq[pair];
+    c = cos(angle);
+    s = sin(angle);
   } else if (pair < 20) {
     c = cos_h.x[h * 24 + (pair - 8) * 2];
     s = sin_h.x[h * 24 + (pair - 8) * 2];
