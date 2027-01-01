@@ -66,6 +66,7 @@ switch ($Target) {
 }
 
 $argList = @('-O3', '-std=c++17', "-arch=$Arch", '-I', $INC, '-o', $exe)
+if ($env:RCVR_PTXAS_VERBOSE -eq '1') { $argList += '-Xptxas', '-v' }
 $argList += $files
 Write-Output "building $Target -> $exe"
 & $CUDA @argList
