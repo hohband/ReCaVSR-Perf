@@ -828,6 +828,11 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
     e.conv1_outputs = 0;
     e.conv2_frames = 0;
     e.dit_frames = 0;
+    // The frame index of the FlashDecoder decides whether the first chunk
+    // expands the low resolution frames to four and which temporal frame the
+    // first latent frame emits.  Without the reset the first run of a process
+    // differs from the runs after it.
+    e.fd_frame_index = 0;
   }
 
   const int hidden_dim = e.hidden_dim;
@@ -1581,7 +1586,11 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames, 
   // The reference keeps the last (max_frames - current_frames) cached frames and
   // appends the current ones, so the key tensor holds at most max_frames planes.
   const int keep_frames = cache_frames - current_frames;
-  const int prev = step > 0 ? keep_frames : 0;   // cached planes retained
+  // The reference trims the cache to the last keep_frames frames and lets the
+  // attention see exactly the frames that exist.  Using the full window from
+  // the second step on let the attention read planes that were never written,
+  // which made the output depend on the memory content of the cache.
+  const int prev = std::min(step * current_frames, keep_frames);  // cached planes retained
   const int nf = prev + current_frames;          // key planes visible to attention
 
   for (int l = 0; l < depth; ++l) {
@@ -1630,19 +1639,6 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames, 
       const Buffer kbase = view_at(e.b_fd_cache, base_offset);
       const Buffer vbase =
           view_at(e.b_fd_cache, base_offset + (size_t)e.fd_kv_groups * cache_frames * cache_plane);
-      if (step > 0 && keep_frames > 0) {
-        // drop the oldest current_frames planes so the retained ones stay contiguous
-        for (int g = 0; g < groups; ++g) {
-          for (int j = 0; j < keep_frames; ++j) {
-            e.copy_bf16(view_at(kbase, ((size_t)g * cache_frames + current_frames + j) * cache_plane),
-                        view_at(kbase, ((size_t)g * cache_frames + j) * cache_plane),
-                        tokens * head_dim);
-            e.copy_bf16(view_at(vbase, ((size_t)g * cache_frames + current_frames + j) * cache_plane),
-                        view_at(vbase, ((size_t)g * cache_frames + j) * cache_plane),
-                        tokens * head_dim);
-          }
-        }
-      }
       for (int i = 0; i < current_frames; ++i) {
         const int frame = prev + i;
         for (int g = 0; g < groups; ++g) {
@@ -1656,6 +1652,26 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames, 
               view_at(vbase, ((size_t)g * cache_frames + frame) * cache_plane +
                                  (size_t)i * tokens * head_dim * 2),
               tokens * head_dim);
+        }
+      }
+      // The cache keeps the last keep_frames planes: the oldest ones are
+      // dropped and the retained ones move to the front of the cache.  The
+      // current frames were written first, so they are part of the retained
+      // set.
+      {
+        const int total = prev + current_frames;
+        if (total > keep_frames) {
+          const int drop = total - keep_frames;
+          for (int g = 0; g < groups; ++g) {
+            for (int j = 0; j < keep_frames; ++j) {
+              e.copy_bf16(
+                  view_at(kbase, ((size_t)g * cache_frames + drop + j) * cache_plane),
+                  view_at(kbase, ((size_t)g * cache_frames + j) * cache_plane), tokens * head_dim);
+              e.copy_bf16(
+                  view_at(vbase, ((size_t)g * cache_frames + drop + j) * cache_plane),
+                  view_at(vbase, ((size_t)g * cache_frames + j) * cache_plane), tokens * head_dim);
+            }
+          }
         }
       }
       (void)kv_total;

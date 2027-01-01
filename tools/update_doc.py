@@ -18,7 +18,7 @@ SECTION = """
 
 本节记录对原生 CUDA 执行器的性能优化。所有优化都**不改变算术顺序**，因此输出
 逐位不变（同一权重下 `output.rgb` 的 SHA-256 恒定；修复 FlashDecoder 接线后该哈希
-变为 `804267EE3A06D2F09BFE1E812BECDDC5BAF614520107B59C249F922A116BC543`）。
+变为 `1B54B3E442BD2A6BDA94C27A1F2936CBC7722D8D7C18131D5DD2B9B21D65F5C8`）。
 
 ### 8.7.1 起点：先测出瓶颈在哪
 

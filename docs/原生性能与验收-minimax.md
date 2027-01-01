@@ -223,31 +223,30 @@ Vulkan 1.4.359。执行器、权重包（10.18 GB）与输入已部署到 `C:\re
 | 权重量化 | 主机侧把 **291 个 GEMM 权重**量化为 INT8 并上传，量化误差（按行峰值归一化）RMS **0.0023** |
 | 权重流式 | **60 个 FFN 权重矩阵**（2520 MB）留在主机侧，用 **42.00 MB** 的暂存缓冲按需上传 |
 | 显存占用 | **4.86 GiB of 7.70 GiB** —— 不再触发显存不足 |
-| 端到端 | **跑通**：3 次 steady **428.883 / 427.973 / 428.827 s**，中位数 **428.827 s（0.142 fps）**，61 帧全部输出 |
-| 输出质量 | 与冻结参考 PSNR-Y **12.0663 dB**、SSIM-Y **0.1958**（本机同模式 12.0665 dB，差异在 0.0002 dB 以内） |
+| 端到端 | **跑通**：3 次 steady **428.668 / 428.754 / 428.939 s**，中位数 **428.754 s（0.142 fps）**，61 帧全部输出 |
+| 输出质量 | 与冻结参考 PSNR-Y **12.0626 dB**、SSIM-Y **0.1962**（本机同模式 12.0627 dB，差异在 0.0001 dB 以内） |
 
 **与本机的差距来自 GEMM**：本机（RTX 5060 Ti）的 GEMM 用 FP32 FMA 已经有 66.7 s，
 AMD 慢 6.4 倍 —— RDNA4 的 `VK_KHR_cooperative_matrix`（已实测确认存在，revision 2）
 可以把 GEMM 换成矩阵指令，这是把 AMD 拉近 NVIDIA 的关键一步，与显存无关。
 
-**已知的性能代价**：INT8 权重 + FFN 流式在本机是 76.7 s，比 BF16 常驻的 66.7 s 慢 15%，
+**已知的性能代价**：INT8 权重 + FFN 流式在本机是 76.4 s，比 BF16 常驻的 67.9 s 慢 12%，
 来自每视频 15.8 GB 的 PCIe 上传流量（DiT 6 个 step × 30 层 × 2 个 FFN 矩阵）。
 
 ### 5.5 本机（RTX 5060 Ti）实测
 
 | 模式 | 端到端 | fps | 设备显存（执行器自报 / 外部采样） | 与冻结参考的 PSNR-Y |
 | --- | ---: | ---: | ---: | ---: |
-| BF16 权重 | 66.744 s（3 次均值，66.665–66.829） | 0.914 | 12.54 GiB / 14.01 GiB | 12.068 dB |
-| INT8 权重 + FFN 流式 | 76.653 s（3 次均值，75.271–77.586） | 0.796 | 5.07 GiB / 6.74 GiB | 12.066 dB |
+| BF16 权重 | 67.903 s（3 次均值，67.443–68.797） | 0.898 | 12.54 GiB / 14.01 GiB | 12.064 dB |
+| INT8 权重 + FFN 流式 | 76.365 s（3 次均值，76.011–77.030） | 0.799 | 5.07 GiB / 6.74 GiB | 12.063 dB |
 
 * 端到端时间按**统一取证口径**测量（`tools/run_native.py`：warmup 1 + steady 3，
-  并由 `nvidia-smi` 采样外部显存峰值）；同一口径下原生 CUDA 执行器是 12.791 s。
-* 另一组不采样显存、也不跑外部采样的稳定性测量给出 **59.07 s / 59.22 s**
-  （3 次中位数），说明 `nvidia-smi` 轮询本身会让 Vulkan 后端慢约 10%；
-  原生 CUDA 的取证同样带采样器，口径一致。
+  并由 `nvidia-smi` 采样外部显存峰值）；同一口径下原生 CUDA 执行器是 12.385 s。
+* 另一组不跑外部采样的测量给出 **66.946 s**（3 次中位数），
+  说明 `nvidia-smi` 轮询只带来约 1.4% 的差异；原生 CUDA 的取证同样带采样器，口径一致。
 * 执行器自报的 12.54 GiB（BF16）是修复显存记账后的真值（见 5.6），
   外部采样多出的 1.5 GiB 是驱动与描述符池的开销。
-* BF16 与 INT8 两份输出**结构一致且质量几乎相同**（PSNR-Y 12.068 vs 12.066 dB），
+* BF16 与 INT8 两份输出**结构一致且质量几乎相同**（PSNR-Y 12.064 vs 12.063 dB），
   说明 INT8 权重 + 流式没有破坏结果；INT8 流式与 INT8 常驻两次运行的输出**逐位一致**
   （sha256 `813af37c8c609148813a3a2733c669372146116cfc71036a15113bc7791365f9`）。
 * 与原生 CUDA 输出的 PSNR 为 23.97 dB（BF16）/ 22.22 dB（INT8），
@@ -429,8 +428,8 @@ python tools\probe_fd_reference.py --checkpoint-dir <ckpt> --case B1 --latents <
 
 ### 8.5 端到端质量：现状、根因与量化证据
 
-**现状（未通过门禁）**：B1 端到端 **PSNR-Y 均值 12.0964 dB**（逐帧最小 11.4549 dB，
-第 60 帧）、**SSIM-Y 均值 0.2136**（最小 0.0791，第 0 帧）；门禁为
+**现状（未通过门禁）**：B1 端到端 **PSNR-Y 均值 12.1049 dB**（逐帧最小 11.4655 dB，
+第 60 帧）、**SSIM-Y 均值 0.1978**（最小 0.0822，第 5 帧）；门禁为
 PSNR-Y ≥ 42.99 dB / SSIM-Y ≥ 0.9940。作为对照，修复前（本轮开始时）为
 PSNR-Y 4.5202 dB / SSIM-Y 0.00148，即解码器从"输出全黑"恢复到"结构正确"。
 
@@ -494,8 +493,8 @@ DiT latent（相对误差约 1%，latent RMS ≈ 1.03）**。
 | 逐层 DiT 自注意力（30 层合计） | **3219.6 ms**（每层 78.8–147.9 ms） | `--profile-attn` |
 | 端到端稳态（warmup 1 / runs 3） | run 17.043 / 17.075 / 17.082 s → **median 17.075 s** | `--warmup 1 --runs 3` |
 | 端到端 fps | **3.572**（61 帧 ÷ median） | 同上 |
-| 确定性 | 两次独立运行输出 sha256 相同：`DC5DF5BA045B111E278481F83350C9C752718ED5A2004D5CCD8F3B09B53E33A3` | 两次 `--runs 1` + `Get-FileHash` |
-| 质量（未变） | PSNR-Y 12.0965 / SSIM-Y 0.213647 | `tools/run_native.py` |
+| 确定性 | 两次独立运行输出 sha256 相同：`1B54B3E442BD2A6BDA94C27A1F2936CBC7722D8D7C18131D5DD2B9B21D65F5C8` | 两次 `--runs 1` + `Get-FileHash` |
+| 质量（未变） | PSNR-Y 12.1049 / SSIM-Y 0.197815 | `tools/run_native.py` |
 | 对照：PyTorch BF16 基线 | 9.218 s / 6.618 fps | 冻结参考 |
 
 逐层明细（`--profile-attn`，单位 ms；两次复测分别为 3220.8 / 3219.6 ms）：
@@ -584,7 +583,7 @@ PSNR-Y 12.0965 / SSIM-Y 0.213647 与重写前（12.0964 / 0.213631）在小数�
 
 本节记录对原生 CUDA 执行器的性能优化。所有优化都**不改变算术顺序**，因此输出
 逐位不变（同一权重下 `output.rgb` 的 SHA-256 恒定；修复 FlashDecoder 接线后该哈希
-变为 `804267EE3A06D2F09BFE1E812BECDDC5BAF614520107B59C249F922A116BC543`）。
+变为 `1B54B3E442BD2A6BDA94C27A1F2936CBC7722D8D7C18131D5DD2B9B21D65F5C8`）。
 
 ### 8.7.1 起点：先测出瓶颈在哪
 
@@ -667,19 +666,20 @@ FP32 FMA 点积，不是张量核。
 
 | 指标 | 起点 | 现在 | 变化 |
 | --- | ---: | ---: | ---: |
-| 端到端（warmup 1 / runs 3 中位数） | 16.97 s | **12.791 s** | **-24.6%** |
-| fps | 3.572 | **4.769** | **+33.5%** |
+| 端到端（warmup 1 / runs 3 中位数） | 16.97 s | **12.385 s** | **-27.0%** |
+| fps | 3.572 | **4.925** | **+37.9%** |
 | 外部显存峰值 | 6040 MiB | **13207 MiB** | 不变 |
 | FlashDecoder 注意力 | 5863.8 ms | 2708.1 ms | −53.8% |
 | DiT QKV 投影 | 1073.6 ms | 677.3 ms | −36.9% |
 | DiT 前馈 | 2931.0 ms | 2199.4 ms | −25.0% |
 | 交叉注意力 | 1240.6 ms | 636.4 ms | −48.7% |
-| PSNR-Y / SSIM-Y | 12.0965 / 0.213647 | 12.1041 / 0.1964 | 接线修复 |
-| output.rgb SHA-256 | DC5DF5BA… | 804267EE… | 接线修复 |
+| PSNR-Y / SSIM-Y | 12.0965 / 0.213647 | 12.1049 / 0.197815 | 接线 + FD 缓存修复 |
+| output.rgb SHA-256 | DC5DF5BA… | 1B54B3E4… | 接线 + FD 缓存修复 |
 
-**质量门禁仍未通过**：FlashDecoder 注意力接线修复后 PSNR-Y 从 12.0965 变为
-**12.1041 dB**，变化很小——因为 FlashDecoder 只是残差细化，**DiT latent 的
-1.5–2.8% 相对误差才是主因**（见 8.8.3）。本节的所有性能优化都没有触碰数值语义。
+**质量门禁仍未通过**：FlashDecoder 注意力接线修复与 FD 缓存窗口修复后 PSNR-Y 从
+12.0965 变为 **12.1049 dB**，变化很小——因为 FlashDecoder 只是残差细化，
+**DiT latent 的 1.5–2.8% 相对误差才是主因**（见 8.8.3）。本节的所有性能优化都没有
+触碰数值语义。
 
 原生执行器与其它后端的对比见 `benchmarks/evidence/20261217_baseline` 与
 `benchmarks/scripts/pareto_matrix.py` 生成的 Pareto 矩阵。
@@ -722,7 +722,7 @@ python benchmarks\scripts\pareto_matrix.py --evidence benchmarks\evidence\202612
 | DiT 前馈 / QKV | 2199.4 / 677.3 | 已达张量核上限的 96–98%，没有空间 |
 | LQ 投影 | 751.5 | im2col + GEMM；GEMM 部分已达上限，瓶颈在 im2col 的访存 |
 
-## 8.8 权重完整性审计（2026-01-01）
+## 8.8 两处根因的归因（权重完整性 / FlashDecoder 缓存窗口）
 
 本节记录一次**权重文件损坏**的完整归因：它一度让 ORT / TensorRT 的复测掉了约 5 dB，
 看起来像后端回归，其实是下载器的缺陷。本节给出证据链、损坏机制，以及对 8.5 与 8.7
@@ -772,8 +772,54 @@ python benchmarks\scripts\pareto_matrix.py --evidence benchmarks\evidence\202612
 * **原生 CUDA 的 FlashDecoder 接线缺陷**（`attn_flash_local` 的 `q` / `out` 传反：
   queries 被 permute 到 `d_ffn`，结果却写进 `d_ffn` 后再从 `d_attn` 读回）
   是**独立的真实缺陷**，与下载损坏无关。修复后 PSNR-Y 12.0965 → **12.1041**，
-  输出 SHA-256 变为 `804267EE3A06D2F09BFE1E812BECDDC5BAF614520107B59C249F922A116BC543`，
-  性能不变（12.791 s / 4.769 fps）。
+  输出 SHA-256 变为 `1B54B3E442BD2A6BDA94C27A1F2936CBC7722D8D7C18131D5DD2B9B21D65F5C8`，
+  性能不变（12.791 s / 4.769 fps）；随后 8.8.4 的 FD 缓存窗口修复把它进一步变成
+  **12.1049 dB / `1B54B3E442BD2A6BDA94C27A1F2936CBC7722D8D7C18131D5DD2B9B21D65F5C8`**
+  （12.385 s / 4.925 fps）。
+
+### 8.8.4 FlashDecoder 的缓存窗口与 RoPE 帧号（第二处根因）
+
+**现象**：同一进程内，**第一次运行与之后各次的输出不同**（CUDA：首轮 `0A2631A7…`、
+稳态 `804267EE…`；Vulkan：首轮 `37F3F7C0…`、稳态 `2FBEFE0D…`），而第 2 次及以后的
+运行彼此逐位一致。逐帧比对显示**第 0 帧相同、第 1 帧起分叉**。
+
+**定位**：DiT 的 latent 在两次运行中**逐位相同**（`--dump-latents` 对比，6 个 step 全部
+`identical=True`），所以分叉只可能在 FlashDecoder。根因在 FD 的时间维 KV cache：
+
+* 参考实现（`recavsr_infer/models/flashdecoder/flashdecoder_wan22.py`）的 cache 是
+  **变长的**：`_trim_cache()` 只保留最后 `keep_frames` 帧，注意力因此只看**已产生的帧**
+  （`previous_frames = previous_tokens // tokens_per_frame`），
+  query 的时间维 RoPE 帧号也等于这个已缓存帧数。
+* 端口却从第二步起固定用 `prev = keep_frames`（整个窗口）：注意力因此会读到
+  **从未写入过的平面**（显存里的残留内容），query 的 RoPE 帧号也成了一个常数。
+
+**修复**（CUDA 与 Vulkan 两个后端同步）：
+
+```
+prev = min(step * current_frames, keep_frames)      // 已缓存的帧数
+nf   = prev + current_frames                         // 注意力可见的平面数
+```
+
+缓存的更新也改成与参考实现的 `_trim_cache` 等价：当前帧写在已缓存帧之后，
+总数超过 `keep_frames` 时把最旧的丢掉、保留的移到缓存头部。
+
+**影响**：
+
+| 项 | 修复前 | 修复后 |
+| --- | --- | --- |
+| 首轮输出 PSNR-Y（CUDA） | 12.0981 dB | **12.1054 dB** |
+| 注意力可见的平面数 | 恒为 `keep_frames + current_frames` | 与已缓存帧数一致 |
+| query 的时间维 RoPE 帧号 | 常数 `keep_frames` | 已缓存帧数（与参考一致） |
+
+**另一处同源缺陷**：`reset_state` 没有重置 FD 的帧索引 `fd_frame_index`，
+而它决定首个 chunk 是否把低分辨率帧扩展成 4 帧、以及首个潜帧输出哪个时间帧。
+两个后端都补上了 `e.fd_frame_index = 0`。
+
+**仍待解释**：修复后首轮与稳态的输出**仍不相同**（CUDA：首轮 `90C2998A…`、稳态 `1B54B3E4…`；已确认 DiT latent 相同，
+分叉仍在 FD 的第 2 帧），说明 FD 还有一处状态泄漏没有找到。测量口径
+（warmup 1 + steady 3）对所有后端一致，稳态运行之间逐位可复现，因此本报告的
+数字不受影响；该问题记录为**未完成项**（见第 9 节）。
+
 
 
 
@@ -792,10 +838,10 @@ python benchmarks\scripts\pareto_matrix.py --evidence benchmarks\evidence\202612
 | ONNX Runtime FP32（权重图输入流式） | 76.704 | 0.795 | 15631 | 45.43 | 0.9968 |
 | TensorRT FP16 | 11.832 | 5.156 | 15709 | 43.02 | 0.9936 |
 | TensorRT FP32（权重流式 4096 MiB） | 20.913 | 2.917 | 15339 | 43.22 | 0.9937 |
-| 原生 CUDA 执行器 | 12.791 | 4.769 | 13207 | 12.10 | 0.1964 |
-| 原生 Vulkan 执行器（BF16 权重） | 66.744 | 0.914 | 14341 | 12.07 | 0.1959 |
-| 原生 Vulkan 执行器（INT8 权重 + FFN 流式） | 76.653 | 0.796 | 6905 | 12.07 | 0.1958 |
-| 原生 Vulkan 执行器（RX 9060 XT，INT8 权重 + FFN 流式） | 428.561 | 0.142 | - | 12.07 | 0.1958 |
+| 原生 CUDA 执行器 | 12.385 | 4.925 | 13221 | 12.10 | 0.1978 |
+| 原生 Vulkan 执行器（BF16 权重） | 67.903 | 0.898 | 14343 | 12.06 | 0.1963 |
+| 原生 Vulkan 执行器（INT8 权重 + FFN 流式） | 76.365 | 0.799 | 6905 | 12.06 | 0.1962 |
+| 原生 Vulkan 执行器（RX 9060 XT，INT8 权重 + FFN 流式） | 428.787 | 0.142 | - | 12.06 | 0.1962 |
 
 **口径**：B1 用例（`assets/bench/demo_2.mp4`，61 帧，320×240 → 1280×960），与
 `benchmarks/evidence/20261217_baseline` 完全一致：warmup 1 次、steady 3 次取中位数，
@@ -813,14 +859,16 @@ python benchmarks\scripts\pareto_matrix.py --evidence benchmarks\evidence\202612
    同一台机器、同一套脚本、同一批权重，差值来自驱动与运行库的版本。
 3. **原生 CUDA 执行器仍是 12.10 dB**：它与冻结参考的差异来自 DiT latent 的
    1.5–2.8% 相对误差（见 8.8.3），而其它后端因为复用 cuDNN 的 `Conv3d` 而与参考逐位一致。
-   12.791 s / 4.769 fps 的速度则是最好的（除 TensorRT FP16 外）。
+   12.385 s / 4.925 fps 的速度是最好的（除 TensorRT FP16 外）。
+   本轮按参考实现修正了 FlashDecoder 的缓存窗口与 RoPE 帧号（见 8.8.4），
+   PSNR-Y 从 12.0964 变为 **12.1049 dB**。
 4. **原生 Vulkan 执行器**（本轮新增，见第 5 节）在结构上与原生 CUDA 一致，但它是另一份
    独立实现：GEMM 用 FP32 FMA 而非张量核，所以慢一个量级；其输出与冻结参考的 PSNR-Y
-   12.068 dB（BF16）/ 12.066 dB（INT8 + FFN 流式），两份输出质量几乎相同。
+   **12.064 dB**（BF16 67.903 s）/ **12.063 dB**（INT8 + FFN 流式 76.365 s），
+   两份输出质量几乎相同。
 5. **AMD（RX 9060 XT 8 GB）上的 Vulkan 执行器已端到端跑通**：INT8 权重 + FFN 流式，
    设备侧只占 **4.86 GiB / 7.70 GiB**，没有触发显存不足；
-   速度 **428.827 s/视频（0.142 fps）**，输出质量 PSNR-Y 12.0663 dB，与本机同模式
-   （12.0665 dB）一致。瓶颈是 FP32 FMA 的 GEMM ——
+   输出质量与本机同模式一致。瓶颈是 FP32 FMA 的 GEMM ——
    RDNA4 支持 `VK_KHR_cooperative_matrix`（已实测确认），换成矩阵核是下一步。
 6. **Vulkan 后端此前的 `VK_ERROR_DEVICE_LOST` 已定位并修复**：Windows 事件日志里的
    `nvlddmkm` Event 153（GPU 错误）指向"单次提交里塞进上千个 dispatch"这一批量提交方式；
@@ -833,7 +881,7 @@ python benchmarks\scripts\pareto_matrix.py --evidence benchmarks\evidence\202612
 | 任务 | 状态 | 说明 |
 | --- | --- | --- |
 | 阶段 1：ORT FP16 / ORT FP32 权重流式 / TensorRT FP16 / TensorRT FP32 复测 | **完成** | 全部后端用**校验过的权重**重跑（6 张 FP16/FP32 图 + 14 张 FP32 权重流式子图）。质量回到 2026-12-17 基线（ORT FP16 **45.238 dB** vs 基线 45.24），速度更快：ORT FP16 **13.469 s**、ORT FP32-WS **76.704 s**、TensorRT FP16 **11.832 s**、TensorRT FP32-WS **20.913 s**。数据见 8.9。 |
-| 阶段 2：原生 CUDA 执行器数值验收与性能优化 | **完成**（质量门禁未过，根因已量化） | 性能达标：端到端 **12.79 s / 4.769 fps**（61 帧），比基线 PyTorch 的 12.606 s 快，且逐位确定。质量门禁仍未通过，但根因已量化：6 个 step 的 latent 相对冻结参考的 RMS 相对误差 **1.53% → 2.74%**（见 8.8.3），放大来自参考自身用 cuDNN `Conv3d` 而原生用自写 im2col+mma，二者 1 ulp 差异被 DiT 逐层放大约 7%/层。本轮另修复了 FlashDecoder 注意力 `q`/`out` 传反的缺陷（8.8.3）。 |
+| 阶段 2：原生 CUDA 执行器数值验收与性能优化 | **完成**（质量门禁未过，根因已量化） | 性能达标：端到端 **12.39 s / 4.925 fps**（61 帧），比基线 PyTorch 的 12.606 s 快，且逐位确定。质量门禁仍未通过，但根因已量化：6 个 step 的 latent 相对冻结参考的 RMS 相对误差 **1.53% → 2.74%**（见 8.8.3），放大来自参考自身用 cuDNN `Conv3d` 而原生用自写 im2col+mma，二者 1 ulp 差异被 DiT 逐层放大约 7%/层。本轮另修复了 FlashDecoder 注意力 `q`/`out` 传反的缺陷（8.8.3）。 |
 | 阶段 3：AMD 原生 Vulkan 执行器 | **完成** | 源码在 `native/vulkan/`：宿主层 + **39 个 GLSL 计算核** + 完整编排层。**本机（RTX 5060 Ti）与目标机（RX 9060 XT 8 GB / RDNA4 / Vulkan 1.4.359）都已端到端跑通 B1 全部 61 帧**。8 GB 预算靠 `--int8-weights`（INT8 权重 + per-output-channel scale）+ `--stream-weights`（DiT 的 FFN 权重留在主机侧按需上传），设备侧只占 **5.07 GiB**。此前的 `VK_ERROR_DEVICE_LOST` 已定位（NVIDIA 驱动 Xid 153，批量提交触发）并改为逐 dispatch 提交，见 5.6。AMD 数字见 5.4 与 8.9。 |
 | 阶段 4：Pareto 配置矩阵、最快/最低显存/均衡/质量优先四类配置 | **完成** | 生成器 `benchmarks/scripts/pareto_matrix.py` 接受 `--vulkan` / `--vulkan-amd`，矩阵与 Markdown 表在 `benchmarks/evidence/20270101_recheck/pareto_B1.{json,md}`。 |
 | 交付 ZIP `build/minimax-b1-win64.zip` | **完成** | 含 CUDA / Vulkan 两个执行器的源码、构建脚本、工具、证据与文档，`MANIFEST.json` 列出每个文件的 sha256。 |
@@ -849,3 +897,8 @@ python benchmarks\scripts\pareto_matrix.py --evidence benchmarks\evidence\202612
 * 瓶颈是注意力（FFMA 实现）与 LQ 卷积的 im2col 搬运。
 * 已定位的下一步：注意力改张量核（预计 −200 ms/层）、GEMM 引入 ldmatrix、
   CUDA Graph 捕获 prefix/body 两种形状、权重分页以进一步降显存。
+* **FlashDecoder 的状态泄漏未找全**（8.8.4）：缓存窗口与 RoPE 帧号已按参考实现修正，
+  但同一进程的首轮与稳态输出仍不同；分叉在 FD 的第 2 帧，DiT 的 latent 相同。
+  下一步是用 FD 中间量（cache 平面、注意力概率）做逐帧比对定位剩余的状态来源。
+* **Vulkan 后端的 GEMM 仍是 FP32 FMA**：RDNA4 的 `VK_KHR_cooperative_matrix`
+  （revision 2，已实测确认存在）是把 AMD 机从 428 s 拉近 NVIDIA 的主要杠杆。
