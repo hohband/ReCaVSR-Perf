@@ -4,54 +4,14 @@
 #include <cuda_runtime.h>
 
 #include "rcsr/common.hpp"
+#include "rcsr/mma.hpp"
 
 namespace rcsr {
 namespace {
 
 // ---------------------------------------------------------------------------
-// PTX helpers for mma.m16n8k16 (bf16 inputs, fp32 accumulate).
+// The mma helpers live in rcsr/mma.hpp so the attention kernel can use them.
 // ---------------------------------------------------------------------------
-
-__device__ __forceinline__ void mma_m16n8k16(float* d, const uint32_t* a,
-                                             const uint32_t* b) {
-  asm volatile(
-      "mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 "
-      "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
-      : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
-      : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
-}
-
-// Loads one 16x16 row-major bf16 A fragment (8 values per thread).
-__device__ __forceinline__ void load_a_frag(uint32_t* frag, const __nv_bfloat16* base,
-                                             int ldm, int row, int col) {
-  const int lane = threadIdx.x & 31;
-  const int group = lane >> 2;
-  const int tig = lane & 3;
-  const int r0 = row + group;
-  const int c0 = col + tig * 2;
-  const __nv_bfloat16* p0 = base + r0 * ldm + c0;
-  const __nv_bfloat16* p1 = base + (r0 + 8) * ldm + c0;
-  const __nv_bfloat16* p2 = base + r0 * ldm + c0 + 8;
-  const __nv_bfloat16* p3 = base + (r0 + 8) * ldm + c0 + 8;
-  frag[0] = *reinterpret_cast<const uint32_t*>(p0);
-  frag[1] = *reinterpret_cast<const uint32_t*>(p1);
-  frag[2] = *reinterpret_cast<const uint32_t*>(p2);
-  frag[3] = *reinterpret_cast<const uint32_t*>(p3);
-}
-
-// Loads one 16x8 KxN col-major bf16 B fragment (4 values per thread).  The
-// fragment element (k, n) lives at n * ldm + k inside the shared tile, which is
-// exactly the [N][K] row-major layout used by PyTorch linear weights.
-__device__ __forceinline__ void load_b_frag(uint32_t* frag, const __nv_bfloat16* base,
-                                             int ldm, int row, int col) {
-  const int lane = threadIdx.x & 31;
-  const int group = lane >> 2;
-  const int tig = lane & 3;
-  const __nv_bfloat16* p0 = base + (col + group) * ldm + row + tig * 2;
-  const __nv_bfloat16* p1 = base + (col + group) * ldm + row + tig * 2 + 8;
-  frag[0] = *reinterpret_cast<const uint32_t*>(p0);
-  frag[1] = *reinterpret_cast<const uint32_t*>(p1);
-}
 
 // ---------------------------------------------------------------------------
 // Main kernel: 128x128x32 CTA tile, 8 warps, warp tile 64x32.
