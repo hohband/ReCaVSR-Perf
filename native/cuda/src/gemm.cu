@@ -51,6 +51,10 @@ constexpr int kWarpN = kBN / kWarpsN;  // 32
 constexpr int kMFrag = kWarpM / 16;    // 4
 constexpr int kNFrag = kWarpN / 8;     // 4
 constexpr int kKFrag = kBK / 16;       // 2
+// The output rows are rasterised in groups of this many tiles.  The weight
+// matrix of the large shapes does not fit into the L2, so the blocks that run
+// at the same time have to share it.
+constexpr int kGroupM = 8;
 
 // The reference stores the projection in BF16 before the activation runs, so
 // the pre-activation is rounded to BF16 precision first.  Without the rounding
@@ -76,8 +80,19 @@ __global__ __launch_bounds__(kThreads) void gemm_nt_kernel(
   const int warp_m = warp / kWarpsN;
   const int warp_n = warp % kWarpsN;
 
-  const int block_m = blockIdx.y * kBM;
-  const int block_n = blockIdx.x * kBN;
+  // The blocks are rasterised in groups of kGroupM rows of the output instead of
+  // walking the whole N axis of one row.  The weight matrix of the large
+  // shapes is far bigger than the L2, so a plain row major walk streams it
+  // from DRAM once per output row.  The grouped order keeps the weight tiles of
+  // a group resident, which is what the shapes with a large N need.
+  const int tiles_m = (M + kBM - 1) / kBM;
+  const int tiles_n = (N + kBN - 1) / kBN;
+  const int in_group = blockIdx.x % (kGroupM * tiles_n);
+  const int group_id = blockIdx.x / (kGroupM * tiles_n);
+  const int first_m = group_id * kGroupM;
+  const int group_size_m = min(tiles_m - first_m, kGroupM);
+  const int block_m = (first_m + in_group % group_size_m) * kBM;
+  const int block_n = (in_group / group_size_m) * kBN;
 
   float acc[kMFrag][kNFrag][4];
 #pragma unroll
@@ -240,7 +255,10 @@ __global__ __launch_bounds__(kThreads) void gemm_nt_kernel(
 void gemm_nt(const void* a, const void* b, const void* bias, void* c, int M, int N,
              int K, GemmOut out, GemmAct act, cudaStream_t stream) {
   if (M <= 0 || N <= 0 || K <= 0) return;
-  dim3 grid((N + kBN - 1) / kBN, (M + kBM - 1) / kBM);
+  const int tiles_m = (M + kBM - 1) / kBM;
+  const int tiles_n = (N + kBN - 1) / kBN;
+  // One dimensional grid; the kernel maps it onto the output tiles in groups.
+  dim3 grid(tiles_m * tiles_n);
   size_t smem = (size_t)(2 * kBM * kLda + 2 * kBN * kLdb) * sizeof(__nv_bfloat16);
   const __nv_bfloat16* A = reinterpret_cast<const __nv_bfloat16*>(a);
   const __nv_bfloat16* B = reinterpret_cast<const __nv_bfloat16*>(b);
