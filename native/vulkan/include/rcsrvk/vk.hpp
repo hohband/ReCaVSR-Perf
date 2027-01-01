@@ -34,6 +34,9 @@ struct SpirvModule {
 // Looks up an embedded shader module, or nullptr when the name is unknown.
 const SpirvModule* find_spirv(const char* name);
 
+// The name of the module whose SPIR-V starts at the given address, or nullptr.
+const char* spirv_name(const uint32_t* code);
+
 // -------------------------------------------------------------------- buffer
 struct Buffer {
   VkBuffer handle = VK_NULL_HANDLE;
@@ -50,6 +53,9 @@ struct Buffer {
   // allocation needs an explicit flush after a host write and an invalidate
   // before a host read, otherwise the GPU can see stale data.
   bool coherent = true;
+  // The number of bytes this view added to the device local memory counter;
+  // zero when the allocation is not device local.
+  VkDeviceSize counted = 0;
 };
 
 // ------------------------------------------------------------------ pipeline
@@ -58,6 +64,8 @@ struct Buffer {
 // handed out one per dispatch: a descriptor set that a pending dispatch still
 // references must not be updated, so every dispatch needs its own set.
 struct Pipeline {
+  // The name of the shader module, used by the dispatch probe.
+  const char* name = nullptr;
   VkShaderModule module = VK_NULL_HANDLE;
   VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
   VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -120,6 +128,14 @@ class Device {
   void bindOffset(Pipeline& pipeline, uint32_t binding, const Buffer& buffer,
                   VkDeviceSize offset);
 
+  // Submits and waits for the fence after every dispatch.  Batching many
+  // dispatches into a single submission makes the NVIDIA driver lose the
+  // device (VK_ERROR_DEVICE_LOST, Xid 153) after a few thousand dispatches,
+  // so the executor synchronises per dispatch by default.  The cost is about
+  // 16 % of the runtime.
+  void setSyncEveryDispatch(bool on) { sync_every_dispatch_ = on; }
+  bool syncEveryDispatch() const { return sync_every_dispatch_; }
+
   // Records a dispatch of the pipeline.  `push` may be null.
   void dispatch(Pipeline& pipeline, uint32_t groups_x, uint32_t groups_y,
                 uint32_t groups_z, const void* push, uint32_t push_bytes);
@@ -146,17 +162,21 @@ class Device {
   VkFence fence_ = VK_NULL_HANDLE;
   bool recording_ = false;
   bool recording_started_ = false;
+  // The cached staging buffer of the uploads.
+  Buffer upload_staging_{};
 
   std::string name_;
   std::string driver_;
   uint32_t api_version_ = 0;
   uint32_t driver_version_ = 0;
   uint64_t device_local_bytes_ = 0;
+  uint64_t max_storage_buffer_range_ = 0;
   uint64_t used_bytes_ = 0;
   uint32_t subgroup_size_ = 0;
   bool fp16_storage_ = false;
   bool float16_arithmetic_ = false;
   bool coop_matrix_ = false;
+  bool sync_every_dispatch_ = true;
   VkPhysicalDeviceMemoryProperties memory_properties_{};
 };
 

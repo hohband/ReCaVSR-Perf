@@ -59,6 +59,8 @@ int main(int argc, char** argv) {
   bool profile_attn = false;
   bool profile_stage = false;
   bool int8_weights = false;
+  bool stream_weights = false;
+  bool sync_dispatch = true;
   int frames = 61, width = 320, height = 240, warmup = 1, runs = 3;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -75,6 +77,9 @@ int main(int argc, char** argv) {
     else if (a == "--profile-stage") profile_stage = true;
     else if (a == "--dump-lq") lq_dump = next();
     else if (a == "--int8-weights") int8_weights = true;
+    else if (a == "--stream-weights") stream_weights = true;
+    else if (a == "--no-sync-dispatch") sync_dispatch = false;
+    else if (a == "--sync-dispatch") sync_dispatch = true;
     else if (a == "--frames") frames = std::atoi(next().c_str());
     else if (a == "--width") width = std::atoi(next().c_str());
     else if (a == "--height") height = std::atoi(next().c_str());
@@ -92,6 +97,8 @@ int main(int argc, char** argv) {
   rcsvk::Executor exec;
   std::string error;
   exec.set_int8_weights(int8_weights);
+  exec.set_stream_weights(stream_weights);
+  exec.set_sync_dispatch(sync_dispatch);
   if (!exec.init(pack_path, &error)) {
     std::fprintf(stderr, "init failed: %s\n", error.c_str());
     return 3;

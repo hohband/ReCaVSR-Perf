@@ -32,18 +32,18 @@ SECTION = """
 
 """
 
-ONNX_TEMPLATE = "| ONNX Runtime FP16 | {loop:.3f} | {fps:.3f} | {peak:.0f} | {psnr:.2f} | {ssim:.4f} |"
+ONNX_TEMPLATE = "| ONNX Runtime FP16 | {loop} | {fps} | {peak} | {psnr} | {ssim} |"
 ONNX_FP32_TEMPLATE = (
-    "| ONNX Runtime FP32（权重图输入流式） | {loop:.3f} | {fps:.3f} | {peak:.0f} | {psnr:.2f} | {ssim:.4f} |"
+    "| ONNX Runtime FP32（权重图输入流式） | {loop} | {fps} | {peak} | {psnr} | {ssim} |"
 )
-TRT_TEMPLATE = "| TensorRT FP16 | {loop:.3f} | {fps:.3f} | {peak:.0f} | {psnr:.2f} | {ssim:.4f} |"
+TRT_TEMPLATE = "| TensorRT FP16 | {loop} | {fps} | {peak} | {psnr} | {ssim} |"
 TRT_FP32_TEMPLATE = (
-    "| TensorRT FP32（权重流式 4096 MiB） | {loop:.3f} | {fps:.3f} | {peak:.0f} | {psnr:.2f} | {ssim:.4f} |"
+    "| TensorRT FP32（权重流式 4096 MiB） | {loop} | {fps} | {peak} | {psnr} | {ssim} |"
 )
-NATIVE_TEMPLATE = "| 原生 CUDA 执行器 | {loop:.3f} | {fps:.3f} | {peak:.0f} | {psnr:.2f} | {ssim:.4f} |"
-VULKAN_TEMPLATE = "| 原生 Vulkan 执行器（{mode}） | {loop:.3f} | {fps:.3f} | {peak:.0f} | {psnr:.2f} | {ssim:.4f} |"
+NATIVE_TEMPLATE = "| 原生 CUDA 执行器 | {loop} | {fps} | {peak} | {psnr} | {ssim} |"
+VULKAN_TEMPLATE = "| 原生 Vulkan 执行器（{mode}） | {loop} | {fps} | {peak} | {psnr} | {ssim} |"
 AMD_TEMPLATE = (
-    "| 原生 Vulkan 执行器（RX 9060 XT，{mode}） | {loop:.3f} | {fps:.3f} | {peak:.0f} | {psnr:.2f} | {ssim:.4f} |"
+    "| 原生 Vulkan 执行器（RX 9060 XT，{mode}） | {loop} | {fps} | {peak} | {psnr} | {ssim} |"
 )
 
 
@@ -51,6 +51,15 @@ def median(value):
     if isinstance(value, dict):
         return value.get("median")
     return value
+
+
+def fmt(value, digits: int = 2, dash: str = "-"):
+    """Formats a number for the table; a missing value becomes a dash."""
+    if value is None:
+        return dash
+    if isinstance(value, (int, float)):
+        return f"{value:.{digits}f}"
+    return str(value)
 
 
 def first(summary: dict, *names):
@@ -69,10 +78,14 @@ def quality(summary: dict, top: dict) -> dict:
     inner = block.get("summary", block)
     psnr = inner.get("psnr_y", {})
     ssim = inner.get("ssim_y", {})
-    return {
-        "psnr": psnr.get("mean") if isinstance(psnr, dict) else None,
-        "ssim": ssim.get("mean") if isinstance(ssim, dict) else None,
-    }
+    psnr_mean = psnr.get("mean") if isinstance(psnr, dict) else psnr
+    ssim_mean = ssim.get("mean") if isinstance(ssim, dict) else ssim
+    # The native executors report the flat "psnr_y_mean" form.
+    if psnr_mean is None:
+        psnr_mean = inner.get("psnr_y_mean")
+    if ssim_mean is None:
+        ssim_mean = inner.get("ssim_y_mean")
+    return {"psnr": psnr_mean, "ssim": ssim_mean}
 
 
 def read(path: Path) -> dict | None:
@@ -82,10 +95,13 @@ def read(path: Path) -> dict | None:
     summary = data.get("summary", {})
     memory = summary.get("memory") if isinstance(summary.get("memory"), dict) else {}
     q = quality(summary, data)
+    peak = first(summary, "external_peak_total_mib")
+    if peak is None:
+        peak = memory.get("peak_total_mib") or memory.get("peak_total_used_mib")
     return {
         "loop": first(summary, "loop_s", "full_model_loop_median_s"),
         "fps": first(summary, "fps"),
-        "peak": first(summary, "external_peak_total_mib") or memory.get("peak_total_mib"),
+        "peak": peak,
         "psnr": q["psnr"],
         "ssim": q["ssim"],
     }
@@ -109,17 +125,34 @@ def main() -> int:
         values = read(args.evidence / name)
         if values is None:
             continue
-        rows.append(template.format(**values))
+        rows.append(
+            template.format(
+                loop=fmt(values["loop"], 3),
+                fps=fmt(values["fps"], 3),
+                peak=fmt(values["peak"], 0),
+                psnr=fmt(values["psnr"], 2),
+                ssim=fmt(values["ssim"], 4),
+            )
+        )
 
     for template, name, mode in (
         (VULKAN_TEMPLATE, "vulkan_B1.json", "BF16 权重"),
-        (VULKAN_TEMPLATE, "vulkan_int8_B1.json", "INT8 权重"),
-        (AMD_TEMPLATE, "vulkan_amd_B1.json", "INT8 权重"),
+        (VULKAN_TEMPLATE, "vulkan_int8_B1.json", "INT8 权重 + FFN 流式"),
+        (AMD_TEMPLATE, "vulkan_amd_B1.json", "INT8 权重 + FFN 流式"),
     ):
         values = read(args.evidence / name)
         if values is None:
             continue
-        rows.append(template.format(mode=mode, **values))
+        rows.append(
+            template.format(
+                mode=mode,
+                loop=fmt(values["loop"], 3),
+                fps=fmt(values["fps"], 3),
+                peak=fmt(values["peak"], 0),
+                psnr=fmt(values["psnr"], 2),
+                ssim=fmt(values["ssim"], 4),
+            )
+        )
 
     notes = args.notes.read_text(encoding="utf-8") if args.notes else ""
     body = SECTION.format(rows="\n".join(rows), notes=notes)

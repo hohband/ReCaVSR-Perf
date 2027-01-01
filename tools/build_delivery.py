@@ -43,6 +43,9 @@ TOOL_GLOBS = (
     "tools/compare_*.py",
     "tools/fetch_weights.py",
     "tools/diagnose_corrupt_file.py",
+    "tools/pack_tensor_shapes.py",
+    "tools/pack_weight_budget.py",
+    "tools/score_output.py",
     "tools/recheck_all.ps1",
     "tools/update_doc_89.py",
 )

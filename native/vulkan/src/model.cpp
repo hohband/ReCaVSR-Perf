@@ -158,6 +158,17 @@ struct Impl {
   // quantised tensors are not in it, so they keep the offset of the package.
   std::unordered_map<std::string, uint64_t> compact_offsets;
 
+  // Streamed weights.  The INT8 weights of the feed forward layers are
+  // 2.64 GB, which does not fit next to the activations on the 8 GB target.
+  // They stay in the host memory and are uploaded into a small staging buffer
+  // right before the GEMM that needs them; the executor submits every dispatch
+  // on its own, so the upload is ordered before the GEMM.
+  bool stream_weights = false;
+  std::unordered_map<uint64_t, std::vector<int8_t>> stream_values;
+  std::unordered_map<uint64_t, std::vector<float>> stream_scales;
+  Buffer b_stream_values;  // INT8 staging buffer
+  Buffer b_stream_scales;  // FP32 staging buffer
+
   // A tensor is the weight of a GEMM when it is a two dimensional matrix
   // whose name ends in ".weight" or ".weight_gemm".  The tables (the
   // modulation, the rotary embeddings and the output normalisation) have
@@ -171,6 +182,14 @@ struct Impl {
     return false;
   }
 
+  // The feed forward weights of the DiT are the largest part of the model; on
+  // the 8 GB target they are streamed instead of being resident.
+  static bool is_streamed_weight(const TensorInfo& info) {
+    if (info.ndim != 2) return false;
+    return info.name.find(".ffn_in.weight") != std::string::npos ||
+           info.name.find(".ffn_out.weight") != std::string::npos;
+  }
+
   // Quantises the weight that the given view points at and returns the INT8
   // values and the per output channel scales.  The weights are prepared when
   // the package is opened, because a device upload cannot happen while a
@@ -178,9 +197,28 @@ struct Impl {
   bool quantize_weight(const Buffer& view, Buffer* values, Buffer* scales) {
     if (!int8_weights || view.handle == VK_NULL_HANDLE) return false;
     auto cached = int8_cache.find(view.offset);
-    if (cached == int8_cache.end()) return false;
-    *values = cached->second.values;
-    *scales = cached->second.scales;
+    if (cached != int8_cache.end()) {
+      *values = cached->second.values;
+      *scales = cached->second.scales;
+      return true;
+    }
+    // A streamed weight is uploaded into the staging buffer now.  The upload
+    // submits and waits, so the data is on the device before the GEMM that
+    // follows is submitted.
+    auto host_values = stream_values.find(view.offset);
+    if (host_values == stream_values.end()) return false;
+    auto host_scales = stream_scales.find(view.offset);
+    if (host_scales == stream_scales.end()) return false;
+    if (!device.upload(b_stream_values, host_values->second.data(),
+                       host_values->second.size())) {
+      return false;
+    }
+    if (!device.upload(b_stream_scales, host_scales->second.data(),
+                       host_scales->second.size() * sizeof(float))) {
+      return false;
+    }
+    *values = b_stream_values;
+    *scales = b_stream_scales;
     return true;
   }
 
@@ -193,6 +231,13 @@ struct Impl {
     std::vector<int8_t> host_values;
     std::vector<float> host_scales;
     quantize_bf16_per_row(pack.data(info), rows, cols, &host_values, &host_scales);
+    const uint64_t offset = pack.offsetOf(pack.data(info));
+    if (stream_weights && is_streamed_weight(info)) {
+      // The weight stays in the host memory and is uploaded on demand.
+      stream_values.emplace(offset, std::move(host_values));
+      stream_scales.emplace(offset, std::move(host_scales));
+      return;
+    }
     QuantizedWeight q{};
     const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     if (!device.createBuffer(&q.values, host_values.size(), usage, false)) return;
@@ -204,7 +249,7 @@ struct Impl {
                        host_scales.size() * sizeof(float))) {
       return;
     }
-    int8_cache.emplace(pack.offsetOf(pack.data(info)), q);
+    int8_cache.emplace(offset, q);
   }
 
   // The activations.
@@ -367,6 +412,10 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   if (!impl_) impl_.reset(new Impl());
   Impl& e = *impl_;
   e.int8_weights = int8_weights;
+  e.stream_weights = stream_weights;
+  // A streamed weight is uploaded into the staging buffer right before the
+  // GEMM that needs it, so every dispatch has to be submitted on its own.
+  e.device.setSyncEveryDispatch(sync_dispatch || e.stream_weights);
   std::fprintf(stderr, "[vk] opening the pack %s\n", pack_path.c_str());
   std::fflush(stderr);
   if (!e.pack.open(pack_path, error)) return false;
@@ -428,85 +477,90 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   const int lq_pixels = e.out_h * e.out_w;
   const int lq_per_frame = 3 * lq_pixels;
 
-  auto alloc = [&](Buffer* buffer, VkDeviceSize bytes, bool host_visible = false) {
+  // The allocations are tracked by name so that the executor can report where
+  // the device memory goes; the 8 GB target needs that breakdown.
+  std::vector<std::pair<std::string, VkDeviceSize>> allocation_log;
+  auto alloc = [&](Buffer* buffer, VkDeviceSize bytes, const char* name,
+                   bool host_visible = false) {
     if (bytes == 0) bytes = 4;
     if (!e.device.createBuffer(buffer, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                               host_visible)) {
       if (error) *error = "cannot allocate a Vulkan buffer";
       return false;
     }
+    allocation_log.emplace_back(name, bytes);
     return true;
   };
 
   // The LQ tensor and its transposed copy.  The CUDA backend keeps the planar
   // 8 bit and the planar BF16 copy; the Vulkan unshuffle needs the channel
   // last 8 bit copy.
-  if (!alloc(&e.b_lq_u8, (VkDeviceSize)max_rgb_frames * lq_per_frame)) return false;
+  if (!alloc(&e.b_lq_u8, (VkDeviceSize)max_rgb_frames * lq_per_frame, "b_lq_u8")) return false;
   if (!alloc(&e.b_recycle_f32,
-             (VkDeviceSize)e.latent_channels * max_frames * e.latent_h * e.latent_w * 4)) {
+             (VkDeviceSize)e.latent_channels * max_frames * e.latent_h * e.latent_w * 4, "b_recycle_f32")) {
     return false;
   }
-  if (!alloc(&e.b_unsh, (VkDeviceSize)(e.prefix_rgb + 4) * lq_tokens * 768 * 2)) return false;
-  if (!alloc(&e.b_lq_hist_unsh, (VkDeviceSize)3 * lq_tokens * 768 * 2)) return false;
-  if (!alloc(&e.b_lq_hist_c1, (VkDeviceSize)3 * lq_tokens * 2048 * 2)) return false;
-  if (!alloc(&e.b_hidden, (VkDeviceSize)max_tokens * e.hidden_dim * 2)) return false;
-  if (!alloc(&e.b_hidden2, (VkDeviceSize)max_tokens * e.hidden_dim * 2)) return false;
-  if (!alloc(&e.b_norm, (VkDeviceSize)max_tokens * e.hidden_dim * 4)) return false;
+  if (!alloc(&e.b_unsh, (VkDeviceSize)(e.prefix_rgb + 4) * lq_tokens * 768 * 2, "b_unsh")) return false;
+  if (!alloc(&e.b_lq_hist_unsh, (VkDeviceSize)3 * lq_tokens * 768 * 2, "b_lq_hist_unsh")) return false;
+  if (!alloc(&e.b_lq_hist_c1, (VkDeviceSize)3 * lq_tokens * 2048 * 2, "b_lq_hist_c1")) return false;
+  if (!alloc(&e.b_hidden, (VkDeviceSize)max_tokens * e.hidden_dim * 2, "b_hidden")) return false;
+  if (!alloc(&e.b_hidden2, (VkDeviceSize)max_tokens * e.hidden_dim * 2, "b_hidden2")) return false;
+  if (!alloc(&e.b_norm, (VkDeviceSize)max_tokens * e.hidden_dim * 4, "b_norm")) return false;
   if (!alloc(&e.b_qkv, std::max((VkDeviceSize)max_tokens * 3 * e.hidden_dim * 2,
-                                (VkDeviceSize)e.fd_temporal * lq_tokens * e.fd_dim * 2))) {
+                                (VkDeviceSize)e.fd_temporal * lq_tokens * e.fd_dim * 2), "b_qkv")) {
     return false;
   }
-  if (!alloc(&e.b_q, (VkDeviceSize)max_tokens * e.hidden_dim * 2)) return false;
-  if (!alloc(&e.b_k, (VkDeviceSize)max_tokens * e.hidden_dim * 2)) return false;
-  if (!alloc(&e.b_v, (VkDeviceSize)max_tokens * e.hidden_dim * 2)) return false;
+  if (!alloc(&e.b_q, (VkDeviceSize)max_tokens * e.hidden_dim * 2, "b_q")) return false;
+  if (!alloc(&e.b_k, (VkDeviceSize)max_tokens * e.hidden_dim * 2, "b_k")) return false;
+  if (!alloc(&e.b_v, (VkDeviceSize)max_tokens * e.hidden_dim * 2, "b_v")) return false;
   if (!alloc(&e.b_attn, std::max((VkDeviceSize)max_tokens * e.hidden_dim * 2,
-                                 (VkDeviceSize)e.fd_temporal * lq_tokens * e.fd_dim * 2))) {
+                                 (VkDeviceSize)e.fd_temporal * lq_tokens * e.fd_dim * 2), "b_attn")) {
     return false;
   }
   // The FlashDecoder keeps the gate and the up projection in one buffer, so
   // the DiT size is not always enough.
   if (!alloc(&e.b_ffn, std::max((VkDeviceSize)max_tokens * e.ffn_dim * 2,
-                                (VkDeviceSize)2 * e.fd_temporal * lq_tokens * e.fd_hidden * 2))) {
+                                (VkDeviceSize)2 * e.fd_temporal * lq_tokens * e.fd_hidden * 2), "b_ffn")) {
     return false;
   }
-  if (!alloc(&e.b_proj, (VkDeviceSize)max_tokens * 192 * 2)) return false;
+  if (!alloc(&e.b_proj, (VkDeviceSize)max_tokens * 192 * 2, "b_proj")) return false;
   if (!alloc(&e.b_latents,
-             (VkDeviceSize)e.latent_channels * max_frames * e.latent_h * e.latent_w * 4)) {
+             (VkDeviceSize)e.latent_channels * max_frames * e.latent_h * e.latent_w * 4, "b_latents")) {
     return false;
   }
-  if (!alloc(&e.b_recycle, (VkDeviceSize)e.latent_channels * 2 * e.latent_h * e.latent_w * 2)) {
+  if (!alloc(&e.b_recycle, (VkDeviceSize)e.latent_channels * 2 * e.latent_h * e.latent_w * 2, "b_recycle")) {
     return false;
   }
   if (!alloc(&e.b_cross, std::max((VkDeviceSize)max_tokens * e.hidden_dim * 2,
-                                   (VkDeviceSize)e.fd_temporal * lq_tokens * e.fd_dim * 2))) {
+                                   (VkDeviceSize)e.fd_temporal * lq_tokens * e.fd_dim * 2), "b_cross")) {
     return false;
   }
-  if (!alloc(&e.b_a, (VkDeviceSize)1024 * 73728 * 2)) return false;
+  if (!alloc(&e.b_a, (VkDeviceSize)1024 * 73728 * 2, "b_a")) return false;
   if (!alloc(&e.b_lqcond, std::max((VkDeviceSize)max_tokens * e.hidden_dim * 2,
-                                   (VkDeviceSize)lq_tokens * e.fd_dim * 2))) {
+                                   (VkDeviceSize)lq_tokens * e.fd_dim * 2), "b_lqcond")) {
     return false;
   }
   if (!alloc(&e.b_conv1, std::max((VkDeviceSize)(e.prefix_rgb / 2 + 4) * lq_tokens * 2048 * 2,
                                   (VkDeviceSize)e.fd_temporal * lq_tokens *
-                                      std::max(e.fd_hidden, e.fd_dim) * 2))) {
+                                      std::max(e.fd_hidden, e.fd_dim) * 2), "b_conv1")) {
     return false;
   }
   if (!alloc(&e.b_conv2, std::max((VkDeviceSize)e.prefix_latent * e.tokens_per_latent * 3072 * 2,
                                   (VkDeviceSize)e.fd_temporal * lq_tokens *
-                                      std::max(768, e.fd_dim) * 2))) {
+                                      std::max(768, e.fd_dim) * 2), "b_conv2")) {
     return false;
   }
   if (!alloc(&e.b_scratch, std::max((VkDeviceSize)max_tokens * e.fd_dim * 8,
-                                    (VkDeviceSize)max_tokens * e.hidden_dim) * 2)) {
+                                    (VkDeviceSize)max_tokens * e.hidden_dim) * 2, "b_scratch")) {
     return false;
   }
-  if (!alloc(&e.b_rgb, (VkDeviceSize)max_rgb_frames * e.out_h * e.out_w * 3)) return false;
+  if (!alloc(&e.b_rgb, (VkDeviceSize)max_rgb_frames * e.out_h * e.out_w * 3, "b_rgb")) return false;
   if (!alloc(&e.b_fd, std::max((VkDeviceSize)e.fd_temporal * e.latent_h * e.latent_w * e.fd_dim * 2 * 2,
-                               (VkDeviceSize)e.fd_temporal * lq_tokens * 768 * 2))) {
+                               (VkDeviceSize)e.fd_temporal * lq_tokens * 768 * 2), "b_fd")) {
     return false;
   }
-  if (!alloc(&e.b_kvcache, (VkDeviceSize)e.fd_temporal * lq_tokens * e.fd_dim * 2)) return false;
-  if (!alloc(&e.b_vcache, (VkDeviceSize)e.fd_temporal * lq_tokens * e.fd_dim * 2)) return false;
+  if (!alloc(&e.b_kvcache, (VkDeviceSize)e.fd_temporal * lq_tokens * e.fd_dim * 2, "b_kvcache")) return false;
+  if (!alloc(&e.b_vcache, (VkDeviceSize)e.fd_temporal * lq_tokens * e.fd_dim * 2, "b_vcache")) return false;
 
   // The KV cache: the keys of a layer, then the values of a layer.
   const int32_t* caps = reinterpret_cast<const int32_t*>(pack_data(e.pack, "kv_capacity"));
@@ -518,24 +572,24 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
     e.kv_offset.push_back(total);
     total += (size_t)e.kv_capacity[l] * e.tokens_per_latent * e.hidden_dim * 2 * 2;
   }
-  if (!alloc(&e.b_kv, total > 0 ? total : 1)) return false;
+  if (!alloc(&e.b_kv, total > 0 ? total : 1, "b_kv")) return false;
 
   // The FlashDecoder key and value cache.
   const size_t fd_back =
       (size_t)e.fd_kv_groups * e.fd_window * e.latent_h * e.latent_w * e.fd_dim * 2;
   const size_t fd_ref = (size_t)e.fd_kv_groups * (e.fd_temporal * e.fd_window) *
                         e.latent_h * e.latent_w * e.fd_dim * 2;
-  if (!alloc(&e.b_fd_cache, (fd_back + fd_ref) * 2)) return false;
+  if (!alloc(&e.b_fd_cache, (fd_back + fd_ref) * 2, "b_fd_cache")) return false;
 
   // The control data of the self attention and the helper buffer of the
   // device to device copies.  All three are host visible and written with
   // memcpy, so that the block stays one submission.
-  if (!alloc(&e.b_qpos, 64 * sizeof(int), true)) return false;
-  if (!alloc(&e.b_slots, 64 * sizeof(int), true)) return false;
-  if (!alloc(&e.b_positions, 64 * sizeof(int), true)) return false;
+  if (!alloc(&e.b_qpos, 64 * sizeof(int), "b_qpos", true)) return false;
+  if (!alloc(&e.b_slots, 64 * sizeof(int), "b_slots", true)) return false;
+  if (!alloc(&e.b_positions, 64 * sizeof(int), "b_positions", true)) return false;
   e.helper_ones = (size_t)3 * lq_tokens * 768;
   e.helper_zeros = (size_t)e.latent_channels * max_frames * lq_tokens;
-  if (!alloc(&e.b_helper, (e.helper_ones + e.helper_zeros) * 2, true)) return false;
+  if (!alloc(&e.b_helper, (e.helper_ones + e.helper_zeros) * 2, "b_helper", true)) return false;
   {
     // The ones and the zeros of the helper buffer.
     std::vector<uint16_t> ones(e.helper_ones, 0x3f80);
@@ -560,6 +614,23 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   std::fprintf(stderr, "[vk] buffers allocated, uploading %.2f GB of weights\n",
                e.pack.dataSize() / (1024.0 * 1024.0 * 1024.0));
   std::fflush(stderr);
+  // The 8 GB target needs the breakdown of the device memory, so every
+  // allocation is reported with its size.
+  auto print_memory_report = [&]() {
+    std::vector<std::pair<std::string, VkDeviceSize>> sorted = allocation_log;
+    std::sort(sorted.begin(), sorted.end(),
+              [](const std::pair<std::string, VkDeviceSize>& a,
+                 const std::pair<std::string, VkDeviceSize>& b) { return a.second > b.second; });
+    std::fprintf(stderr, "[vk] device memory by buffer (MiB):\n");
+    for (const auto& entry : sorted) {
+      std::fprintf(stderr, "[vk]   %-24s %9.2f\n", entry.first.c_str(),
+                   entry.second / (1024.0 * 1024.0));
+    }
+    double total = 0.0;
+    for (const auto& entry : allocation_log) total += entry.second;
+    std::fprintf(stderr, "[vk]   %-24s %9.2f\n", "TOTAL", total / (1024.0 * 1024.0));
+    std::fflush(stderr);
+  };
   if (e.int8_weights) {
     // Only the tensors that are not the weight of a GEMM are copied to the
     // device in BF16; the GEMM weights are quantised to INT8 when they are
@@ -604,11 +675,38 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
     }
     std::fprintf(stderr, "[vk]   %zu GEMM weights quantised to INT8\n", quantised);
     std::fflush(stderr);
+    if (e.stream_weights) {
+      // The staging buffers hold the largest streamed weight and its scales.
+      size_t max_values = 0;
+      size_t max_scales = 0;
+      for (const auto& entry : e.stream_values) {
+        max_values = std::max(max_values, entry.second.size());
+      }
+      for (const auto& entry : e.stream_scales) {
+        max_scales = std::max(max_scales, entry.second.size() * sizeof(float));
+      }
+      size_t host_bytes = 0;
+      for (const auto& entry : e.stream_values) host_bytes += entry.second.size();
+      std::fprintf(stderr,
+                   "[vk]   %zu weights streamed from the host (%.2f MB), staging buffer %.2f MB\n",
+                   e.stream_values.size(), host_bytes / (1024.0 * 1024.0),
+                   max_values / (1024.0 * 1024.0));
+      std::fflush(stderr);
+      const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+      if (!e.device.createBuffer(&e.b_stream_values, max_values, usage, false)) {
+        if (error) *error = "cannot allocate the streaming buffer";
+        return false;
+      }
+      if (!e.device.createBuffer(&e.b_stream_scales, max_scales, usage, false)) {
+        if (error) *error = "cannot allocate the streaming scale buffer";
+        return false;
+      }
+    }
     std::fprintf(stderr, "[vk] device local memory in use: %.2f GiB of %.2f GiB\n",
                  e.device.usedDeviceLocalBytes() / (1024.0 * 1024.0 * 1024.0),
                  e.device.deviceLocalMemory() / (1024.0 * 1024.0 * 1024.0));
     std::fflush(stderr);
-    if (!alloc(&e.b_weights, compact.size() ? compact.size() : 4)) return false;
+    if (!alloc(&e.b_weights, compact.size() ? compact.size() : 4, "b_weights")) return false;
     if (!compact.empty() &&
         !e.device.upload(e.b_weights, compact.data(), compact.size())) {
       if (error) *error = "cannot upload the weight package";
@@ -620,9 +718,10 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
     e.gemm.int8_provider = [&e](const Buffer& view, Buffer* values, Buffer* scales) {
       return e.quantize_weight(view, values, scales);
     };
+    print_memory_report();
     return true;
   }
-  if (!alloc(&e.b_weights, e.pack.dataSize())) return false;
+  if (!alloc(&e.b_weights, e.pack.dataSize(), "b_weights")) return false;
   {
     const uint8_t* source = e.pack.base() + e.pack.dataBytes();
     const size_t bytes = e.pack.dataSize();
@@ -636,6 +735,7 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   }
   std::fprintf(stderr, "[vk] weights uploaded\n");
   std::fflush(stderr);
+  print_memory_report();
   std::fprintf(stderr, "[vk] device local memory in use: %.2f GiB of %.2f GiB\n",
                e.device.usedDeviceLocalBytes() / (1024.0 * 1024.0 * 1024.0),
                e.device.deviceLocalMemory() / (1024.0 * 1024.0 * 1024.0));
@@ -692,7 +792,8 @@ void Executor::destroy() {
       &e.b_latents,   &e.b_recycle,    &e.b_kv,      &e.b_cross,     &e.b_a,
       &e.b_lqcond,    &e.b_conv1,      &e.b_conv2,   &e.b_fd,        &e.b_fd_cache,
       &e.b_scratch,   &e.b_rgb,        &e.b_kvcache, &e.b_vcache,    &e.b_qpos,
-      &e.b_slots,    &e.b_positions,   &e.b_helper};
+      &e.b_slots,    &e.b_positions,   &e.b_helper,
+      &e.b_stream_values, &e.b_stream_scales};
   for (const Buffer* buffer : buffers) {
     if (buffer->owned) e.device.destroyBuffer(const_cast<Buffer*>(buffer));
   }
@@ -777,7 +878,7 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
     {
       std::string split_error;
       if (!e.device.submitAndWait(&split_error)) {
-        e.error = "lq stage A: " + split_error;
+        e.error = "lq projection: " + split_error;
         return false;
       }
     }
@@ -992,6 +1093,17 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
   e.lq.lq_unshuffle(e.b_lq_u8,
                     view_at(e.b_unsh, (VkDeviceSize)off1 * gy * gx * 768 * 2), valid, e.out_h,
                     e.out_w);
+  {
+    // The unshuffle is separated from the convolution by a submission.  The LQ
+    // path reads the streaming history and writes it back with a copy, and
+    // without the synchronisation the driver intermittently loses the device
+    // (VK_ERROR_DEVICE_LOST) on the first convolution.
+    std::string split_error;
+    if (!e.device.submitAndWait(&split_error)) {
+      e.error = "lq unshuffle: " + split_error;
+      return;
+    }
+  }
   if (off1 != 0) {
     // Restore the three input frames the previous block left behind.  They live
     // in a dedicated buffer because the FlashDecoder borrows b_unsh.
@@ -1026,7 +1138,7 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
   {
     std::string split_error;
     if (!e.device.submitAndWait(&split_error)) {
-      e.error = "lq stage B: " + split_error;
+      e.error = "lq convolution 1: " + split_error;
       return;
     }
   }
@@ -1120,8 +1232,6 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens) {
   std::vector<int> candidates;
   dump_hidden("hidden_in");
   for (int l = 0; l < e.layers; ++l) {
-    std::fprintf(stderr, "[vk]     layer %d\n", l);
-    std::fflush(stderr);
     const Buffer mod = e.weight("L" + std::to_string(l) + ".modulation");
     const VkDeviceSize chunk = 3072 * sizeof(float);
     const Buffer shift = mod;

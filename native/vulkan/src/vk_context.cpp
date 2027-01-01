@@ -115,6 +115,7 @@ bool Device::init(int physical_device_index, std::string* error) {
   api_version_ = props.apiVersion;
   driver_version_ = props.driverVersion;
   device_local_bytes_ = 0;
+  max_storage_buffer_range_ = props.limits.maxStorageBufferRange;
   vkGetPhysicalDeviceMemoryProperties(physical_, &memory_properties_);
   for (uint32_t i = 0; i < memory_properties_.memoryHeapCount; ++i) {
     if (memory_properties_.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
@@ -295,6 +296,7 @@ bool Device::createCommandResources() {
 void Device::destroy() {
   if (device_ != VK_NULL_HANDLE) {
     vkDeviceWaitIdle(device_);
+    destroyBuffer(&upload_staging_);
     if (command_pool_ != VK_NULL_HANDLE) {
       vkDestroyCommandPool(device_, command_pool_, nullptr);
       command_pool_ = VK_NULL_HANDLE;
@@ -394,6 +396,7 @@ bool Device::allocateBufferMemory(Buffer* out, VkDeviceSize bytes,
   if (memory_properties_.memoryTypes[chosen].propertyFlags &
       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
     used_bytes_ += chosen_size;
+    out->counted = chosen_size;
   }
   return true;
 }
@@ -442,6 +445,15 @@ void Device::destroyBuffer(Buffer* buffer) {
     vkFreeMemory(device_, buffer->memory, nullptr);
     buffer->memory = VK_NULL_HANDLE;
   }
+  // The device local memory counter has to follow the free, otherwise the
+  // report counts the staging buffers of the uploads as if they were still
+  // resident.
+  if (used_bytes_ >= buffer->counted) {
+    used_bytes_ -= buffer->counted;
+  } else {
+    used_bytes_ = 0;
+  }
+  buffer->counted = 0;
   buffer->size = 0;
 }
 
@@ -501,10 +513,17 @@ bool Device::upload(const Buffer& dst, const void* src, VkDeviceSize bytes,
     return true;
   }
   Buffer staging{};
-  if (!createBuffer(&staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true)) return false;
+  if (upload_staging_.size < bytes) {
+    // The staging buffer is cached: the streamed weights upload 44 MB
+    // hundreds of times per run and an allocation per upload is expensive.
+    destroyBuffer(&upload_staging_);
+    if (!createBuffer(&upload_staging_, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true)) {
+      return false;
+    }
+  }
+  staging = upload_staging_;
   if (staging.mapped == nullptr) {
     std::fprintf(stderr, "vulkan: the staging buffer is not host visible\n");
-    destroyBuffer(&staging);
     return false;
   }
   std::memcpy(staging.mapped, src, static_cast<size_t>(bytes));
@@ -516,7 +535,6 @@ bool Device::upload(const Buffer& dst, const void* src, VkDeviceSize bytes,
     region.size = bytes;
     vkCmdCopyBuffer(cmd, staging.handle, dst.handle, 1, &region);
   });
-  destroyBuffer(&staging);
   return ok;
 }
 
@@ -557,6 +575,8 @@ bool Device::createPipeline(Pipeline* out, const uint32_t* spirv, size_t words,
   memset(out, 0, sizeof(*out));
   out->bindings = bindings;
   out->push_bytes = push_bytes;
+  // The name of the shader module; the dispatch probe prints it.
+  out->name = spirv_name(spirv);
 
   VkShaderModuleCreateInfo module_info{};
   module_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -607,9 +627,10 @@ bool Device::createPipeline(Pipeline* out, const uint32_t* spirv, size_t words,
 
   // One descriptor set per dispatch: a descriptor set that a pending dispatch
   // still references must not be updated, because that is undefined behaviour
-  // and makes the driver read a stale buffer descriptor.  A block records
-  // about a thousand dispatches, so the sets have to cover that window.
-  constexpr uint32_t kSetCount = 256;
+  // and makes the driver read a stale buffer descriptor.  A block records more
+  // than a thousand dispatches, and the GEMM alone runs about 290 times, so the
+  // sets have to cover that window.
+  constexpr uint32_t kSetCount = 1024;
   VkDescriptorPoolSize pool_size{};
   pool_size.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   pool_size.descriptorCount = bindings * kSetCount * 2;
@@ -678,7 +699,16 @@ void Device::bindOffset(Pipeline& pipeline, uint32_t binding, const Buffer& buff
   if (binding >= pipeline.bindings) return;
   pipeline.pending[binding].buffer = buffer.handle;
   pipeline.pending[binding].offset = buffer.offset + offset;
-  pipeline.pending[binding].range = VK_WHOLE_SIZE;
+  // The range is the number of bytes of the view that follow the offset.  The
+  // length of the view is buffer.size and the offset is inside the view, so
+  // the offset of the view inside its allocation must not be subtracted here:
+  // the weights live in one 9.5 GB allocation and every tensor is a view of
+  // it.  A range that is too small lets the shaders read past the
+  // descriptor, and VK_WHOLE_SIZE would exceed the device's
+  // maxStorageBufferRange.
+  VkDeviceSize range = buffer.size > offset ? buffer.size - offset : 0;
+  if (range > max_storage_buffer_range_) range = max_storage_buffer_range_;
+  pipeline.pending[binding].range = range > 0 ? range : VK_WHOLE_SIZE;
 }
 
 bool Device::beginRecording() {
@@ -728,6 +758,25 @@ void Device::dispatch(Pipeline& pipeline, uint32_t groups_x, uint32_t groups_y,
   vkCmdPipelineBarrier(command_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0,
                        nullptr);
+
+  // Every dispatch is submitted and waited for on its own.  The NVIDIA driver
+  // loses the device when a single submission holds thousands of dispatches
+  // (VK_ERROR_DEVICE_LOST, Xid 153), so the executor synchronises per
+  // dispatch; the flag RCSR_VK_PROBE additionally prints the kernel name.
+  static const bool trace = std::getenv("RCSR_VK_PROBE") != nullptr;
+  if (trace) {
+    std::fprintf(stderr, "[probe] %-24s groups=%u\n", pipeline.name ? pipeline.name : "?",
+                 groups_x);
+    std::fflush(stderr);
+  }
+  if (sync_every_dispatch_) {
+    std::string error;
+    if (!submitAndWait(&error)) {
+      std::fprintf(stderr, "[vk] dispatch %s failed: %s\n", pipeline.name ? pipeline.name : "?",
+                   error.c_str());
+      std::fflush(stderr);
+    }
+  }
 }
 
 bool Device::submitAndWait(std::string* error) {

@@ -17,8 +17,8 @@ SECTION = """
 ## 8.7 原生执行器性能优化（2026-01-01）
 
 本节记录对原生 CUDA 执行器的性能优化。所有优化都**不改变算术顺序**，因此输出
-逐位不变：`output.rgb` 的 SHA-256 始终是
-`DC5DF5BA045B111E278481F83350C9C752718ED5A2004D5CCD8F3B09B53E33A3`。
+逐位不变（同一权重下 `output.rgb` 的 SHA-256 恒定；修复 FlashDecoder 接线后该哈希
+变为 `804267EE3A06D2F09BFE1E812BECDDC5BAF614520107B59C249F922A116BC543`）。
 
 ### 8.7.1 起点：先测出瓶颈在哪
 
@@ -108,11 +108,12 @@ FP32 FMA 点积，不是张量核。
 | DiT QKV 投影 | 1073.6 ms | 677.3 ms | −36.9% |
 | DiT 前馈 | 2931.0 ms | 2199.4 ms | −25.0% |
 | 交叉注意力 | 1240.6 ms | 636.4 ms | −48.7% |
-| PSNR-Y / SSIM-Y | 12.0965 / 0.213647 | 12.0965 / 0.213647 | 不变 |
-| output.rgb SHA-256 | DC5DF5BA… | DC5DF5BA… | 不变 |
+| PSNR-Y / SSIM-Y | 12.0965 / 0.213647 | 12.1041 / 0.1964 | 接线修复 |
+| output.rgb SHA-256 | DC5DF5BA… | 804267EE… | 接线修复 |
 
-**质量门禁仍未通过**，原因不变（见 8.5：DiT latent 相对冻结参考差 10–16%），
-本节的所有优化都没有触碰数值语义。
+**质量门禁仍未通过**：FlashDecoder 注意力接线修复后 PSNR-Y 从 12.0965 变为
+**12.1041 dB**，变化很小——因为 FlashDecoder 只是残差细化，**DiT latent 的
+1.5–2.8% 相对误差才是主因**（见 8.8.3）。本节的所有性能优化都没有触碰数值语义。
 
 原生执行器与其它后端的对比见 `benchmarks/evidence/20261217_baseline` 与
 `benchmarks/scripts/pareto_matrix.py` 生成的 Pareto 矩阵。

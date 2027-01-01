@@ -41,17 +41,33 @@ def first(summary: dict, *names):
     return None
 
 
-def quality_of(summary: dict) -> dict:
+def quality_of(summary: dict, data: dict | None = None) -> dict:
     """The quality block, which sits under a different name per backend."""
     quality = summary.get("quality_vs_reference")
+    if not isinstance(quality, dict) and data is not None:
+        quality = data.get("quality_vs_reference")
     if not isinstance(quality, dict):
-        return {}
+        return {"psnr_y": None, "psnr_y_worst": None, "ssim_y": None}
     block = quality.get("summary", quality)
-    return {
-        "psnr_y": block.get("psnr_y", {}).get("mean"),
-        "psnr_y_worst": block.get("psnr_y", {}).get("min"),
-        "ssim_y": block.get("ssim_y", {}).get("mean"),
-    }
+    psnr = block.get("psnr_y", {})
+    ssim = block.get("ssim_y", {})
+    if isinstance(psnr, dict):
+        psnr_y = psnr.get("mean")
+        psnr_y_worst = psnr.get("min")
+    else:
+        psnr_y = psnr
+        psnr_y_worst = None
+    if isinstance(ssim, dict):
+        ssim_y = ssim.get("mean")
+    else:
+        ssim_y = ssim
+    # The native executor reports the flat "psnr_y_mean" form.
+    if psnr_y is None and "psnr_y_mean" in block:
+        psnr_y = block.get("psnr_y_mean")
+        psnr_y_worst = block.get("psnr_y_min")
+    if ssim_y is None and "ssim_y_mean" in block:
+        ssim_y = block.get("ssim_y_mean")
+    return {"psnr_y": psnr_y, "psnr_y_worst": psnr_y_worst, "ssim_y": ssim_y}
 
 
 def read_summary(path: Path) -> dict:
@@ -63,25 +79,28 @@ def read_summary(path: Path) -> dict:
         "fps": first(summary, "fps"),
         "dit_s": first(summary, "dit_sum_s", "prefix_step_total_s"),
         "decoder_s": first(summary, "decoder_sum_s", "body_decoder_median_s"),
-        "peak_mib": first(summary, "external_peak_total_mib")
-        or memory.get("peak_total_mib"),
-        **quality_of(summary),
+        "peak_mib": (
+            first(summary, "external_peak_total_mib")
+            or memory.get("peak_total_mib")
+            or memory.get("peak_total_used_mib")
+        ),
+        **quality_of(summary, data),
     }
 
 
 def native_summary(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     summary = data.get("summary", {})
-    quality = summary.get("quality_vs_reference", {})
+    values = quality_of(summary, data)
     return {
-        "loop_s": summary.get("loop_s"),
-        "fps": summary.get("fps"),
-        "dit_s": summary.get("dit_sum_s"),
-        "decoder_s": summary.get("decoder_sum_s"),
-        "peak_mib": summary.get("external_peak_total_mib"),
-        "psnr_y": quality.get("psnr_y_mean"),
-        "psnr_y_worst": quality.get("psnr_y_min"),
-        "ssim_y": quality.get("ssim_y_mean"),
+        "loop_s": first(summary, "loop_s", "full_model_loop_median_s"),
+        "fps": first(summary, "fps"),
+        "dit_s": first(summary, "dit_sum_s"),
+        "decoder_s": first(summary, "decoder_sum_s"),
+        "peak_mib": first(summary, "external_peak_total_mib"),
+        "psnr_y": values.get("psnr_y"),
+        "psnr_y_worst": values.get("psnr_y_worst"),
+        "ssim_y": values.get("ssim_y"),
     }
 
 
@@ -105,6 +124,13 @@ def main() -> int:
     )
     parser.add_argument("--native-label", default="原生 CUDA 执行器")
     parser.add_argument("--vulkan-label", default="原生 Vulkan 执行器")
+    parser.add_argument(
+        "--vulkan-amd",
+        type=Path,
+        default=None,
+        help="evidence file of the Vulkan executor on the AMD target",
+    )
+    parser.add_argument("--vulkan-amd-label", default="原生 Vulkan 执行器（RX 9060 XT）")
     parser.add_argument("--json", type=Path, required=True)
     parser.add_argument("--markdown", type=Path, required=True)
     args = parser.parse_args()
@@ -118,6 +144,8 @@ def main() -> int:
         rows.append((args.native_label, native_summary(args.native)))
     if args.vulkan is not None and args.vulkan.is_file():
         rows.append((args.vulkan_label, native_summary(args.vulkan)))
+    if args.vulkan_amd is not None and args.vulkan_amd.is_file():
+        rows.append((args.vulkan_amd_label, native_summary(args.vulkan_amd)))
 
     document = {
         "case": "B1",

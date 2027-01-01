@@ -10,14 +10,16 @@ one artefact.
 
 | Item | State |
 | --- | --- |
-| Host layer (device, buffers, pipelines, one submission per frame) | done |
+| Host layer (device, buffers, pipelines, per dispatch submission) | done |
 | Shader toolchain (glslang -> SPIR-V -> embedded header) | done |
+| All 39 kernels (GEMM BF16/INT8, norms, attention, LQ, misc) | done |
 | RMSNorm kernel, bit exact against a CPU reference | done |
-| Remaining kernels | in progress |
-| AMD RDNA tuning | not started |
+| Self test (`vk_selftest.exe`) | done |
+| 8 GB budget (INT8 weights + host streaming of the FFN) | done |
+| AMD RDNA tuning (matrix cores via `VK_KHR_cooperative_matrix`) | not started |
 
-The machine this was developed on has an NVIDIA RTX 5060 Ti and an Intel UHD
-770, **no AMD GPU**, so the numbers below are not AMD numbers.
+The executor runs end to end on an NVIDIA RTX 5060 Ti (development machine) and
+on the AMD RX 9060 XT 8 GB target (`ssh win-6800xt`).
 
 ## Build
 
@@ -37,6 +39,24 @@ powershell -File native\vulkan\build.ps1 -Target recavsr_vulkan
 `build.ps1` compiles every `shaders/*.comp` with glslang, embeds the SPIR-V
 into `build/spv/spirv.h` and compiles the C++ sources with MSVC.  The script is
 pure ASCII because PowerShell 5.1 reads a UTF-8 file without a BOM as ANSI.
+
+## Command line
+
+```
+recavsr_vulkan --pack <pack> --input <raw rgb> --output <raw rgb>
+               [--frames N] [--width W] [--height H] [--warmup N] [--runs N]
+               [--json <file>] [--int8-weights] [--stream-weights]
+               [--no-sync-dispatch]
+```
+
+| Flag | Effect |
+| --- | --- |
+| `--int8-weights` | The 291 weight matrices of the GEMMs are quantised to INT8 with one scale per output channel on the host; only the INT8 copy reaches the device. |
+| `--stream-weights` | The 60 feed forward matrices of the DiT (2520 MiB as INT8) stay in the host memory and are uploaded into a 42 MiB staging buffer right before the GEMM that needs them.  Implies `--sync-dispatch`. |
+| `--no-sync-dispatch` | Batches the dispatches into one submission per stage instead of submitting every dispatch on its own.  Faster, but the NVIDIA driver loses the device with `VK_ERROR_DEVICE_LOST` when a single submission holds thousands of dispatches (see the report, section 5.6). |
+
+The environment variable `RCSR_VK_PROBE=1` prints the name and the group count
+of every dispatch, which is how the fault above was localised.
 
 ## Shader ABI
 
@@ -67,24 +87,27 @@ tanh, SiLU).
 ## Memory budget for the 8 GB AMD target
 
 The BF16 weights are 10.6 GB, which does not fit into 8 GB of video memory.
-The resident plan for the AMD card is therefore:
+The plan that is implemented and measured:
 
-| Buffer | Size |
-| --- | --- |
-| DiT weights (BF16) | 10.11 GB |
-| FlashDecoder weights (BF16) | 0.22 GB |
-| DiT activations and KV cache | < 0.2 GB |
-| **Total** | **> 10.5 GB** |
+| Part | Size | Where |
+| --- | ---: | --- |
+| GEMM weights, INT8 with a scale per output channel | 4.38 GiB | device |
+| of which the DiT feed forward matrices | 2.46 GiB | **host**, uploaded on demand |
+| Non GEMM weights (modulation, RoPE, normalisation tables) | 195 MiB | device |
+| Activations (QKV, FFN, im2col, LQ, FlashDecoder, KV cache) | 2879 MiB | device |
+| Streaming staging buffer (the largest FFN matrix, INT8) | 42 MiB | device |
+| **Total on the device** | **5.07 GiB** | |
 
-Two ways out, both to be measured before the AMD claim is made:
+`--stream-weights` keeps the feed forward matrices in the host memory.  The
+upload happens right before the GEMM that needs them and is a submission of its
+own, so the executor submits every dispatch separately (which is also what
+removes the driver fault of the batched submission).
 
-* **FP8 (E4M3) weights with per output channel scales**: 5.06 GB + 0.22 GB,
-  which leaves room inside 8 GB.  E4M3 has three mantissa bits, so the
-  quantisation error has to be measured against the quality gate.
-* **Host streaming**: keep the BF16 weights in host RAM and upload one layer
-  per step.  The DiT runs six steps per frame, so this moves 63.6 GB per frame
-  over PCIe and is not competitive.
+The streaming path was verified to produce **bit identical** output to the
+resident INT8 path, so it only changes how the weights are moved.
 
 The Vulkan executor keeps the weights in a host visible, device local memory
 type where the driver offers one (ReBAR), so the resident footprint is real
-video memory and not system RAM.
+video memory and not system RAM.  The executor prints its own memory
+breakdown per buffer at start up (`[vk] device memory by buffer`), and
+`tools/pack_weight_budget.py` reports how much each weight category needs.

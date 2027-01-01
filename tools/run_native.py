@@ -1,4 +1,4 @@
-"""Driver for the native ReCaVSR executors (video decode -> EXE -> score).
+﻿"""Driver for the native ReCaVSR executors (video decode -> EXE -> score).
 
     python tools/run_native.py --exe <exe> --pack <pack> --case B1 --json <out.json>
 
@@ -12,6 +12,7 @@ import argparse
 import json
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -53,6 +54,21 @@ def main() -> None:
         default=[],
         help="extra argument for the executor, repeatable (for example --int8-weights)",
     )
+    parser.add_argument(
+        "--retries",
+        type=int,
+        default=1,
+        help="retry the executor when it fails; the Vulkan backend submits every "
+        "dispatch on its own, so the intermittent GPU fault of the batched "
+        "submission does not occur any more",
+    )
+    parser.add_argument(
+        "--no-sampler",
+        action="store_true",
+        help="do not sample the device memory while the executor runs; the "
+        "sampler needs a little memory itself, which matters when the "
+        "executor already fills the card",
+    )
     args = parser.parse_args()
 
     spec = CASES[args.case]
@@ -83,47 +99,64 @@ def main() -> None:
     ]
     cmd.extend(args.extra_arg)
     print("[native] " + " ".join(cmd), flush=True)
-    # The executor is started with a pipe so the device memory can be sampled
-    # while it runs; the peak of the samples is the resident set.
-    sampler = subprocess.Popen(
-        [
-            "nvidia-smi",
-            "--query-gpu=memory.used",
-            "--format=csv,noheader,nounits",
-            "-l",
-            "1",
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-    )
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    peak_mib = 0.0
-    lines = []
-    while True:
-        line = proc.stdout.readline()
-        if not line:
-            break
-        lines.append(line)
-        print(line, end="", flush=True)
-        sample = sampler.stdout.readline()
-        if sample:
-            try:
-                peak_mib = max(peak_mib, float(sample.strip()))
-            except ValueError:
-                pass
-    stderr = proc.stderr.read()
-    proc.wait()
-    sampler.terminate()
-    try:
-        sampler.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        sampler.kill()
-    stdout = "".join(lines)
-    if proc.returncode != 0:
-        print(stderr, file=sys.stderr)
-        raise SystemExit(f"native executor failed with {proc.returncode}")
+    # The device memory is sampled on its own thread: reading one sample per
+    # line of the executor output would sample at the rate the executor
+    # prints, which is far too coarse to see the peak.
+    peak = {"mib": 0.0}
+    sampler = None
+    if not args.no_sampler:
+        sampler = subprocess.Popen(
+            [
+                "nvidia-smi",
+                "--query-gpu=memory.used",
+                "--format=csv,noheader,nounits",
+                "-l",
+                "1",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
 
+        def sample_memory() -> None:
+            for line in sampler.stdout:
+                try:
+                    peak["mib"] = max(peak["mib"], float(line.strip()))
+                except ValueError:
+                    pass
+
+        sampler_thread = threading.Thread(target=sample_memory, daemon=True)
+        sampler_thread.start()
+
+    # The standard error of the executor is inherited, so that the shell can
+    # capture it in the log: a Windows pipe holds only a few kilobytes and the
+    # executor would block on a full pipe.
+    stdout = ""
+    lines = []
+    for attempt in range(max(1, args.retries)):
+        if raw_out.exists():
+            raw_out.unlink()
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
+        while True:
+            line = proc.stdout.readline()
+            if not line:
+                break
+            lines.append(line)
+            print(line, end="", flush=True)
+        proc.wait()
+        stdout = "".join(lines)
+        if proc.returncode == 0:
+            break
+        print(f"[native] attempt {attempt + 1} failed with {proc.returncode}", flush=True)
+    if proc.returncode != 0:
+        raise SystemExit(f"native executor failed with {proc.returncode}")
+    peak_mib = peak["mib"]
+    if sampler is not None:
+        sampler.terminate()
+        try:
+            sampler.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            sampler.kill()
     out_bytes = raw_out.read_bytes()
     out_h = int(stdout.split("out_h")[-1].split(",")[0]) if "out_h" in stdout else 0
     # The executor prints the steady timing; the output size comes from the pack.

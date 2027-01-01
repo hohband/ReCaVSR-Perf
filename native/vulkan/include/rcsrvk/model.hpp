@@ -32,6 +32,18 @@ class Executor {
   // weights (5.30 GB).  It has to be set before init().
   void set_int8_weights(bool enabled) { int8_weights = enabled; }
 
+  // Submits and waits after every dispatch.  This is the default: a single
+  // submission with thousands of dispatches makes the NVIDIA driver lose the
+  // device (VK_ERROR_DEVICE_LOST).  It has to be set before init().
+  void set_sync_dispatch(bool enabled) { sync_dispatch = enabled; }
+
+  // Keeps the feed forward weights of the DiT in the host memory and uploads
+  // them into a staging buffer right before the GEMM that needs them.  The
+  // INT8 weights are 4.38 GB and the feed forward part is 2.64 GB of it; with
+  // the streaming the device holds 1.74 GB of weights, which fits next to the
+  // activations on the 8 GB target.  It has to be set before init().
+  void set_stream_weights(bool enabled) { stream_weights = enabled; }
+
   // Runs the full pipeline over one video; returns the RGB frames.
   // frames_in:  [T][H][W][3] uint8 (the decoded low resolution RGB frames).
   // frames_out: [T][out_h][out_w][3] uint8.
@@ -75,6 +87,8 @@ class Executor {
 
   std::unique_ptr<Impl> impl_;
   bool int8_weights = false;
+  bool sync_dispatch = true;
+  bool stream_weights = false;
 };
 
 }  // namespace rcsvk
