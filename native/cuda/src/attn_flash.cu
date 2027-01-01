@@ -68,10 +68,10 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
     const float* __restrict__ cos_h, const float* __restrict__ sin_h,
     const float* __restrict__ cos_w, const float* __restrict__ sin_w, int height,
     int width, int qf, int nf, int q_offset, int group_size, int temporal_window,
-    int window_size, int column_count, int dim, int tokens_per_frame, int query_frame_base,
-    int heads, int kv_groups, int cache_frames) {
-  __shared__ __nv_bfloat16 sK[kKeyTile][64];
-  __shared__ __nv_bfloat16 sV[kKeyTile][64];
+    int window_size, int column_count, int column_shift, int dim, int tokens_per_frame,
+    int query_frame_base, int heads, int kv_groups, int cache_frames) {
+  __shared__ __align__(16) __nv_bfloat16 sK[kKeyTile][64];
+  __shared__ __align__(16) __nv_bfloat16 sV[kKeyTile][64];
 
   const int lane = threadIdx.x & 31;
   const int warp = threadIdx.x >> 5;
@@ -142,6 +142,15 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
     const int left = max(tile_x * 16 - window_size / 2, 0);
     const int rows = max(1, min(window_size + 3, height));
     const int cols = column_count;
+    // The union of the windows of the queries this warp owns.  All sixteen
+    // queries of a warp share the same row and span sixteen consecutive
+    // columns, so the union is a rectangle.  The bound has to be identical for
+    // every lane of the warp, because the lanes meet in a __shfl_xor_sync.
+    const int warp_qy = tile_y * 4 + warp;
+    const int ky_lo = max(warp_qy - window_size / 2, 0);
+    const int ky_hi = min(warp_qy + window_size / 2, height);
+    const int kx_lo = max(tile_x * 16 - window_size / 2, 0);
+    const int kx_hi = min(tile_x * 16 + 16 + window_size / 2, width);
 
     for (int tile = 0; tile * kKeyTile < rows * cols; ++tile) {
       const int tile_key0 = tile * kKeyTile;
@@ -153,8 +162,8 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
           const bool valid = p < rows * cols;
           int ky = 0, kx = 0;
           if (valid) {
-            ky = top + p / cols;
-            kx = left + p % cols;
+            ky = top + (p >> column_shift);
+            kx = left + (p & (cols - 1));
           }
           const int ktok = (size_t)plane * tokens_per_frame + ky * width + kx;
           const int d = lane * 2;
@@ -187,15 +196,34 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
       const int tile_count = min(kKeyTile, rows * cols - tile_key0);
       for (int j = 0; j < tile_count; ++j) {
         const int p = tile_key0 + j;
-        const int ky = top + p / cols;
-        const int kx = left + p % cols;
+        const int ky = top + (p >> column_shift);
+        const int kx = left + (p & (cols - 1));
+        // A key outside the union of the windows of this warp's queries is
+        // masked for every query, so it contributes nothing to the softmax and
+        // can be skipped.  The order of the remaining keys is unchanged.
+        if (ky < ky_lo || ky >= ky_hi || kx < kx_lo || kx >= kx_hi) continue;
         const bool allowed = ky >= qy - window_size / 2 && ky < qy + window_size / 2 &&
                              kx >= qx - window_size / 2 && kx < qx + window_size / 2 &&
                              ky < height && kx < width && p < rows * cols;
         float partial = 0.f;
+        {
+          // The key row is contiguous, so eight bf16 values are read at a
+          // time instead of one 16 bit value per instruction.
+          const __nv_bfloat16* kp = &sK[j][dim_half * half_dim];
 #pragma unroll
-        for (int d = 0; d < 32; ++d) {
-          partial += q_reg[d] * bf16_at(sK[j] + dim_half * half_dim + d);
+          for (int d0 = 0; d0 < 32; d0 += 8) {
+            const uint4 raw = *reinterpret_cast<const uint4*>(kp + d0);
+            const __nv_bfloat162* h = reinterpret_cast<const __nv_bfloat162*>(&raw);
+            float kv[8];
+#pragma unroll
+            for (int e = 0; e < 4; ++e) {
+              const float2 f = __bfloat1622float2(h[e]);
+              kv[e * 2] = f.x;
+              kv[e * 2 + 1] = f.y;
+            }
+#pragma unroll
+            for (int e = 0; e < 8; ++e) partial += q_reg[d0 + e] * kv[e];
+          }
         }
         partial += __shfl_xor_sync(0xffffffff, partial, 1);
         const float score = allowed ? partial * scale : -INFINITY;
@@ -206,9 +234,22 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
         running_sum = running_sum * correction + prob;
         running_max = next_max;
         if (allowed) {
+          const __nv_bfloat16* vp = &sV[j][dim_half * half_dim];
 #pragma unroll
-          for (int d = 0; d < 32; ++d) {
-            acc[d] = acc[d] * correction + prob * bf16_at(sV[j] + dim_half * half_dim + d);
+          for (int d0 = 0; d0 < 32; d0 += 8) {
+            const uint4 raw = *reinterpret_cast<const uint4*>(vp + d0);
+            const __nv_bfloat162* h = reinterpret_cast<const __nv_bfloat162*>(&raw);
+            float vv[8];
+#pragma unroll
+            for (int e = 0; e < 4; ++e) {
+              const float2 f = __bfloat1622float2(h[e]);
+              vv[e * 2] = f.x;
+              vv[e * 2 + 1] = f.y;
+            }
+#pragma unroll
+            for (int e = 0; e < 8; ++e) {
+              acc[d0 + e] = acc[d0 + e] * correction + prob * vv[e];
+            }
           }
         }
       }
@@ -242,6 +283,10 @@ void attn_flash_local(const void* q, const void* k, const void* v, void* out,
   }
   const int tiles_x = (width + 15) / 16;
   const int tiles_y = (height + 3) / 4;
+  // The column count is a power of two, so the kernel can turn the division
+  // and the modulo of the key index into a shift and a mask.
+  int column_shift = 0;
+  while ((1 << column_shift) < columns) ++column_shift;
   dim3 grid(qf * tiles_x * tiles_y, 1, heads);
   attn_flash_kernel<<<grid, kThreads, 0, stream>>>(
       reinterpret_cast<const __nv_bfloat16*>(q),
@@ -251,8 +296,8 @@ void attn_flash_local(const void* q, const void* k, const void* v, void* out,
       reinterpret_cast<const float*>(sin_t), reinterpret_cast<const float*>(cos_h),
       reinterpret_cast<const float*>(sin_h), reinterpret_cast<const float*>(cos_w),
       reinterpret_cast<const float*>(sin_w), height, width, qf, nf, q_offset, group_size,
-      temporal_window, window_size, columns, dim, tokens_per_frame, query_frame_base, heads,
-      kv_groups, cache_frames);
+      temporal_window, window_size, columns, column_shift, dim, tokens_per_frame,
+      query_frame_base, heads, kv_groups, cache_frames);
 }
 
 // ---------------------------------------------------------------------------

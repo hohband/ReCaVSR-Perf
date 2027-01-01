@@ -29,6 +29,10 @@ switch ($Target) {
     $files = @((Join-Path $TST 'test_gemm.cu'), (Join-Path $SRC 'gemm.cu'))
     $exe = Join-Path $OUT 'test_gemm.exe'
   }
+  'bench_gemm' {
+    $files = @((Join-Path $TST 'bench_gemm.cu'), (Join-Path $SRC 'gemm.cu'))
+    $exe = Join-Path $OUT 'bench_gemm.exe'
+  }
   'test_lqnorm' {
     $files = @((Join-Path $TST 'test_lqnorm.cu'), (Join-Path $SRC 'lqproj.cu'))
     $exe = Join-Path $OUT 'test_lqnorm.exe'

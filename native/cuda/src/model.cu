@@ -1726,6 +1726,7 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
     const void* db = e.dev(tag + "down.bias");
 
     // attention norm + projections
+    e.stages.begin("fd_proj", s);
     rmsnorm_bf16(e.d_fd, anorm, e.d_hidden2, current_frames * tokens, dim, 1e-5f, s);
     gemm_nt(e.d_hidden2, qw, qb, e.d_qkv, current_frames * tokens, dim, dim, GemmOut::BF16,
             GemmAct::NONE, s);
@@ -1733,6 +1734,7 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
             GemmOut::BF16, GemmAct::NONE, s);
     gemm_nt(e.d_hidden2, vw, vb, e.d_conv1, current_frames * tokens, groups * head_dim, dim,
             GemmOut::BF16, GemmAct::NONE, s);
+    e.stages.end(s);
     // per-head norms
     rmsnorm_heads_kernel<<<(current_frames * tokens * groups + kCh - 1) / kCh, kCh, 0, s>>>(
         reinterpret_cast<const __nv_bfloat16*>(e.d_cross),
@@ -1788,6 +1790,7 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
       }
     }
     // attention: the kernel expects the [head][token][dim] layout
+    e.stages.begin("fd_attn", s);
     permute_heads_kernel<<<(current_frames * tokens * heads * dim + kCh - 1) / kCh, kCh, 0, s>>>(
         reinterpret_cast<const __nv_bfloat16*>(e.d_qkv),
         reinterpret_cast<__nv_bfloat16*>(e.d_ffn), current_frames * tokens, heads, dim);
@@ -1797,6 +1800,7 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
                      e.fd_rope[5], e.latent_h, e.latent_w, current_frames, nf, prev, group_size,
                      temporal_window, e.fd_spatial_window, head_dim, tokens, prev, heads, groups,
                      cache_frames, s);
+    e.stages.end(s);
     permute_heads_inverse_kernel<<<(current_frames * tokens * heads * dim + kCh - 1) / kCh, kCh,
                                    0, s>>>(
         reinterpret_cast<const __nv_bfloat16*>(e.d_attn),
@@ -1811,6 +1815,7 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
           reinterpret_cast<__nv_bfloat16*>(e.d_fd), count);
     }
     // 6. feed forward (SwiGLU)
+    e.stages.begin("fd_ffn", s);
     rmsnorm_bf16(e.d_fd, fnorm, e.d_hidden2, current_frames * tokens, dim, 1e-5f, s);
     {
       const int ff_rows = current_frames * tokens;
@@ -1827,6 +1832,7 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
       gemm_nt(gate, dw, db, e.d_hidden2, ff_rows, dim, e.fd_hidden, GemmOut::BF16,
               GemmAct::NONE, s);
     }
+    e.stages.end(s);
     {
       const int count = current_frames * tokens * dim;
       add_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(
