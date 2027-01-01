@@ -46,6 +46,7 @@ TOOL_GLOBS = (
     "tools/pack_tensor_shapes.py",
     "tools/pack_weight_budget.py",
     "tools/score_output.py",
+    "tools/finish_evidence.py",
     "tools/recheck_all.ps1",
     "tools/update_doc_89.py",
 )
