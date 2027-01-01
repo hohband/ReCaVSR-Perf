@@ -1,0 +1,43 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Groups the FlashDecoder LR features into the (group, y, x, t, c) layout.
+//
+// Mirrors native/cuda/src/model.cu (group_features_kernel): the source is
+// [group][t][token][channel] and the destination is [group][token][t][channel].
+//
+// Dispatch: (ceil(groups * tokens * 4 * channels / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int groups
+//   1: int tokens
+//   2: int channels
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { uint16_t x[]; } src;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int groups;
+  int tokens;
+  int channels;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  const int total = pc.groups * pc.tokens * 4 * pc.channels;
+  if (idx >= total) return;
+
+  const int c = idx % pc.channels;
+  const int rest = idx / pc.channels;
+  const int t = rest % 4;
+  const int p = rest / 4;
+  const int g = p / pc.tokens;
+  const int tok = p % pc.tokens;
+  const int s = (g * 4 + t) * pc.tokens + tok;
+  dst.x[idx] = src.x[uint(s) * uint(pc.channels) + uint(c)];
+}

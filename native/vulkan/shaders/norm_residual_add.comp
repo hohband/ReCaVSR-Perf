@@ -1,0 +1,34 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Plain residual: out = a + b, rounded once to BF16.
+//
+// Mirrors native/cuda/src/norms.cu (residual_add_kernel): the addition happens
+// in FP32 and the result is rounded to BF16.
+//
+// Push constant layout (must match NormsCountParams in rcsrvk/kern_norms.hpp):
+//   0: int count
+//
+// Bindings:
+//   0: a   BF16 in
+//   1: b   BF16 in
+//   2: out BF16 out
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer A { uint16_t a[]; } a;
+layout(set = 0, binding = 1) readonly buffer B { uint16_t b[]; } b;
+layout(set = 0, binding = 2) writeonly buffer Dst { uint16_t y[]; } dst;
+
+layout(push_constant) uniform Params {
+  int count;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  if (idx >= pc.count) return;
+  dst.y[idx] = rcsr_f32_to_bf16(rcsr_bf16_to_f32(a.a[idx]) + rcsr_bf16_to_f32(b.b[idx]));
+}

@@ -1,0 +1,41 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Block modulation: y = x * (1 + scale) + shift.
+//
+// Mirrors native/cuda/src/norms.cu (scale_shift_kernel): the scale and the
+// shift are FP32 here, the product is computed in FP32 and the result is
+// rounded once to BF16.
+//
+// Push constant layout (must match NormsMatParams in rcsrvk/kern_norms.hpp):
+//   0: int rows
+//   1: int cols
+//
+// Bindings:
+//   0: x     FP32 in
+//   1: scale FP32 in
+//   2: shift FP32 in
+//   3: y     BF16 out
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { float x[]; } src;
+layout(set = 0, binding = 1) readonly buffer Scale { float s[]; } scale;
+layout(set = 0, binding = 2) readonly buffer Shift { float s[]; } shift;
+layout(set = 0, binding = 3) writeonly buffer Dst { uint16_t y[]; } dst;
+
+layout(push_constant) uniform Params {
+  int rows;
+  int cols;
+} pc;
+
+void main() {
+  const int total = pc.rows * pc.cols;
+  const int idx = int(gl_GlobalInvocationID.x);
+  if (idx >= total) return;
+  const int col = idx % pc.cols;
+  dst.y[idx] = rcsr_f32_to_bf16(src.x[idx] * (1.0 + scale.s[col]) + shift.s[col]);
+}

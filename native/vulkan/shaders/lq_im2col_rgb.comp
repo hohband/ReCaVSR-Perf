@@ -1,0 +1,89 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// im2col for convolution 1 (RGB source, 16x16 blocks).
+//
+// Mirrors native/cuda/src/lqproj.cu (im2col_rgb_kernel).
+//
+// A[row][k] with k = (tap, kh, kw, c, ph, pw):
+//   row   -> (frame, y, x) of the output grid
+//   st    -> out_base + stride_t*frame + tap, clamped at 0
+//   index -> st - buffer_base (the buffer starts at global frame buffer_base)
+// row_base lets the caller materialise a chunk of the matrix without
+// recomputing the first rows of every chunk.
+//
+// One workgroup handles one row of the chunk; the 128 invocations fill the K
+// columns of that row, which is exactly the CUDA warp/lane loop.
+//
+// Push constant layout (must match LqIm2colRgbPc in include/rcsrvk/kern_lq.hpp):
+//   0:  int   rows
+//   1:  int   K
+//   2:  int   gx
+//   3:  int   gy
+//   4:  int   cdim
+//   5:  int   taps
+//   6:  int   out_base
+//   7:  int   buffer_base
+//   8:  int   stride_t
+//   9:  int   stride_y
+//  10:  int   stride_x
+//  11:  int   row_base
+
+layout(local_size_x = 128) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { uint16_t x[]; } unsh;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint16_t y[]; } a;
+
+layout(push_constant) uniform Params {
+  int rows;
+  int K;
+  int gx;
+  int gy;
+  int cdim;
+  int taps;
+  int out_base;
+  int buffer_base;
+  int stride_t;
+  int stride_y;
+  int stride_x;
+  int row_base;
+} pc;
+
+void main() {
+  const int local = int(gl_WorkGroupID.x);   // the row inside the chunk
+  const int row = pc.row_base + local;
+  const int frame = row / (pc.gx * pc.gy);
+  const int rem = row - frame * pc.gx * pc.gy;
+  const int y = rem / pc.gx;
+  const int x = rem % pc.gx;
+
+  const int gx = pc.gx;
+  const int gy = pc.gy;
+  const int cdim = pc.cdim;
+
+  for (int k = int(gl_LocalInvocationID.x); k < pc.K; k += int(gl_WorkGroupSize.x)) {
+    int rest = k;
+    const int pw = rest % 16; rest /= 16;
+    const int ph = rest % 16; rest /= 16;
+    const int c = rest % 3; rest /= 3;
+    const int kw = rest % 3; rest /= 3;
+    const int kh = rest % 3; rest /= 3;
+    const int tap = rest;
+
+    int st = pc.out_base + pc.stride_t * frame + tap;
+    if (st < 0) st = 0;
+    const int sy = y * pc.stride_y + kh - 1;
+    const int sx = x * pc.stride_x + kw - 1;
+
+    float v = 0.0;
+    if (sy >= 0 && sy < gy && sx >= 0 && sx < gx) {
+      const uint index = (uint(st - pc.buffer_base) * uint(gy) + uint(sy)) * uint(gx) * uint(cdim) +
+                         uint(sx) * uint(cdim) + uint(c * 256 + ph * 16 + pw);
+      v = rcsr_bf16_to_f32(unsh.x[index]);
+    }
+    a.y[uint(local) * uint(pc.K) + uint(k)] = rcsr_f32_to_bf16(v);
+  }
+}

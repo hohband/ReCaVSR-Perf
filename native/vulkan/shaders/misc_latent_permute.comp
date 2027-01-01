@@ -1,0 +1,47 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Normalises one latent frame and permutes it into the [token][channel] layout.
+//
+// Mirrors native/cuda/src/model.cu (latent_permute_kernel): the source is
+// channel-major [C][H][W] FP32, the destination is [H*W][C] BF16 and the
+// normalisation uses the per channel mean and standard deviation.
+//
+// Dispatch: (ceil(C * H * W / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int C
+//   1: int H
+//   2: int W
+//   3: int frame_offset
+
+layout(local_size_x = 256) in;
+
+// The bindings follow the pointer argument order of the CUDA kernel:
+// src, dst, mean, stdv.
+layout(set = 0, binding = 0) readonly buffer Src { float x[]; } src;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint16_t x[]; } dst;
+layout(set = 0, binding = 2) readonly buffer Mean { float x[]; } mean;
+layout(set = 0, binding = 3) readonly buffer Stdv { float x[]; } stdv;
+
+layout(push_constant) uniform Params {
+  int C;
+  int H;
+  int W;
+  int frame_offset;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  const int total = pc.C * pc.H * pc.W;
+  if (idx >= total) return;
+
+  const int w = idx % pc.W;
+  const int h = (idx / pc.W) % pc.H;
+  const int c = idx / (pc.W * pc.H);
+  const float v = src.x[uint(pc.frame_offset) * uint(total) + uint(idx)] * stdv.x[c] + mean.x[c];
+  dst.x[uint(h * pc.W + w) * uint(pc.C) + uint(c)] = rcsr_f32_to_bf16(v);
+}

@@ -11,6 +11,8 @@ dist/
 *.egg-info/
 outputs/
 checkpoints/*.safetensors
+checkpoints/*.safetensors.part
+checkpoints/*.safetensors.chunks
 checkpoints/*.state
 benchmarks/results/
 benchmarks/engines/

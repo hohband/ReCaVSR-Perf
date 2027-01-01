@@ -1,0 +1,88 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// im2col for convolution 2 (token source, channel last).
+//
+// Mirrors native/cuda/src/lqproj.cu (im2col_tokens_kernel).
+//
+// A[row][k] with k = (tap, kh, kw, c).
+// The output grid (out_w x out_h) and the source grid (src_w x src_h) differ
+// whenever the convolution has a spatial stride.
+//
+// One workgroup handles one row of the chunk; the 128 invocations fill the K
+// columns of that row, which is exactly the CUDA warp/lane loop.
+//
+// Push constant layout (must match LqIm2colTokensPc in include/rcsrvk/kern_lq.hpp):
+//   0:  int   rows
+//   1:  int   K
+//   2:  int   out_w
+//   3:  int   out_h
+//   4:  int   src_w
+//   5:  int   src_h
+//   6:  int   cdim
+//   7:  int   taps
+//   8:  int   out_base
+//   9:  int   buffer_base
+//  10:  int   stride_t
+//  11:  int   stride_y
+//  12:  int   stride_x
+//  13:  int   row_base
+
+layout(local_size_x = 128) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { uint16_t x[]; } src;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint16_t y[]; } a;
+
+layout(push_constant) uniform Params {
+  int rows;
+  int K;
+  int out_w;
+  int out_h;
+  int src_w;
+  int src_h;
+  int cdim;
+  int taps;
+  int out_base;
+  int buffer_base;
+  int stride_t;
+  int stride_y;
+  int stride_x;
+  int row_base;
+} pc;
+
+void main() {
+  const int local = int(gl_WorkGroupID.x);   // the row inside the chunk
+  const int row = pc.row_base + local;
+  const int frame = row / (pc.out_w * pc.out_h);
+  const int rem = row - frame * pc.out_w * pc.out_h;
+  const int y = rem / pc.out_w;
+  const int x = rem % pc.out_w;
+
+  const int src_w = pc.src_w;
+  const int src_h = pc.src_h;
+  const int cdim = pc.cdim;
+
+  for (int k = int(gl_LocalInvocationID.x); k < pc.K; k += int(gl_WorkGroupSize.x)) {
+    int rest = k;
+    const int c = rest % cdim; rest /= cdim;
+    const int kw = rest % 3; rest /= 3;
+    const int kh = rest % 3; rest /= 3;
+    const int tap = rest;
+
+    int st = pc.out_base + pc.stride_t * frame + tap;
+    if (st < 0) st = 0;
+    const int sy = y * pc.stride_y + kh - 1;
+    const int sx = x * pc.stride_x + kw - 1;
+
+    float v = 0.0;
+    if (sy >= 0 && sy < src_h && sx >= 0 && sx < src_w) {
+      const uint index = (uint(st - pc.buffer_base) * uint(src_h) + uint(sy)) * uint(src_w) * uint(cdim) +
+                         uint(sx) * uint(cdim) + uint(c);
+      v = rcsr_bf16_to_f32(src.x[index]);
+    }
+    a.y[uint(local) * uint(pc.K) + uint(k)] = rcsr_f32_to_bf16(v);
+  }
+}

@@ -1,0 +1,70 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Patch embedding of the DiT input.
+//
+// Mirrors native/cuda/src/model.cu (patch_embed_kernel): one output channel
+// per (token, out_ch) pair, a 192 wide dot product over the 2x2 patch of every
+// input channel, the bias added first.
+//
+// The CUDA kernel stages the weights and the patch values in shared memory.
+// Its staging loop runs to 32*192 while the row it writes is only 192 wide, so
+// the CUDA version writes out of bounds and its result is undefined.  The port
+// computes the same dot product straight from global memory and reads the
+// weight row of the output channel, weight[out_ch][i].
+//
+// Dispatch: (tokens, ceil(out_ch / 256), 1) with a 1x256 workgroup; the token
+// is the x invocation, the output channel is the y invocation.
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int frames      (unused, as in the CUDA kernel)
+//   1: int ch
+//   2: int lh
+//   3: int lw
+//   4: int out_ch
+//   5: int token_h
+//   6: int token_w
+
+layout(local_size_x = 1, local_size_y = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Noise { float x[]; } noise;
+layout(set = 0, binding = 1) readonly buffer Weight { uint16_t x[]; } weight;
+layout(set = 0, binding = 2) readonly buffer Bias { uint16_t x[]; } bias;
+layout(set = 0, binding = 3) writeonly buffer Out { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int frames;
+  int ch;
+  int lh;
+  int lw;
+  int out_ch;
+  int token_h;
+  int token_w;
+} pc;
+
+void main() {
+  const int tok = int(gl_GlobalInvocationID.x);
+  const int ob = int(gl_GlobalInvocationID.y);
+  if (ob >= pc.out_ch) return;
+
+  const int tokens_per_frame = pc.token_h * pc.token_w;
+  const int frame = tok / tokens_per_frame;
+  const int rem = tok - frame * tokens_per_frame;
+  const int py = rem / pc.token_w;
+  const int px = rem - py * pc.token_w;
+
+  float acc = rcsr_bf16_to_f32(bias.x[ob]);
+  for (int i = 0; i < 192; ++i) {
+    const int c = i / 4;
+    const int r = (i % 4) / 2;
+    const int s = i % 2;
+    const uint src = uint(frame * pc.ch + c) * uint(pc.lh * pc.lw) +
+                     uint(2 * py + r) * uint(pc.lw) + uint(2 * px + s);
+    const float xv = rcsr_bf16_round(noise.x[src]);
+    acc += rcsr_bf16_to_f32(weight.x[uint(ob) * 192u + uint(i)]) * xv;
+  }
+  dst.x[uint(tok) * uint(pc.out_ch) + uint(ob)] = rcsr_f32_to_bf16(acc);
+}

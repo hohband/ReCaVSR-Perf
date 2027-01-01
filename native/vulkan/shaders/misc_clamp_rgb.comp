@@ -1,0 +1,37 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Clamps a BF16 image in the [-1, 1] range and converts it to 8 bit.
+//
+// Mirrors native/cuda/src/model.cu (clamp_rgb_kernel): the value is clamped to
+// [-1, 1], scaled to [0, 255] and rounded to the nearest even integer.
+//
+// Dispatch: (ceil(count / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int count
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { uint16_t x[]; } src;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint8_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int count;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  if (idx >= pc.count) return;
+  // fminf(fmaxf(v, -1), 1) in CUDA returns the non NaN operand, the explicit
+  // comparisons below reproduce that.
+  float v = rcsr_bf16_to_f32(src.x[idx]);
+  v = (v > -1.0) ? v : -1.0;
+  v = (v < 1.0) ? v : 1.0;
+  int r = int(round((v + 1.0) * 127.5));
+  r = clamp(r, 0, 255);
+  dst.x[idx] = uint8_t(r);
+}

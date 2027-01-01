@@ -1,0 +1,163 @@
+// DiT cross-attention over the fixed prompt tokens.
+//
+// Mirrors native/cuda/src/attn_flash.cu (attn_dense_kernel):
+//   q / out : [rows][heads][dim] BF16, k / v : [keys][heads][dim] BF16.
+//
+// The CUDA kernel splits the head dimension over two lanes: lane 2*i keeps
+// the dimensions [0, dim/2) and lane 2*i+1 the dimensions [dim/2, dim).  Both
+// lanes add their partial dot product through a warp butterfly.  Here the two
+// partials meet in shared memory instead, which produces the same summation
+// tree without depending on the subgroup size.
+//
+// Workgroup layout (128 threads, four warps):
+//   * a warp owns sixteen query rows, the block owns 64 rows, exactly like
+//     the CUDA block.
+//
+// Push constant layout (mirrors the CUDA signature in
+// native/cuda/include/rcsr/model.hpp):
+//   0: int   rows
+//   1: int   keys
+//   2: int   heads
+//   3: int   dim
+//   4: float scale             (host side constant, see kern_attn.hpp)
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+layout(local_size_x = 128) in;
+
+layout(set = 0, binding = 0) readonly buffer QBuf   { uint16_t x[]; } q;
+layout(set = 0, binding = 1) readonly buffer KBuf   { uint16_t x[]; } k;
+layout(set = 0, binding = 2) readonly buffer VBuf   { uint16_t x[]; } v;
+layout(set = 0, binding = 3) writeonly buffer OutBuf { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int rows;
+  int keys;
+  int heads;
+  int dim;
+  float scale;
+} pc;
+
+// GLSL has no infinity literal; the softmax uses -inf as its neutral element.
+float neg_inf() { return uintBitsToFloat(0xff800000u); }
+
+const int kThreads = 128;
+const int kHeadDim = 128;  // the CUDA kernel hard codes the head dimension
+const int kHalfDim = 64;   // head dimensions per lane
+const int kKeyTile = 32;
+const int kPairs = kHeadDim / 2;
+const int kRound = 8;      // keys exchanged per shared memory round
+
+shared uint16_t sK[kKeyTile][kHeadDim];
+shared uint16_t sV[kKeyTile][kHeadDim];
+shared float sExch[kThreads][kRound];
+
+void main() {
+  const int tid = int(gl_LocalInvocationID.x);
+  const int warp = tid >> 5;
+  const int lane = tid & 31;
+  const int row_in_warp = lane >> 1;
+  const int dim_half = lane & 1;
+  const int half_dim = pc.dim / 2;
+
+  const int head = int(gl_WorkGroupID.z);
+  const int row = int(gl_WorkGroupID.y) * 64 + warp * 16 + row_in_warp;
+  const int head_stride = pc.heads * pc.dim;
+
+  // ------------------------------------------------------------- the query
+  float qreg[kHalfDim];
+  const int qidx = row * head_stride + head * pc.dim + dim_half * half_dim;
+  for (int i = 0; i < kHalfDim; ++i) qreg[i] = rcsr_bf16_to_f32(q.x[qidx + i]);
+
+  float acc[kHalfDim];
+  for (int i = 0; i < kHalfDim; ++i) acc[i] = 0.0;
+  float running_max = neg_inf();
+  float running_sum = 0.0;
+
+  for (int tile = 0; tile * kKeyTile < pc.keys; ++tile) {
+    const int tile_key0 = tile * kKeyTile;
+
+    // The previous tile is consumed before the shared tile is overwritten.
+    barrier();
+
+    // ------------------------------------------------------- stage the tile
+    // Every warp stages a quarter of the tile.
+    for (int s = 0; s < kKeyTile * kPairs / kThreads; ++s) {
+      const int idx = tid + s * kThreads;
+      const int key = idx / kPairs;
+      const int pair = idx % kPairs;
+      const int gkey = tile_key0 + key;
+      const bool valid = gkey < pc.keys;
+      const int src = gkey * head_stride + head * pc.dim + pair * 2;
+      uint16_t k0 = uint16_t(0);
+      uint16_t k1 = uint16_t(0);
+      uint16_t v0 = uint16_t(0);
+      uint16_t v1 = uint16_t(0);
+      if (valid) {
+        k0 = k.x[src];
+        k1 = k.x[src + 1];
+        v0 = v.x[src];
+        v1 = v.x[src + 1];
+      }
+      sK[key][pair * 2] = k0;
+      sK[key][pair * 2 + 1] = k1;
+      sV[key][pair * 2] = v0;
+      sV[key][pair * 2 + 1] = v1;
+    }
+    barrier();
+
+    const int tile_count = min(kKeyTile, pc.keys - tile_key0);
+
+    // The keys are processed in the order of the tile, in rounds of eight so
+    // that the exchange buffer stays small.
+    for (int round = 0; round < kKeyTile / kRound; ++round) {
+      const int round0 = round * kRound;
+      const int count = min(kRound, tile_count - round0);
+
+      float partial[kRound];
+      for (int e = 0; e < kRound; ++e) {
+        float s = 0.0;
+        if (e < count) {
+          for (int d0 = 0; d0 < kHalfDim; d0 += 8) {
+            for (int d = 0; d < 8; ++d) {
+              s += qreg[d0 + d] * rcsr_bf16_to_f32(sK[round0 + e][dim_half * half_dim + d0 + d]);
+            }
+          }
+        }
+        partial[e] = s;
+      }
+
+      // The two halves of the dot product meet here.
+      for (int e = 0; e < kRound; ++e) sExch[tid][e] = partial[e];
+      barrier();
+      float score[kRound];
+      for (int e = 0; e < kRound; ++e) score[e] = partial[e] + sExch[tid ^ 1][e];
+      barrier();
+
+      for (int e = 0; e < count; ++e) {
+        const float sc = score[e] * pc.scale;
+        const float next_max = max(running_max, sc);
+        const float safe_max = (next_max == neg_inf()) ? 0.0 : next_max;
+        const float correction = (running_max == neg_inf()) ? 0.0 : exp2(running_max - safe_max);
+        const float prob = exp2(sc - safe_max);
+        running_sum = running_sum * correction + prob;
+        running_max = next_max;
+        for (int d0 = 0; d0 < kHalfDim; d0 += 8) {
+          for (int d = 0; d < 8; ++d) {
+            acc[d0 + d] = acc[d0 + d] * correction +
+                          prob * rcsr_bf16_to_f32(sV[round0 + e][dim_half * half_dim + d0 + d]);
+          }
+        }
+      }
+    }
+  }
+
+  const float denom = max(running_sum, 1e-20);
+  if (row < pc.rows) {
+    const int oidx = row * head_stride + head * pc.dim + dim_half * half_dim;
+    for (int d = 0; d < kHalfDim; ++d) dst.x[oidx + d] = rcsr_f32_to_bf16(acc[d] / denom);
+  }
+}

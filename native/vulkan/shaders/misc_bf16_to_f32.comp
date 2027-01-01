@@ -1,0 +1,30 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Converts BF16 latents back to FP32 for the patch embedding.
+//
+// Mirrors native/cuda/src/model.cu (bf16_to_f32_kernel): the widening is
+// exact, no rounding happens.
+//
+// Dispatch: (ceil(count / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int count
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { uint16_t x[]; } src;
+layout(set = 0, binding = 1) writeonly buffer Dst { float x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int count;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  if (idx >= pc.count) return;
+  dst.x[idx] = rcsr_bf16_to_f32(src.x[idx]);
+}

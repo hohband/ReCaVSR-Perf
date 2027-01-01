@@ -1,0 +1,69 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// RMSNorm over the head dimension of a [tokens][heads][dim] layout.
+//
+// Mirrors native/cuda/src/model.cu (rmsnorm_heads_kernel): FP32 accumulation of
+// the squared sum, one rounding to BF16 at the end.
+//
+// The CUDA kernel reduces over the head dimension inside a single thread.  The
+// port uses the workgroup tree reduction of shaders/rmsnorm.comp, so the
+// summation order no longer depends on the subgroup size (AMD RDNA 64,
+// NVIDIA 32) at the price of a different summation order than the CUDA
+// serial sum; the values can therefore differ in the last FP bits.
+//
+// Dispatch: (tokens * heads, 1, 1); one workgroup per (token, head) row.
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int tokens
+//   1: int heads
+//   2: int dim
+//   3: float eps
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { uint16_t x[]; } src;
+layout(set = 0, binding = 1) readonly buffer Wgt { uint16_t x[]; } wgt;
+layout(set = 0, binding = 2) writeonly buffer Dst { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int tokens;
+  int heads;
+  int dim;
+  float eps;
+} pc;
+
+// Tree reduction over the workgroup.  A subgroup reduction would be faster but
+// the subgroup size differs between AMD (64) and NVIDIA (32), and the
+// summation order has to stay independent of the device.
+shared float s_tmp[256];
+
+void main() {
+  const int row = int(gl_WorkGroupID.x);   // token * heads + head
+  const int tid = int(gl_LocalInvocationID.x);
+  const int n = pc.dim;
+  const int head = row % pc.heads;
+
+  float sumsq = 0.0;
+  for (int i = tid; i < n; i += int(gl_WorkGroupSize.x)) {
+    const float v = rcsr_bf16_to_f32(src.x[row * n + i]);
+    sumsq += v * v;
+  }
+
+  s_tmp[tid] = sumsq;
+  barrier();
+  for (int stride = 128; stride > 0; stride >>= 1) {
+    if (tid < stride) s_tmp[tid] += s_tmp[tid + stride];
+    barrier();
+  }
+  const float inv = inversesqrt(s_tmp[0] / float(n) + pc.eps);
+
+  for (int i = tid; i < n; i += int(gl_WorkGroupSize.x)) {
+    const float v = rcsr_bf16_to_f32(src.x[row * n + i]);
+    const float w = rcsr_bf16_to_f32(wgt.x[head * n + i]);
+    dst.x[row * n + i] = rcsr_f32_to_bf16(v * inv * w);
+  }
+}

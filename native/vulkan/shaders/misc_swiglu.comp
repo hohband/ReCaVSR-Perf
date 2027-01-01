@@ -1,0 +1,33 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// SwiGLU: out = silu(gate) * up.
+//
+// Mirrors native/cuda/src/model.cu (swiglu_kernel): the SiLU output is rounded
+// to BF16 precision first, then multiplied with the widened `up` value in FP32
+// and the product is rounded back to BF16.
+//
+// Dispatch: (ceil(count / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int count
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Gate { uint16_t x[]; } gate;
+layout(set = 0, binding = 1) readonly buffer Up { uint16_t x[]; } up;
+layout(set = 0, binding = 2) writeonly buffer Out { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int count;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  if (idx >= pc.count) return;
+  const float g = rcsr_bf16_round(rcsr_silu(rcsr_bf16_to_f32(gate.x[idx])));
+  dst.x[idx] = rcsr_f32_to_bf16(g * rcsr_bf16_to_f32(up.x[idx]));
+}

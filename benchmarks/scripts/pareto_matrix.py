@@ -6,6 +6,7 @@ a fallback to the older names.  The native executor is measured by the same
 protocol: the same input, the same warmups and the same number of runs.
 
     python benchmarks/scripts/pareto_matrix.py --evidence <dir> --native <json>
+    python benchmarks/scripts/pareto_matrix.py --evidence <dir> --native <json> --vulkan <json>
 
 The output is a JSON file and a Markdown table.
 """
@@ -96,6 +97,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--native", type=Path, required=True)
+    parser.add_argument(
+        "--vulkan",
+        type=Path,
+        default=None,
+        help="evidence file of the native Vulkan executor (same protocol as --native)",
+    )
+    parser.add_argument("--native-label", default="原生 CUDA 执行器")
+    parser.add_argument("--vulkan-label", default="原生 Vulkan 执行器")
     parser.add_argument("--json", type=Path, required=True)
     parser.add_argument("--markdown", type=Path, required=True)
     args = parser.parse_args()
@@ -106,7 +115,9 @@ def main() -> int:
         if path.is_file():
             rows.append((label, read_summary(path)))
     if args.native.is_file():
-        rows.append(("原生 CUDA 执行器", native_summary(args.native)))
+        rows.append((args.native_label, native_summary(args.native)))
+    if args.vulkan is not None and args.vulkan.is_file():
+        rows.append((args.vulkan_label, native_summary(args.vulkan)))
 
     document = {
         "case": "B1",

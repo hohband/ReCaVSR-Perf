@@ -1,0 +1,34 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Normalises the latents with the per channel mean and standard deviation.
+//
+// Mirrors native/cuda/src/model.cu (latent_norm_kernel): the affine transform
+// runs in FP32 and the result is rounded to BF16.  The 48 channels of the
+// mean/std vectors are hard coded in the CUDA kernel as well.
+//
+// Dispatch: (ceil(count / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int count
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { float x[]; } src;
+layout(set = 0, binding = 1) readonly buffer Mean { float x[]; } mean;
+layout(set = 0, binding = 2) readonly buffer Stdv { float x[]; } stdv;
+layout(set = 0, binding = 3) writeonly buffer Dst { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int count;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  if (idx >= pc.count) return;
+  const int c = idx % 48;
+  dst.x[idx] = rcsr_f32_to_bf16(src.x[idx] * stdv.x[c] + mean.x[c]);
+}

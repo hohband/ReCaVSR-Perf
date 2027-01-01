@@ -1,0 +1,53 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Pixel shuffle 16x16 with the PyTorch semantics.
+//
+// Mirrors native/cuda/src/model.cu (pixel_shuffle16_kernel):
+//   out[t][co][h*16 + r][w*16 + s2] = in[t][co*256 + r*16 + s2][h][w]
+// The input is channel-last ([T][H][W][768]) because it comes straight out of
+// the projection GEMM.
+//
+// Dispatch: (ceil(frames * C * 256 * H * W / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int C
+//   1: int H
+//   2: int W
+//   3: int frames
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { uint16_t x[]; } src;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int C;
+  int H;
+  int W;
+  int frames;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  const int total = pc.frames * pc.C * 256 * pc.H * pc.W;
+  if (idx >= total) return;
+
+  const int c = idx % (pc.C * 256);
+  const int rest = idx / (pc.C * 256);
+  const int w = rest % pc.W;
+  const int h = (rest / pc.W) % pc.H;
+  const int t = rest / (pc.H * pc.W);
+  const int co = c / 256;
+  const int cc = c % 256;
+  const int r = cc / 16;   // the row inside the 16x16 block
+  const int s2 = cc % 16;  // the column inside the 16x16 block
+
+  const uint off = (uint(t) * uint(pc.C) * uint(pc.H * 16) +
+                    uint(co) * uint(pc.H * 16) + uint(h * 16 + r)) * uint(pc.W * 16) +
+                   uint(w * 16 + s2);
+  dst.x[off] = src.x[idx];
+}

@@ -1,0 +1,76 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Channel RMS norm (over the innermost channel axis) + SiLU, in place.
+//
+// Mirrors native/cuda/src/lqproj.cu (channel_norm_silu_kernel).
+//
+// The reference rounds the normalised value to BF16 before the SiLU.  Note
+// that bf16_round_to_float keeps the bit pattern; routing through
+// bf16_to_float(uint16_t) would convert the value, not the bits.
+//
+// The CUDA kernel reduces inside a warp with __shfl_down_sync and then adds
+// the warp results in order.  A subgroup reduction would be faster but the
+// subgroup size differs between AMD (64) and NVIDIA (32), so the same
+// association is reproduced with an explicit shared memory tree: every warp
+// of 32 invocations is reduced with the offsets 16, 8, 4, 2, 1 and the eight
+// warp results are then added in order.  The summation order therefore does
+// not depend on the device.
+//
+// Push constant layout (must match LqChannelNormSiluPc in include/rcsrvk/kern_lq.hpp):
+//   0: int   positions
+//   1: int   channels
+//   2: float eps
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) buffer X { uint16_t x[]; } xs;
+layout(set = 0, binding = 1) readonly buffer Wgt { uint16_t w[]; } wgt;
+
+layout(push_constant) uniform Params {
+  int positions;
+  int channels;
+  float eps;
+} pc;
+
+shared float s_tmp[256];
+shared float s_total;
+
+void main() {
+  const int pos = int(gl_WorkGroupID.x);
+  const int tid = int(gl_LocalInvocationID.x);
+  const int n = pc.channels;
+  const uint base = uint(pos) * uint(n);
+
+  float sumsq = 0.0;
+  for (int c = tid; c < n; c += int(gl_WorkGroupSize.x)) {
+    const float v = rcsr_bf16_to_f32(xs.x[base + uint(c)]);
+    sumsq += v * v;
+  }
+
+  // Tree reduction over the workgroup (see the note above).
+  const int lane = tid & 31;
+  s_tmp[tid] = sumsq;
+  barrier();
+  for (int off = 16; off > 0; off >>= 1) {
+    if (lane < off) s_tmp[tid] += s_tmp[tid + off];
+    barrier();
+  }
+  if (tid == 0) {
+    float t = 0.0;
+    for (int w = 0; w < int(gl_WorkGroupSize.x) / 32; ++w) t += s_tmp[w * 32];
+    s_total = t;
+  }
+  barrier();
+
+  const float inv = inversesqrt(s_total / float(n) + pc.eps);
+  for (int c = tid; c < n; c += int(gl_WorkGroupSize.x)) {
+    const float v = rcsr_bf16_to_f32(xs.x[base + uint(c)]);
+    const float w = rcsr_bf16_to_f32(wgt.w[c]);
+    const float normalized = rcsr_bf16_round(v * inv * w);
+    xs.x[base + uint(c)] = rcsr_f32_to_bf16(rcsr_silu(normalized));
+  }
+}

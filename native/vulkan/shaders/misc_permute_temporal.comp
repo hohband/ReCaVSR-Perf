@@ -1,0 +1,45 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Temporal permutation of the FlashDecoder hidden states.
+//
+// Mirrors native/cuda/src/model.cu (permute_temporal_kernel).  The CUDA kernel
+// decomposes the index into (t, hw, d) and writes to ((t*HW + hw)*dim + d),
+// which is the index it read from, so the kernel is an identity copy; the port
+// keeps that behaviour exactly.  The `factor` argument is unused in the CUDA
+// kernel as well.
+//
+// Dispatch: (ceil(T * HW * dim / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int T
+//   1: int HW
+//   2: int dim
+//   3: int factor
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { uint16_t x[]; } src;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int T;
+  int HW;
+  int dim;
+  int factor;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  const int total = pc.T * pc.HW * pc.dim;
+  if (idx >= total) return;
+
+  const int d = idx % pc.dim;
+  const int rest = idx / pc.dim;
+  const int hw = rest % pc.HW;
+  const int t = rest / pc.HW;
+  dst.x[uint(t * pc.HW + hw) * uint(pc.dim) + uint(d)] = src.x[idx];
+}

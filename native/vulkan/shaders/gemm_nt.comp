@@ -1,0 +1,171 @@
+﻿// C[M,N] = A[M,K] * B[N,K]^T (+ bias[N]) for BF16 operands.
+//
+// A and B are row major BF16 (the layout PyTorch uses for nn.Linear weights),
+// so the multiplication is the tensor core friendly "NT" form: both operands
+// are contiguous along K.  Accumulation is FP32.
+//
+// This is the portable fallback: it uses plain FP32 FMA instead of the matrix
+// cores, so it runs on every Vulkan device.  The tile is 128x128 with a 16
+// deep K step; each thread keeps a 8x8 accumulator block.
+//
+// The output buffer is declared as 32 bit words so that one shader can serve
+// both output formats:
+//   out_mode 0 (BF16): two BF16 values share one word, low half first
+//   out_mode 1 (FP32): one FP32 value per word
+//
+// Push constant layout (must match the host struct in src/kern_gemm.hpp):
+//   0: int m
+//   1: int n
+//   2: int k
+//   3: int out_mode   0 = bf16, 1 = fp32
+//   4: int act_mode   0 = none, 1 = gelu tanh, 2 = silu
+//   5: int has_bias
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(set = 0, binding = 0) readonly buffer BufA { uint16_t a[]; } A;
+layout(set = 0, binding = 1) readonly buffer BufB { uint16_t b[]; } B;
+layout(set = 0, binding = 2) readonly buffer BufBias { uint16_t bias[]; } bias_buf;
+layout(set = 0, binding = 3) writeonly buffer BufC { uint c[]; } C;
+
+layout(push_constant) uniform Params {
+  int m;
+  int n;
+  int k;
+  int out_mode;
+  int act_mode;
+  int has_bias;
+} pc;
+
+const int kBM = 128;
+const int kBN = 128;
+const int kBK = 16;
+const int kLda = kBM + 4;
+const int kLdb = kBN + 4;
+const int kGroupM = 8;
+
+// The tiles are transposed in shared memory so that the inner loop reads
+// consecutive columns instead of strided rows.
+shared uint16_t sA[kBK][kLda];
+shared uint16_t sB[kBK][kLdb];
+
+float act_apply(float v) {
+  // The reference materialises the projection in BF16 before the activation,
+  // so the pre-activation is rounded to BF16 precision first.
+  if (pc.out_mode == 1) {
+    if (pc.act_mode == 1) return rcsr_gelu_tanh(v);
+    if (pc.act_mode == 2) return rcsr_silu(v);
+    return v;
+  }
+  if (pc.act_mode == 1) return rcsr_gelu_tanh(rcsr_bf16_round(v));
+  if (pc.act_mode == 2) return rcsr_silu(rcsr_bf16_round(v));
+  return v;
+}
+
+void main() {
+  const int tx = int(gl_LocalInvocationID.x);
+  const int ty = int(gl_LocalInvocationID.y);
+  const int tid = ty * 16 + tx;
+
+  // Group the output tiles in M so that the weight tiles of a group stay in
+  // the L2; the weight matrix of the large shapes is far bigger than the L2.
+  const int tiles_m = (pc.m + kBM - 1) / kBM;
+  const int tiles_n = (pc.n + kBN - 1) / kBN;
+  const int in_group = int(gl_WorkGroupID.x) % (kGroupM * tiles_n);
+  const int group_id = int(gl_WorkGroupID.x) / (kGroupM * tiles_n);
+  const int first_m = group_id * kGroupM;
+  const int group_size_m = min(tiles_m - first_m, kGroupM);
+  const int block_m = (first_m + in_group % group_size_m) * kBM;
+  const int block_n = (in_group / group_size_m) * kBN;
+
+  float acc[8][8];
+  for (int i = 0; i < 8; ++i)
+    for (int j = 0; j < 8; ++j) acc[i][j] = 0.0;
+
+  const int tiles = (pc.k + kBK - 1) / kBK;
+  for (int tile = 0; tile < tiles; ++tile) {
+    const int k0 = tile * kBK;
+    // 256 threads load 2 * 128 * 16 elements: one 16 byte chunk per thread.
+    for (int part = 0; part < 2; ++part) {
+      const int t = tid + part * 256;
+      if (t < 2 * kBM) {
+        const int row = t >> 1;
+        const int kk = (t & 1) * 8;
+        const int gm = block_m + row;
+        for (int e = 0; e < 8; ++e) {
+          const int gk = k0 + kk + e;
+          const uint16_t v = (gm < pc.m && gk < pc.k)
+                                 ? A.a[gm * pc.k + gk]
+                                 : uint16_t(0);
+          sA[kk + e][row] = v;
+        }
+      } else {
+        const int u = t - 2 * kBM;
+        const int row = u >> 1;
+        const int kk = (u & 1) * 8;
+        const int gn = block_n + row;
+        for (int e = 0; e < 8; ++e) {
+          const int gk = k0 + kk + e;
+          const uint16_t v = (gn < pc.n && gk < pc.k)
+                                 ? B.b[gn * pc.k + gk]
+                                 : uint16_t(0);
+          sB[kk + e][row] = v;
+        }
+      }
+    }
+    barrier();
+
+    for (int kk = 0; kk < kBK; ++kk) {
+      float av[8];
+      float bv[8];
+      for (int i = 0; i < 8; ++i) av[i] = rcsr_bf16_to_f32(sA[kk][ty * 8 + i]);
+      for (int j = 0; j < 8; ++j) bv[j] = rcsr_bf16_to_f32(sB[kk][tx * 8 + j]);
+      for (int i = 0; i < 8; ++i) {
+        for (int j = 0; j < 8; ++j) {
+          acc[i][j] += av[i] * bv[j];
+        }
+      }
+    }
+    barrier();
+  }
+
+  // --- epilogue -----------------------------------------------------------
+  const int m_base = block_m + ty * 8;
+  const int n_base = block_n + tx * 8;
+  for (int i = 0; i < 8; ++i) {
+    const int row = m_base + i;
+    if (row >= pc.m) continue;
+    float v[8];
+    for (int j = 0; j < 8; ++j) {
+      const int col = n_base + j;
+      float value = acc[i][j];
+      if (pc.has_bias != 0 && col < pc.n) {
+        value += rcsr_bf16_to_f32(bias_buf.bias[col]);
+      }
+      v[j] = act_apply(value);
+    }
+    if (pc.out_mode == 1) {
+      for (int j = 0; j < 8; ++j) {
+        const int col = n_base + j;
+        if (col < pc.n) C.c[row * pc.n + col] = floatBitsToUint(v[j]);
+      }
+    } else {
+      for (int j = 0; j < 8; j += 2) {
+        const int col = n_base + j;
+        if (col + 1 < pc.n) {
+          const uint lo = rcsr_f32_to_bf16(v[j]);
+          const uint hi = rcsr_f32_to_bf16(v[j + 1]);
+          C.c[row * (pc.n / 2) + (col / 2)] = lo | (hi << 16);
+        } else if (col < pc.n) {
+          const uint lo = rcsr_f32_to_bf16(v[j]);
+          C.c[row * (pc.n / 2) + (col / 2)] = lo;
+        }
+      }
+    }
+  }
+}

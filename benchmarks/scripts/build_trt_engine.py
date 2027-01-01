@@ -15,7 +15,14 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[4]
+# The repository root is the directory that holds the "benchmarks" folder.  A
+# fixed parents[N] index breaks when the checkout lives at a different depth,
+# and this script must run from any of them.
+_HERE = Path(__file__).resolve()
+ROOT = next(
+    (p for p in _HERE.parents if (p / "benchmarks").is_dir()),
+    _HERE.parents[2],
+)
 # TensorRT 11 native libs/bindings are installed in the base conda env.
 BASE_SITE = Path(r"C:\Users\hohba\anaconda3\Lib\site-packages")
 if BASE_SITE.exists() and str(BASE_SITE) not in sys.path:

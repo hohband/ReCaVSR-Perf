@@ -1,0 +1,79 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Upscale + normalise the decoded RGB frames into the LQ tensor.
+//
+// Mirrors native/cuda/src/model.cu (lq_upload_kernel): bilinear (OpenCV
+// INTER_LINEAR like) sampling of the source frame, then the [-1, 1] scaling of
+// the FP32 result into BF16.  Note that this kernel clamps the border by
+// replicating the edge pixel, unlike rgb_to_lq which follows the OpenCV
+// border rule.
+//
+// Dispatch: (ceil(frames * OH * OW / 256), 1, 1); one invocation writes the
+// three colour channels of one output pixel.
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int frames
+//   1: int H
+//   2: int W
+//   3: int OH
+//   4: int OW
+//   5: float scale
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Rgb { uint8_t x[]; } rgb;
+layout(set = 0, binding = 1) writeonly buffer Out { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int frames;
+  int H;
+  int W;
+  int OH;
+  int OW;
+  float scale;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  const int total = pc.frames * pc.OH * pc.OW;
+  if (idx >= total) return;
+
+  const int x = idx % pc.OW;
+  const int y = (idx / pc.OW) % pc.OH;
+  const int f = idx / (pc.OH * pc.OW);
+
+  // Bilinear (OpenCV INTER_LINEAR) sampling of the source frame.
+  const float sy = (float(y) + 0.5) / pc.scale - 0.5;
+  const float sx = (float(x) + 0.5) / pc.scale - 0.5;
+  int y0 = int(floor(sy));
+  int x0 = int(floor(sx));
+  float fy = sy - float(y0);
+  float fx = sx - float(x0);
+  if (y0 < 0) { y0 = 0; fy = 0.0; }
+  if (y0 >= pc.H - 1) { y0 = pc.H - 1; fy = 0.0; }
+  if (x0 < 0) { x0 = 0; fx = 0.0; }
+  if (x0 >= pc.W - 1) { x0 = pc.W - 1; fx = 0.0; }
+  const int y1 = min(y0 + 1, pc.H - 1);
+  const int x1 = min(x0 + 1, pc.W - 1);
+
+  const uint sbase = uint(f) * uint(pc.H * pc.W * 3);
+  const uint dbase = uint(f) * uint(pc.OH * pc.OW * 3);
+  for (int c = 0; c < 3; ++c) {
+    const float p00 = float(rgb.x[sbase + uint((y0 * pc.W + x0) * 3 + c)]);
+    const float p01 = float(rgb.x[sbase + uint((y0 * pc.W + x1) * 3 + c)]);
+    const float p10 = float(rgb.x[sbase + uint((y1 * pc.W + x0) * 3 + c)]);
+    const float p11 = float(rgb.x[sbase + uint((y1 * pc.W + x1) * 3 + c)]);
+    const float top = p00 * (1.0 - fx) + p01 * fx;
+    const float bot = p10 * (1.0 - fx) + p11 * fx;
+    const float v = top * (1.0 - fy) + bot * fy;
+    // `precise` keeps the driver from turning the division into a
+    // multiplication with the reciprocal of 127.5, which would differ from
+    // the correctly rounded division of the CUDA kernel in the last bits.
+    precise float scaled = v / 127.5;
+    dst.x[dbase + uint(y * pc.OW * 3) + uint(x * 3 + c)] = rcsr_f32_to_bf16(scaled - 1.0);
+  }
+}

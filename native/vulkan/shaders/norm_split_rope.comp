@@ -1,0 +1,124 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Splits the fused QKV projection into q / k / v, applies the QK RMSNorm over
+// the full (heads*dim) vector and the spatial rotary embedding.
+//
+// Mirrors native/cuda/src/norms.cu (split_rope_kernel):
+//   qkv    : [M, 3*heads*dim] BF16
+//   q/k/v  : [M, heads*dim] BF16 (q and k are rotated)
+//   spatial: [tokens_per_latent, dim] FP32 cos/sin
+//
+// The reference rounds the RMS-norm output to BF16 before the rotary, so the
+// normalised values go through rcsr_bf16_round() and the rotary result is
+// rounded once more to BF16.
+//
+// Push constant layout (must match NormsSplitRopeParams in
+// rcsrvk/kern_norms.hpp):
+//   0: int   rows
+//   1: int   heads
+//   2: int   dim
+//   3: int   tokens_per_latent
+//   4: float eps
+//
+// Bindings:
+//   0: qkv          BF16 in
+//   1: norm_q       BF16 in
+//   2: norm_k       BF16 in
+//   3: spatial_cos  FP32 in
+//   4: spatial_sin  FP32 in
+//   5: q_out        BF16 out
+//   6: k_out        BF16 out
+//   7: v_out        BF16 out
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Qkv { uint16_t x[]; } qkv;
+layout(set = 0, binding = 1) readonly buffer NormQ { uint16_t w[]; } norm_q;
+layout(set = 0, binding = 2) readonly buffer NormK { uint16_t w[]; } norm_k;
+layout(set = 0, binding = 3) readonly buffer Cos { float x[]; } spatial_cos;
+layout(set = 0, binding = 4) readonly buffer Sin { float x[]; } spatial_sin;
+layout(set = 0, binding = 5) writeonly buffer QOut { uint16_t y[]; } q_out;
+layout(set = 0, binding = 6) writeonly buffer KOut { uint16_t y[]; } k_out;
+layout(set = 0, binding = 7) writeonly buffer VOut { uint16_t y[]; } v_out;
+
+layout(push_constant) uniform Params {
+  int rows;
+  int heads;
+  int dim;
+  int tokens_per_latent;
+  float eps;
+} pc;
+
+// Tree reduction over the workgroup.  A subgroup reduction would be faster but
+// the subgroup size differs between AMD (64) and NVIDIA (32), and the
+// summation order has to stay independent of the device.
+shared float s_sq_q[256];
+shared float s_sq_k[256];
+
+void main() {
+  const int token = int(gl_WorkGroupID.x);
+  const int tid = int(gl_LocalInvocationID.x);
+  const int total = pc.heads * pc.dim;
+
+  const int q_off = token * 3 * total;
+  const int k_off = q_off + total;
+  const int v_off = k_off + total;
+
+  float ssq_q = 0.0;
+  float ssq_k = 0.0;
+  for (int i = tid; i < total; i += int(gl_WorkGroupSize.x)) {
+    const float qv = rcsr_bf16_to_f32(qkv.x[q_off + i]);
+    const float kv = rcsr_bf16_to_f32(qkv.x[k_off + i]);
+    ssq_q += qv * qv;
+    ssq_k += kv * kv;
+  }
+
+  s_sq_q[tid] = ssq_q;
+  s_sq_k[tid] = ssq_k;
+  barrier();
+  for (int stride = 128; stride > 0; stride >>= 1) {
+    if (tid < stride) {
+      s_sq_q[tid] += s_sq_q[tid + stride];
+      s_sq_k[tid] += s_sq_k[tid + stride];
+    }
+    barrier();
+  }
+  const float inv_q = inversesqrt(s_sq_q[0] / float(total) + pc.eps);
+  const float inv_k = inversesqrt(s_sq_k[0] / float(total) + pc.eps);
+
+  // The rotary table holds one entry per head dimension, so the index has to
+  // be taken inside the head.
+  const int spatial_row = token % pc.tokens_per_latent;
+  const int cos_off = spatial_row * pc.dim;
+
+  const int pairs = total >> 1;
+  for (int p = tid; p < pairs; p += int(gl_WorkGroupSize.x)) {
+    const int i0 = p * 2;
+    const int i1 = i0 + 1;
+
+    // The reference rounds the RMS-norm output to BF16 before the rotary.
+    const float qe = rcsr_bf16_round(
+        rcsr_bf16_to_f32(qkv.x[q_off + i0]) * inv_q * rcsr_bf16_to_f32(norm_q.w[i0]));
+    const float qo = rcsr_bf16_round(
+        rcsr_bf16_to_f32(qkv.x[q_off + i1]) * inv_q * rcsr_bf16_to_f32(norm_q.w[i1]));
+    const float ke = rcsr_bf16_round(
+        rcsr_bf16_to_f32(qkv.x[k_off + i0]) * inv_k * rcsr_bf16_to_f32(norm_k.w[i0]));
+    const float ko = rcsr_bf16_round(
+        rcsr_bf16_to_f32(qkv.x[k_off + i1]) * inv_k * rcsr_bf16_to_f32(norm_k.w[i1]));
+
+    const float c = spatial_cos.x[cos_off + (i0 % pc.dim)];
+    const float s = spatial_sin.x[cos_off + (i0 % pc.dim)];
+    q_out.y[token * total + i0] = rcsr_f32_to_bf16(qe * c - qo * s);
+    q_out.y[token * total + i1] = rcsr_f32_to_bf16(qe * s + qo * c);
+    k_out.y[token * total + i0] = rcsr_f32_to_bf16(ke * c - ko * s);
+    k_out.y[token * total + i1] = rcsr_f32_to_bf16(ke * s + ko * c);
+  }
+
+  for (int i = tid; i < total; i += int(gl_WorkGroupSize.x)) {
+    v_out.y[token * total + i] = qkv.x[v_off + i];
+  }
+}

@@ -1,0 +1,84 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// LayerNorm over the last dimension of a BF16 matrix.
+//
+// Mirrors native/cuda/src/norms.cu (layernorm_kernel): the sum and the squared
+// sum are accumulated in FP32, the variance is the biased one
+// (E[x^2] - E[x]^2), and the output is FP32.  The weight and the bias are
+// optional; the CUDA kernel skips them when the pointer is null, the host
+// passes the flags in the push constant block.
+//
+// Push constant layout (must match NormsLayernormParams in
+// rcsrvk/kern_norms.hpp):
+//   0: int   rows
+//   1: int   cols
+//   2: float eps
+//   3: int   has_weight
+//   4: int   has_bias
+//
+// Bindings:
+//   0: x      BF16 in
+//   1: weight BF16 in
+//   2: bias   BF16 in
+//   3: y      FP32 out
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { uint16_t x[]; } src;
+layout(set = 0, binding = 1) readonly buffer Wgt { uint16_t w[]; } wgt;
+layout(set = 0, binding = 2) readonly buffer Bias { uint16_t b[]; } bias;
+layout(set = 0, binding = 3) writeonly buffer Dst { float y[]; } dst;
+
+layout(push_constant) uniform Params {
+  int rows;
+  int cols;
+  float eps;
+  int has_weight;
+  int has_bias;
+} pc;
+
+// Tree reduction over the workgroup.  A subgroup reduction would be faster but
+// the subgroup size differs between AMD (64) and NVIDIA (32), and the
+// summation order has to stay independent of the device.
+shared float s_sum[256];
+shared float s_sumsq[256];
+
+void main() {
+  const int row = int(gl_WorkGroupID.x);
+  const int tid = int(gl_LocalInvocationID.x);
+  const int n = pc.cols;
+
+  float sum = 0.0;
+  float sumsq = 0.0;
+  for (int i = tid; i < n; i += int(gl_WorkGroupSize.x)) {
+    const float v = rcsr_bf16_to_f32(src.x[row * n + i]);
+    sum += v;
+    sumsq += v * v;
+  }
+
+  s_sum[tid] = sum;
+  s_sumsq[tid] = sumsq;
+  barrier();
+  for (int stride = 128; stride > 0; stride >>= 1) {
+    if (tid < stride) {
+      s_sum[tid] += s_sum[tid + stride];
+      s_sumsq[tid] += s_sumsq[tid + stride];
+    }
+    barrier();
+  }
+  const float mean = s_sum[0] / float(n);
+  const float var = s_sumsq[0] / float(n) - mean * mean;
+  const float inv = inversesqrt(var + pc.eps);
+
+  for (int i = tid; i < n; i += int(gl_WorkGroupSize.x)) {
+    const float v = rcsr_bf16_to_f32(src.x[row * n + i]);
+    float o = (v - mean) * inv;
+    if (pc.has_weight != 0) o *= rcsr_bf16_to_f32(wgt.w[i]);
+    if (pc.has_bias != 0) o += rcsr_bf16_to_f32(bias.b[i]);
+    dst.y[row * n + i] = o;
+  }
+}

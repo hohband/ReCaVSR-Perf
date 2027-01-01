@@ -1,0 +1,63 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Materialises the 2x2 patch im2col matrix of the DiT patch embedding.
+//
+// Mirrors native/cuda/src/model.cu (patch_im2col_kernel).
+//   source : [1][C][T][lh][lw] FP32 (noise or the recycled latents)
+//   A      : [tokens][C*4] BF16, k index = c*4 + r*2 + s
+// The source is channel-major, exactly like the reference tensors: the flat
+// offset of (c, t, y, x) is (c * src_frames + t) * lh * lw + y * lw + x.
+//
+// Dispatch: (ceil(tokens * 4 * ch / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int ch
+//   1: int lh
+//   2: int lw
+//   3: int tokens_per_frame
+//   4: int tokens
+//   5: int token_h
+//   6: int token_w
+//   7: int frame_offset
+//   8: int src_frames
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Source { float x[]; } source;
+layout(set = 0, binding = 1) writeonly buffer A { uint16_t x[]; } a;
+
+layout(push_constant) uniform Params {
+  int ch;
+  int lh;
+  int lw;
+  int tokens_per_frame;
+  int tokens;
+  int token_h;
+  int token_w;
+  int frame_offset;
+  int src_frames;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  const int total = pc.tokens * 4 * pc.ch;
+  if (idx >= total) return;
+
+  const int tok = idx / (4 * pc.ch);
+  const int k = idx - tok * (4 * pc.ch);
+  const int c = k / 4;
+  const int r = (k % 4) / 2;
+  const int s = k % 2;
+  const int frame = tok / pc.tokens_per_frame;
+  const int rem = tok - frame * pc.tokens_per_frame;
+  const int py = rem / pc.token_w;
+  const int px = rem - py * pc.token_w;
+
+  const uint src = uint(c * pc.src_frames + pc.frame_offset + frame) * uint(pc.lh * pc.lw) +
+                   uint(2 * py + r) * uint(pc.lw) + uint(2 * px + s);
+  a.x[idx] = rcsr_f32_to_bf16(source.x[src]);
+}

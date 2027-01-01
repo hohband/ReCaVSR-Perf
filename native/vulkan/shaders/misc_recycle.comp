@@ -1,0 +1,51 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Copies the last `keep` latent frames of the finished block into the recycle
+// buffer consumed by the next DiT step.
+//
+// Mirrors native/cuda/src/model.cu (recycle_kernel).  The reference keeps
+// result[:, :, -BODY_LATENT_FRAMES:]; both buffers are channel-major
+// [C][T][H][W].
+//
+// Dispatch: (ceil(keep * ch * lh * lw / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int frames
+//   1: int keep
+//   2: int ch
+//   3: int lh
+//   4: int lw
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Latents { float x[]; } latents;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int frames;
+  int keep;
+  int ch;
+  int lh;
+  int lw;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  const int total = pc.keep * pc.ch * pc.lh * pc.lw;
+  if (idx >= total) return;
+
+  const int x = idx % pc.lw;
+  const int y = (idx / pc.lw) % pc.lh;
+  const int c = (idx / (pc.lw * pc.lh)) % pc.ch;
+  const int f = idx / (pc.lw * pc.lh * pc.ch);
+  const int src_frame = pc.frames - pc.keep + f;
+
+  const uint plane = uint(pc.lh * pc.lw);
+  const uint soff = uint(c * pc.frames + src_frame) * plane + uint(y * pc.lw + x);
+  const uint doff = uint(c * pc.keep + f) * plane + uint(y * pc.lw + x);
+  dst.x[doff] = rcsr_f32_to_bf16(latents.x[soff]);
+}

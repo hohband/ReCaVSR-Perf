@@ -1,0 +1,57 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Unpatchifies the DiT prediction and subtracts it from the noise.
+//
+// Mirrors native/cuda/src/model.cu (final_kernel).
+//   noise : [1][C][T][lh][lw] FP32, channel-major (the reference layout)
+//   proj  : [tokens][C*4] BF16, col index = c*4 + (y%2)*2 + (x%2)
+// The reference reshapes the projection to (..., pt, ph, pw, channels), so the
+// channel axis is the innermost one and the patch position selects the block.
+//
+// Dispatch: (ceil(frames * ch * lh * lw / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int frames
+//   1: int ch
+//   2: int lh
+//   3: int lw
+//   4: int token_h
+//   5: int token_w
+//   6: int proj_ch
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Noise { float x[]; } noise;
+layout(set = 0, binding = 1) readonly buffer Proj { uint16_t x[]; } proj;
+layout(set = 0, binding = 2) writeonly buffer Out { float x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int frames;
+  int ch;
+  int lh;
+  int lw;
+  int token_h;
+  int token_w;
+  int proj_ch;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  const int total = pc.frames * pc.ch * pc.lh * pc.lw;
+  if (idx >= total) return;
+
+  const int x = idx % pc.lw;
+  const int y = (idx / pc.lw) % pc.lh;
+  const int f = (idx / (pc.lw * pc.lh)) % pc.frames;
+  const int c = idx / (pc.lw * pc.lh * pc.frames);
+  const int token = f * pc.token_h * pc.token_w + (y / 2) * pc.token_w + (x / 2);
+  // The channel axis of the reshaped projection is the innermost one.
+  const int chan_block = pc.proj_ch / 4;
+  const int col = (y % 2) * (2 * chan_block) + (x % 2) * chan_block + c;
+  const uint poff = uint(token * pc.proj_ch + col);
+  dst.x[idx] = noise.x[idx] - rcsr_bf16_to_f32(proj.x[poff]);
+}

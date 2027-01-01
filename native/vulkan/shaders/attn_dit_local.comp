@@ -1,0 +1,293 @@
+// DiT local ("paired latent") self attention.
+//
+// Mirrors native/cuda/src/attn_dit.cu (attn_dit_kernel):
+//   * every query sees all current latent planes of its chunk plus the
+//     physical KV slots selected by the static router;
+//   * the spatial window is the half-open rectangle
+//     [qy - h/2, qy + h/2) x [qx - w/2, qx + w/2) clipped to the token grid;
+//   * the temporal rotary embedding is applied in FP32 on top of the cached
+//     (spatially rotated) keys.
+//
+// The CUDA kernel drives both products (Q * K^T and P * V) with the
+// mma.m16n8k16 tensor cores.  A tensor core is not used here: the products
+// run as FP32 fused multiply-adds, which keeps the multiply count of the
+// tensor core contract (16 queries x 16 keys x 128 dimensions per chunk) but
+// changes the summation order inside a dot product.
+//
+// Workgroup layout (128 threads, four warps):
+//   * a warp owns 16 query rows, the block owns 64 rows (two frames of the
+//     4 x 8 spatial tile), exactly like the CUDA block;
+//   * a query row is split over two lanes: lane 2*i keeps the head dimensions
+//     [0, 64), lane 2*i+1 the dimensions [64, 128);
+//   * the two halves of a dot product are exchanged through shared memory.
+//     That reproduces the summation tree of the CUDA warp butterfly without
+//     depending on the subgroup size (AMD RDNA 64, NVIDIA 32).
+//
+// Push constant layout (mirrors the CUDA signature in
+// native/cuda/include/rcsr/model.hpp):
+//   0: int   frames
+//   1: int   height
+//   2: int   width
+//   3: int   heads
+//   4: int   dim
+//   5: int   window_h
+//   6: int   window_w
+//   7: int   cap
+//   8: int   tokens_per_latent
+//   9: int   rope_pairs
+//  10: float scale            (host side constant, see kern_attn.hpp)
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+layout(local_size_x = 128) in;
+
+layout(set = 0, binding = 0) readonly buffer QBuf    { uint16_t x[]; } q;
+layout(set = 0, binding = 1) readonly buffer CKBuf   { uint16_t x[]; } ck;
+layout(set = 0, binding = 2) readonly buffer CVBuf   { uint16_t x[]; } cv;
+layout(set = 0, binding = 3) readonly buffer PKBuf   { uint16_t x[]; } pk;
+layout(set = 0, binding = 4) readonly buffer PVBuf   { uint16_t x[]; } pv;
+layout(set = 0, binding = 5) readonly buffer SlotsBuf { int x[]; } slots;
+layout(set = 0, binding = 6) readonly buffer PPosBuf { int x[]; } ppos;
+layout(set = 0, binding = 7) readonly buffer QPosBuf { int x[]; } qpos;
+layout(set = 0, binding = 8) readonly buffer CosBuf  { float x[]; } tcos;
+layout(set = 0, binding = 9) readonly buffer SinBuf  { float x[]; } tsin;
+layout(set = 0, binding = 10) writeonly buffer OutBuf { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int frames;
+  int height;
+  int width;
+  int heads;
+  int dim;
+  int window_h;
+  int window_w;
+  int cap;
+  int tokens_per_latent;
+  int rope_pairs;
+  float scale;
+} pc;
+
+// GLSL has no infinity literal; the softmax uses -inf as its neutral element.
+float neg_inf() { return uintBitsToFloat(0xff800000u); }
+
+const int kThreads = 128;
+const int kHeadDim = 128;  // the CUDA kernel hard codes the head dimension
+const int kHalfDim = 64;   // head dimensions per lane
+const int kKeyChunk = 16;  // keys per chunk (the mma K dimension of the CUDA)
+const int kPairs = kHeadDim / 2;
+
+// The key / value tile of one chunk.
+shared uint16_t sK[kKeyChunk][kHeadDim];
+shared uint16_t sV[kKeyChunk][kHeadDim];
+// The partial dot products, exchanged between the two lanes of a query row.
+shared float sExch[kThreads][kKeyChunk];
+
+// Rotates one pair of the DiT head dimension.  Only the temporal part of the
+// head is rotated here; the spatial part was applied before the kernel.
+void rope_pair(inout float even, inout float odd, int pair, int pos) {
+  if (pair >= pc.rope_pairs) return;
+  const float c = tcos.x[pos * pc.rope_pairs + pair];
+  const float s = tsin.x[pos * pc.rope_pairs + pair];
+  const float e = even;
+  const float o = odd;
+  even = e * c - o * s;
+  odd = e * s + o * c;
+}
+
+void main() {
+  const int tid = int(gl_LocalInvocationID.x);
+  const int warp = tid >> 5;
+  const int lane = tid & 31;
+  const int row_in_warp = lane >> 1;  // 0..15
+  const int dim_half = lane & 1;
+
+  const int head = int(gl_WorkGroupID.z);
+  const int qt = int(gl_WorkGroupID.y);
+  const int bh = 4;
+  const int bw = 8;
+  const int tiles_x = (pc.width + bw - 1) / bw;
+  const int spatial_tile = int(gl_WorkGroupID.x);
+  const int tile_y = (spatial_tile / tiles_x) * bh;
+  const int tile_x = (spatial_tile % tiles_x) * bw;
+
+  // The query row of this thread.  The CUDA kernel maps the row of a warp to
+  // frame_local = qt * 2 + row / 32 and spatial_local = row % 32.
+  const int row = warp * 16 + row_in_warp;
+  const int frame_local = qt * 2 + row / 32;
+  const int spatial_local = row % 32;
+  const int qy = tile_y + spatial_local / bw;
+  const int qx = tile_x + spatial_local % bw;
+
+  const int head_stride = pc.heads * pc.dim;
+
+  // ------------------------------------------------------------- the query
+  // The temporal rope is applied in FP32 and the result is rounded to BF16,
+  // which is what the CUDA kernel stores into its shared query tile.
+  float qreg[kHalfDim];
+  const int tpos = (frame_local < pc.frames) ? qpos.x[frame_local] : 0;
+  const int qoff = (frame_local * pc.tokens_per_latent + qy * pc.width + qx) * head_stride +
+                   head * pc.dim + dim_half * kHalfDim;
+  for (int i = 0; i < kHalfDim; i += 2) {
+    float even = rcsr_bf16_to_f32(q.x[qoff + i]);
+    float odd = rcsr_bf16_to_f32(q.x[qoff + i + 1]);
+    rope_pair(even, odd, dim_half * (kHalfDim / 2) + i / 2, tpos);
+    qreg[i] = rcsr_bf16_round(even);
+    qreg[i + 1] = rcsr_bf16_round(odd);
+  }
+
+  float acc[kHalfDim];
+  for (int d = 0; d < kHalfDim; ++d) acc[d] = 0.0;
+  float running_max = neg_inf();
+  float running_sum = 0.0;
+
+  // The staged key region of the spatial tile.
+  const int base_y = min(max(tile_y - pc.window_h / 2, 0), pc.height - pc.window_h);
+  const int base_x = min(max(tile_x - pc.window_w / 2, 0), pc.width - pc.window_w);
+  const int rows = min(pc.height, pc.window_h + bh - 1);
+  const int cols = min(pc.width, pc.window_w + bw - 1);
+  const int block_keys = rows * cols;
+  const int chunks = (block_keys + kKeyChunk - 1) / kKeyChunk;
+
+  // The spatial window of this query row.
+  const int top = min(max(qy - pc.window_h / 2, 0), pc.height - pc.window_h);
+  const int left = min(max(qx - pc.window_w / 2, 0), pc.width - pc.window_w);
+
+  const int total_planes = pc.cap + pc.frames;
+  for (int plane = 0; plane < total_planes; ++plane) {
+    const bool cached = plane < pc.cap;
+    int ktpos;
+    int koff;
+    if (cached) {
+      const int slot = slots.x[plane];
+      if (slot < 0) continue;
+      ktpos = ppos.x[plane];
+      koff = slot * pc.tokens_per_latent * head_stride + head * pc.dim;
+    } else {
+      const int f = plane - pc.cap;
+      ktpos = qpos.x[f];
+      koff = f * pc.tokens_per_latent * head_stride + head * pc.dim;
+    }
+
+    for (int chunk = 0; chunk < chunks; ++chunk) {
+      const int chunk0 = chunk * kKeyChunk;
+
+      // The previous chunk is fully consumed before the tile is overwritten.
+      barrier();
+
+      // ------------------------------------------------------- stage the tile
+      for (int s = 0; s < kKeyChunk * kPairs / kThreads; ++s) {
+        const int idx = tid + s * kThreads;
+        const int key = idx / kPairs;
+        const int pair = idx % kPairs;
+        const int p = chunk0 + key;
+        const bool valid = p < block_keys;
+        int ky = 0;
+        int kx = 0;
+        if (valid) {
+          ky = base_y + p / cols;
+          kx = base_x + p % cols;
+        }
+        float even = 0.0;
+        float odd = 0.0;
+        float veven = 0.0;
+        float vodd = 0.0;
+        if (valid) {
+          const int src = koff + (ky * pc.width + kx) * head_stride + pair * 2;
+          float ke;
+          float ko;
+          float v0;
+          float v1;
+          if (cached) {
+            ke = rcsr_bf16_to_f32(pk.x[src]);
+            ko = rcsr_bf16_to_f32(pk.x[src + 1]);
+            v0 = rcsr_bf16_to_f32(pv.x[src]);
+            v1 = rcsr_bf16_to_f32(pv.x[src + 1]);
+          } else {
+            ke = rcsr_bf16_to_f32(ck.x[src]);
+            ko = rcsr_bf16_to_f32(ck.x[src + 1]);
+            v0 = rcsr_bf16_to_f32(cv.x[src]);
+            v1 = rcsr_bf16_to_f32(cv.x[src + 1]);
+          }
+          rope_pair(ke, ko, pair, ktpos);
+          even = ke;
+          odd = ko;
+          veven = v0;
+          vodd = v1;
+        }
+        sK[key][pair * 2] = rcsr_f32_to_bf16(even);
+        sK[key][pair * 2 + 1] = rcsr_f32_to_bf16(odd);
+        sV[key][pair * 2] = rcsr_f32_to_bf16(veven);
+        sV[key][pair * 2 + 1] = rcsr_f32_to_bf16(vodd);
+      }
+      barrier();
+
+      // ------------------------------------------------------------- scores
+      float partial[kKeyChunk];
+      for (int j = 0; j < kKeyChunk; ++j) {
+        float s = 0.0;
+        for (int d = 0; d < kHalfDim; ++d) {
+          s += qreg[d] * rcsr_bf16_to_f32(sK[j][dim_half * kHalfDim + d]);
+        }
+        partial[j] = s;
+      }
+
+      // The two halves of the dot product meet here.  The exchange is a
+      // shared memory round trip, so the summation tree does not depend on the
+      // subgroup size.
+      for (int j = 0; j < kKeyChunk; ++j) sExch[tid][j] = partial[j];
+      barrier();
+      float score[kKeyChunk];
+      for (int j = 0; j < kKeyChunk; ++j) {
+        score[j] = partial[j] + sExch[tid ^ 1][j];
+      }
+      barrier();
+
+      // ------------------------------------------------------------ softmax
+      // The CUDA kernel updates the running maximum and sum once per chunk,
+      // with the chunk maximum over the sixteen keys of the chunk.
+      float chunk_max = neg_inf();
+      for (int j = 0; j < kKeyChunk; ++j) {
+        const int p = chunk0 + j;
+        const int ky = base_y + p / cols;
+        const int kx = base_x + p % cols;
+        const bool ok = p < block_keys && ky >= top && ky < top + pc.window_h &&
+                        kx >= left && kx < left + pc.window_w;
+        score[j] = ok ? score[j] * pc.scale : neg_inf();
+        chunk_max = max(chunk_max, score[j]);
+      }
+      const float next_max = max(running_max, chunk_max);
+      const float safe_max = (next_max == neg_inf()) ? 0.0 : next_max;
+      const float correction = (running_max == neg_inf()) ? 0.0 : exp2(running_max - safe_max);
+      float probs[kKeyChunk];
+      float chunk_sum = 0.0;
+      for (int j = 0; j < kKeyChunk; ++j) {
+        probs[j] = (score[j] == neg_inf()) ? 0.0 : exp2(score[j] - safe_max);
+        chunk_sum += probs[j];
+      }
+      running_sum = running_sum * correction + chunk_sum;
+      running_max = next_max;
+
+      // ---------------------------------------------------- value accumulation
+      // The previous chunk is rescaled before the new contribution is added.
+      for (int d = 0; d < kHalfDim; ++d) acc[d] *= correction;
+      for (int j = 0; j < kKeyChunk; ++j) {
+        const float p = probs[j];
+        for (int d = 0; d < kHalfDim; ++d) {
+          acc[d] += p * rcsr_bf16_to_f32(sV[j][dim_half * kHalfDim + d]);
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ output
+  const float denom = max(running_sum, 1e-20);
+  const bool good = frame_local < pc.frames && qy < pc.height && qx < pc.width;
+  if (good) {
+    const int token = frame_local * pc.tokens_per_latent + qy * pc.width + qx;
+    const int off = token * head_stride + head * pc.dim + dim_half * kHalfDim;
+    for (int d = 0; d < kHalfDim; ++d) dst.x[off + d] = rcsr_f32_to_bf16(acc[d] / denom);
+  }
+}

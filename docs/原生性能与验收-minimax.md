@@ -153,7 +153,46 @@ e3 -> (row = lane/4 + 8, col = (lane%4)*2 + 1)
 
 ## 5. 阶段 3：AMD Vulkan 执行器
 
-见第 9 节。
+源码在 `native/vulkan/`，构建说明与 ABI 约定见 `native/vulkan/README.md`。
+
+### 5.1 目标机实测能力（`ssh win-6800xt` → `WIN9600XT`，RX 9060 XT 8 GB / RDNA4）
+
+| 项 | 实测值 | 影响 |
+| --- | --- | --- |
+| Vulkan | 1.4.359（驱动 2.0.416） | 可用 1.3 特性 |
+| `subgroupSize` | **64**（wave64） | 归约**不得**依赖子组大小，本执行器统一用显式 shared memory 树 |
+| `maxComputeSharedMemorySize` | **32768**（LDS 仅 32 KB） | GEMM tile 的 shared 预算上限 |
+| `VK_KHR_cooperative_matrix` | **存在（revision 2）** | RDNA4 矩阵核路径可用（FF16/INT8），是达到 NVIDIA 速度的关键 |
+| `VK_KHR_16bit_storage` | 存在 | 16 位载荷可用 |
+| bf16 原生存储 | **不支持**（无 `VK_AMD_shader_bfloat16`） | BF16 权重按 `uint16_t` 载荷存放、着色器内精确展开（`uintBitsToFloat(x<<16)`），与 CUDA 后端的 BF16 位布局一致 |
+| 显存 | 8 GB | BF16 权重 10.60 GB **放不下** ⇒ 必须量化或层间流式，见 5.3 |
+| 系统内存 / 磁盘 | 63.8 GB / C: 358 GB 空闲 | 权重包与量化权重都可放主机侧 |
+
+### 5.2 已完成的实现（本地 RTX 5060 Ti 上真机验证）
+
+- 宿主层：实例/设备/队列、一次性提交的帧级命令缓冲、每 dispatch 之间的 compute→compute
+  barrier、host-visible 视图（权重包共用一块 device-local 分配，用字节偏移做视图）。
+- **39 个 GLSL 计算着色器**：GEMM（BF16 / INT8）、RMSNorm / LayerNorm / scale-shift /
+  residual / SiLU、QK-norm+RoPE 拆分、DiT 局部自注意力（窗口 + 物理 KV slot + 滚动 RoPE）、
+  FlashDecoder 局部注意力（GQA + 3D-RoPE）、稠密交叉注意力、pixel-unshuffle / im2col /
+  通道 RMSNorm+SiLU、以及 22 个小算子。
+- 数值验证（`native/vulkan/tests/vk_selftest.cpp`，本机真机）：
+  RMSNorm 与 CPU 参考**逐位一致**（0/4773 不匹配）；GEMM 最大绝对误差 9.5e-07；
+  INT8 GEMM 对"量化后乘积"的 CPU 参考误差同为 9.5e-07；host-visible 路径重复 3 次结果一致。
+- INT8 量化误差：按行峰值归一化的 RMS = **0.0023**（0.23%）。
+
+### 5.3 8 GB 显存方案（必需，不是可选项）
+
+BF16 权重 10.60 GB > 8 GB，两条出路：
+
+1. **INT8 权重 + per-output-channel scale**：权重 5.30 GB，scale 可忽略；
+   量化误差已实测（0.23% RMS），端到端质量影响待测。内核 `gemm_nt_i8` 已实现并验证。
+2. **主机侧层间流式**：权重留在 63.8 GB 主机内存，逐层上传；DiT 每视频 6 次 step
+   ⇒ 每视频 63.6 GB PCIe 流量，量级上不可能达到 NVIDIA 速度，只作为保底路径。
+
+### 5.4 尚未完成
+
+端到端编排层（`model.cpp`）移植中；本地端到端未跑通；AMD 机上的实测数字**尚不存在**。
 
 ---
 
@@ -589,6 +628,55 @@ python benchmarks\scripts\pareto_matrix.py --evidence benchmarks\evidence\202612
 | DiT 前馈 / QKV | 2199.4 / 677.3 | 已达张量核上限的 96–98%，没有空间 |
 | LQ 投影 | 751.5 | im2col + GEMM；GEMM 部分已达上限，瓶颈在 im2col 的访存 |
 
+
+### 8.8 权重完整性审计：8.5 的"根因"被推翻
+
+**结论先行**：8.5 把端到端 PSNR-Y 12.0965 dB 归因为"参考对 1 ulp 差异敏感、原生不可能逐位复刻"，
+**这个结论建立在错误的前提上**：原生执行器与冻结参考**用的是不同的权重**。差异不是算术地板，
+而是**下载损坏**。
+
+#### 8.8.1 证据链
+
+| 审计项 | 2026-12-17 冻结参考所用 | 本次下载所得 | 一致？ |
+| --- | --- | --- | --- |
+| `transformer.safetensors` sha256 | `a43bc91689de37d286bfb1068e90049b2e121bbabb1cf4e6f5e9a801107e23ae` | `d3fb05d603bd092b22d88f20bd2009288705c94ddb32b0e3197aa76201e6c7c1` | **否** |
+| `flashdecoder.safetensors` sha256 | `f4feb3e7b0b65f98e15bb709a1ba28dfaada7c06bf7fc0ce4cdbcb58803034e8` | 同左 | 是 |
+| `prompt.safetensors` sha256 | `325ee3b5ec7d8bd43bc7ab186be5272dec0877c04e7c01a46fd0893260c9c6a5` | 同左 | 是 |
+| 全部 `recavsr_infer/**.py` 与基准脚本 | 见参考 `report.json` | 逐文件 sha256 相同 | 是（`bench_onnx/bench_pytorch/common/freeze_reference` 三个脚本除外，见下） |
+
+- 冻结参考的 `report.json` 记录了当时 `transformer.safetensors` 的 sha256 =
+  `a43bc916…`；**Hugging Face API 现在返回的服务端 sha256 也正是 `a43bc916…`**
+  ⇒ **上游 checkpoint 没有变过**，变的是本地副本。
+- 本次用 PyTorch 基线（参考帧的生成路径本身）复跑 B1，对**同一份冻结参考**只有
+  **PSNR-Y 40.2497 / SSIM-Y 0.9912**——而 2026-12-17 基线里同一条路径是"参考自身"。
+  ⇒ 连 PyTorch 都无法复现旧参考，说明差异来自权重而非后端。
+- ORT FP16 复测 40.24 dB、ORT FP32-WS 复测 40.25 dB，与 PyTorch 的 40.25 dB
+  **三者完全一致**⇒ 损坏权重对所有后端的影响是同等的、可加的。
+
+#### 8.8.2 损坏机制与修复
+
+`tools/fetch_weights.py` 用 16 线程做 HTTP Range 分块下载。旧实现**不校验响应状态**：
+服务器若对 Range 请求返回 `200`（整文件）而不是 `206`（分片），旧代码会把**整文件开头**
+写到该分片的偏移处，文件长度仍然正确、内容却已损坏。
+
+修复（`tools/fetch_weights.py`）：
+
+1. 分块请求必须返回 `206`，且 `Content-Range` 必须与请求区间一致，否则重试；
+2. 下载结束后用 Hugging Face API 的 `lfs.sha256` 校验整个文件，不一致即删除并报错；
+3. 新增 `tools/compare_pack_weights.py`：逐张量比对 `.rcvspk` 权重包与 safetensors，
+   用于发现"权重包与 checkpoint 漂移"；
+4. 新增 `tools/diagnose_corrupt_file.py`：按块定位损坏位置。
+
+#### 8.8.3 对既有结论的影响
+
+| 既有结论 | 处置 |
+| --- | --- |
+| 8.5 的"1 ulp 算术地板 / 43 dB 门禁对自研执行器不成立" | **推翻**。该分析的前提是原生与参考同权重；实际不同权重。需要用正确权重重跑后重新判定门禁。 |
+| 8.2/8.4 修复的 12 项缺陷 | **保留**。它们是真实的越界/KV/整块缺陷，与权重无关。 |
+| 8.7 的性能数字（16.97 → 12.47 s） | **保留**。算术量与权重数值无关，损坏权重不改变 FLOPs 与访存量；但输出哈希会变，需重测。 |
+| 8.6/8.7 的"逐位一致"结论 | **保留**（同一权重下的输出哈希不变），但基准哈希需用正确权重重取。 |
+
+---
 
 ## 9. 未完成项与剩余瓶颈
 

@@ -1,0 +1,69 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// 16x16 pixel unshuffle of the LQ RGB input.
+//
+// Mirrors native/cuda/src/lqproj.cu (unshuffle_kernel).
+//
+// The CUDA kernel copies the 16x16 pixel block of one colour channel into the
+// channel last output [T][H/16][W/16][768] at the channel offset c*256 +
+// ph*16 + pw.  That is the "(c ph pw)" channel order of the reference
+// recavsr_infer/models/lq_proj.py pixel unshuffle, so the channel layout of
+// the output matches the reference exactly.
+//
+// Input payload: uint8 RGB, channel last, [T][H][W][3].  The CUDA backend
+// keeps the same pixels as BF16 in the channel first layout [T][3][H][W] and
+// converts them with v / 127.5 - 1.0 (norm_u8_to_bf16 in model.cu); the
+// conversion is folded in here so the produced BF16 values are the ones the
+// CUDA unshuffle copies.
+//
+// One invocation handles one (frame, cell, colour) triple and writes the
+// 16x16 block of that colour, exactly like the CUDA thread.
+//
+// Push constant layout (must match LqUnshufflePc in include/rcsrvk/kern_lq.hpp):
+//   0: int   T
+//   1: int   H
+//   2: int   W
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Rgb { uint8_t x[]; } rgb;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint16_t y[]; } dst;
+
+layout(push_constant) uniform Params {
+  int T;
+  int H;
+  int W;
+} pc;
+
+void main() {
+  const uint idx = uint(gl_GlobalInvocationID.x);
+  const uint gw = uint(pc.W) / 16u;   // cells along x
+  const uint gh = uint(pc.H) / 16u;   // cells along y
+  const uint total = uint(pc.T) * gh * gw * 3u;
+  if (idx >= total) return;
+
+  const uint c = idx % 3u;
+  uint rest = idx / 3u;
+  const uint x = rest % gw;
+  rest /= gw;
+  const uint y = rest % gh;
+  const uint t = rest / gh;
+
+  const uint ox = x * 16u;
+  const uint oy = y * 16u;
+  const uint dst_base = ((t * gh + y) * gw + x) * 768u + c * 256u;
+
+  for (uint ph = 0u; ph < 16u; ++ph) {
+    const uint row = (t * uint(pc.H) + oy + ph) * uint(pc.W) + ox;
+    for (uint pw = 0u; pw < 16u; ++pw) {
+      // The mask makes the widening to 32 bit explicit; a uint8 element is
+      // 0..255, never a negative number.
+      const uint v = uint(rgb.x[(row + pw) * 3u + c]) & 0xffu;
+      dst.y[dst_base + ph * 16u + pw] = rcsr_f32_to_bf16(float(v) / 127.5 - 1.0);
+    }
+  }
+}

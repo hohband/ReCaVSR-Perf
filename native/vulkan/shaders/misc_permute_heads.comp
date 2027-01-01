@@ -1,0 +1,40 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Moves the head axis of the FlashDecoder hidden states to the front.
+//
+// Mirrors native/cuda/src/model.cu (permute_heads_kernel): [tokens][heads][dim]
+// becomes [heads][tokens][dim].
+//
+// Dispatch: (ceil(tokens * heads * dim / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int tokens
+//   1: int heads
+//   2: int dim
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { uint16_t x[]; } src;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int tokens;
+  int heads;
+  int dim;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  const int total = pc.tokens * pc.heads * pc.dim;
+  if (idx >= total) return;
+
+  const int d = idx % pc.dim;
+  const int rest = idx / pc.dim;
+  const int h = rest % pc.heads;
+  const int t = rest / pc.heads;
+  dst.x[uint(h * pc.tokens + t) * uint(pc.dim) + uint(d)] = src.x[idx];
+}

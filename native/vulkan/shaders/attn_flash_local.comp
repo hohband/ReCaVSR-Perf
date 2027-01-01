@@ -1,0 +1,306 @@
+// FlashDecoder local GQA attention.
+//
+// Mirrors native/cuda/src/attn_flash.cu (attn_flash_kernel):
+//   * 4x16 spatial query tiles, one query head per program;
+//   * the key planes follow the block-causal group schedule
+//     plane = ((qt + Q_OFFSET) / R - TW + 1) * R + source;
+//   * the spatial window is the half-open rectangle
+//     [qy - w/2, qy + w/2) x [qx - w/2, qx + w/2);
+//   * the 3D rotary embedding is applied to the (unrotated) cached keys.
+//
+// The CUDA kernel splits the head dimension over two lanes: lane 2*i keeps
+// the dimensions [0, dim/2) and lane 2*i+1 the dimensions [dim/2, dim).
+// Both lanes add their partial dot product through a warp butterfly.  Here
+// the two partials meet in shared memory instead, which produces the same
+// summation tree without depending on the subgroup size.
+//
+// Workgroup layout (128 threads, four warps):
+//   * a warp owns one query row of sixteen columns, the block owns the
+//     4 x 16 spatial tile of one query frame, exactly like the CUDA block.
+//
+// Push constant layout (mirrors the CUDA signature in
+// native/cuda/include/rcsr/model.hpp):
+//   0: int   height
+//   1: int   width
+//   2: int   qf
+//   3: int   nf
+//   4: int   q_offset
+//   5: int   group_size
+//   6: int   temporal_window
+//   7: int   window_size
+//   8: int   dim
+//   9: int   tokens_per_frame
+//  10: int   query_frame_base
+//  11: int   heads
+//  12: int   kv_groups
+//  13: int   cache_frames
+//  14: int   column_count      (host side constant, see kern_attn.hpp)
+//  15: int   column_shift      (host side constant, see kern_attn.hpp)
+//  16: float scale             (host side constant, see kern_attn.hpp)
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+layout(local_size_x = 128) in;
+
+layout(set = 0, binding = 0) readonly buffer QBuf   { uint16_t x[]; } q;
+layout(set = 0, binding = 1) readonly buffer KBuf   { uint16_t x[]; } k;
+layout(set = 0, binding = 2) readonly buffer VBuf   { uint16_t x[]; } v;
+layout(set = 0, binding = 3) writeonly buffer OutBuf { uint16_t x[]; } dst;
+layout(set = 0, binding = 4) readonly buffer CosT   { float x[]; } cos_t;
+layout(set = 0, binding = 5) readonly buffer SinT   { float x[]; } sin_t;
+layout(set = 0, binding = 6) readonly buffer CosH   { float x[]; } cos_h;
+layout(set = 0, binding = 7) readonly buffer SinH   { float x[]; } sin_h;
+layout(set = 0, binding = 8) readonly buffer CosW   { float x[]; } cos_w;
+layout(set = 0, binding = 9) readonly buffer SinW   { float x[]; } sin_w;
+
+layout(push_constant) uniform Params {
+  int height;
+  int width;
+  int qf;
+  int nf;
+  int q_offset;
+  int group_size;
+  int temporal_window;
+  int window_size;
+  int dim;
+  int tokens_per_frame;
+  int query_frame_base;
+  int heads;
+  int kv_groups;
+  int cache_frames;
+  int column_count;
+  int column_shift;
+  float scale;
+} pc;
+
+// GLSL has no infinity literal; the softmax uses -inf as its neutral element.
+float neg_inf() { return uintBitsToFloat(0xff800000u); }
+
+const int kThreads = 128;
+const int kHeadDim = 64;   // the CUDA kernel hard codes the head dimension
+const int kHalfDim = 32;   // head dimensions per lane
+const int kKeyTile = 32;
+const int kPairs = kHeadDim / 2;
+const int kRound = 8;      // keys exchanged per shared memory round
+
+shared uint16_t sK[kKeyTile][kHeadDim];
+shared uint16_t sV[kKeyTile][kHeadDim];
+shared float sExch[kThreads][kRound];
+
+// Rotates one pair of the FlashDecoder head dimension.
+// pair: 0..7 temporal, 8..19 height, 20..31 width.
+void fd_rope_pair(inout float even, inout float odd, int pair, int t, int h, int w) {
+  float c;
+  float s;
+  if (pair < 8) {
+    c = cos_t.x[t * 16 + pair * 2];
+    s = sin_t.x[t * 16 + pair * 2];
+  } else if (pair < 20) {
+    c = cos_h.x[h * 24 + (pair - 8) * 2];
+    s = sin_h.x[h * 24 + (pair - 8) * 2];
+  } else {
+    c = cos_w.x[w * 24 + (pair - 20) * 2];
+    s = sin_w.x[w * 24 + (pair - 20) * 2];
+  }
+  const float e = even;
+  const float o = odd;
+  even = e * c - o * s;
+  odd = e * s + o * c;
+}
+
+void main() {
+  const int tid = int(gl_LocalInvocationID.x);
+  const int warp = tid >> 5;
+  const int lane = tid & 31;
+  const int query_local = lane >> 1;
+  const int dim_half = lane & 1;
+  const int half_dim = pc.dim / 2;
+
+  const int head = int(gl_WorkGroupID.x);
+  const int kv_head = head / (pc.heads / pc.kv_groups);
+  const int tiles_x = (pc.width + 15) / 16;
+  const int tiles_y = (pc.height + 3) / 4;
+  const int block_y = int(gl_WorkGroupID.y);
+  const int tile_x = block_y % tiles_x;
+  const int tile_y = (block_y / tiles_x) % tiles_y;
+  const int qt = block_y / (tiles_x * tiles_y);
+
+  const int qy = tile_y * 4 + warp;
+  const int qx = tile_x * 16 + query_local;
+  const int query_frame = pc.query_frame_base + qt;
+  const int token = qy * pc.width + qx;
+
+  // ------------------------------------------------------------- the query
+  float qreg[kHalfDim];
+  const int qidx = (head * pc.tokens_per_frame * pc.qf + qt * pc.tokens_per_frame + token) *
+                       pc.dim +
+                   dim_half * half_dim;
+  for (int i = 0; i < kHalfDim; ++i) qreg[i] = rcsr_bf16_to_f32(q.x[qidx + i]);
+  for (int p = 0; p < kPairs / 2; ++p) {
+    fd_rope_pair(qreg[p * 2], qreg[p * 2 + 1], dim_half * (kPairs / 2) + p, query_frame, qy, qx);
+  }
+  // The reference rounds the rotated query back to BF16 before the dot product.
+  for (int i = 0; i < kHalfDim; ++i) qreg[i] = rcsr_bf16_round(qreg[i]);
+
+  float acc[kHalfDim];
+  for (int i = 0; i < kHalfDim; ++i) acc[i] = 0.0;
+  float running_max = neg_inf();
+  float running_sum = 0.0;
+
+  const int q_top = qy - pc.window_size / 2;
+  const int q_left = qx - pc.window_size / 2;
+
+  // The cache is laid out as [kv_head][frame][token][dim]; the head stride uses
+  // the physical frame count, not the number of visible planes.
+  const int kv_offset = kv_head * pc.cache_frames * pc.tokens_per_frame * pc.dim;
+
+  const int plane_count = pc.temporal_window * pc.group_size;
+  for (int src = 0; src < plane_count; ++src) {
+    const int plane = ((qt + pc.q_offset) / pc.group_size - pc.temporal_window + 1) *
+                          pc.group_size +
+                      src;
+    if (plane < 0 || plane >= pc.nf) continue;
+
+    // The key block must be identical for every warp of the block, otherwise
+    // the barriers disagree and the kernel deadlocks.  The reference tiles the
+    // keys with a compile-time column count, so the region is not clipped by
+    // the remaining width.
+    const int top = max(tile_y * 4 - pc.window_size / 2, 0);
+    const int left = max(tile_x * 16 - pc.window_size / 2, 0);
+    const int rows = max(1, min(pc.window_size + 3, pc.height));
+    const int cols = pc.column_count;
+    // The union of the windows of the queries this warp owns.  All sixteen
+    // queries of a warp share the same row and span sixteen consecutive
+    // columns, so the union is a rectangle.
+    const int warp_qy = tile_y * 4 + warp;
+    const int ky_lo = max(warp_qy - pc.window_size / 2, 0);
+    const int ky_hi = min(warp_qy + pc.window_size / 2, pc.height);
+    const int kx_lo = max(tile_x * 16 - pc.window_size / 2, 0);
+    const int kx_hi = min(tile_x * 16 + 16 + pc.window_size / 2, pc.width);
+    // The reference tiles the keys with a column count of at least 64, so the
+    // staged region is much wider than the window.  Only the columns below
+    // kx_hi can ever be allowed, and the bound does not depend on the warp, so
+    // the whole block agrees on which tiles to drop.
+    const int usable_cols = kx_hi - kx_lo;
+    // A tile covers kKeyTile consecutive keys.  When the column count is a
+    // multiple of the tile size the tiles line up with the rows, and the
+    // columns a tile covers are known without a division.
+    const int tiles_per_row = (cols % kKeyTile == 0) ? (cols / kKeyTile) : 0;
+
+    for (int tile = 0; tile * kKeyTile < rows * cols; ++tile) {
+      if (tiles_per_row > 0) {
+        // The tile covers the columns [tile_off, tile_off + kKeyTile) of one
+        // row.  The column offset is relative to left, which is kx_lo.
+        const int tile_off = (tile % tiles_per_row) * kKeyTile;
+        if (tile_off >= usable_cols) continue;
+      }
+      const int tile_key0 = tile * kKeyTile;
+
+      // The previous tile is consumed before the shared tile is overwritten.
+      barrier();
+
+      // ------------------------------------------------------- stage the tile
+      // Every warp stages a quarter of the tile.
+      for (int j = warp * (kKeyTile / 4); j < (warp + 1) * (kKeyTile / 4); ++j) {
+        const int p = tile_key0 + j;
+        const bool valid = p < rows * cols;
+        int ky = 0;
+        int kx = 0;
+        if (valid) {
+          ky = top + (p >> pc.column_shift);
+          kx = left + (p & (cols - 1));
+        }
+        const int ktok = plane * pc.tokens_per_frame + ky * pc.width + kx;
+        const int d = lane * 2;
+        float kv0 = 0.0;
+        float kv1 = 0.0;
+        if (valid) {
+          const int src = kv_offset + ktok * pc.dim + d;
+          kv0 = rcsr_bf16_to_f32(k.x[src]);
+          kv1 = rcsr_bf16_to_f32(k.x[src + 1]);
+          fd_rope_pair(kv0, kv1, d >> 1, plane, ky, kx);
+        }
+        sK[j][d] = rcsr_f32_to_bf16(kv0);
+        sK[j][d + 1] = rcsr_f32_to_bf16(kv1);
+        if (valid) {
+          const int src = kv_offset + ktok * pc.dim + d;
+          sV[j][d] = v.x[src];
+          sV[j][d + 1] = v.x[src + 1];
+        } else {
+          sV[j][d] = rcsr_f32_to_bf16(0.0);
+          sV[j][d + 1] = rcsr_f32_to_bf16(0.0);
+        }
+      }
+      barrier();
+
+      const int tile_count = min(kKeyTile, rows * cols - tile_key0);
+
+      // The keys are processed in the order of the tile, in rounds of eight
+      // so that the exchange buffer stays small.
+      for (int round = 0; round < kKeyTile / kRound; ++round) {
+        const int round0 = round * kRound;
+        const int count = min(kRound, tile_count - round0);
+
+        // A key outside the union of the windows of this warp's queries is
+        // masked for every query, so it contributes nothing to the softmax and
+        // can be skipped.  The order of the remaining keys is unchanged.
+        float partial[kRound];
+        for (int e = 0; e < kRound; ++e) {
+          const int p = tile_key0 + round0 + e;
+          const int ky = top + (p >> pc.column_shift);
+          const int kx = left + (p & (cols - 1));
+          float s = 0.0;
+          if (e < count && !(ky < ky_lo || ky >= ky_hi || kx < kx_lo || kx >= kx_hi)) {
+            for (int d0 = 0; d0 < kHalfDim; d0 += 8) {
+              for (int d = 0; d < 8; ++d) {
+                s += qreg[d0 + d] * rcsr_bf16_to_f32(sK[round0 + e][dim_half * half_dim + d0 + d]);
+              }
+            }
+          }
+          partial[e] = s;
+        }
+
+        // The two halves of the dot product meet here.
+        for (int e = 0; e < kRound; ++e) sExch[tid][e] = partial[e];
+        barrier();
+        float score[kRound];
+        for (int e = 0; e < kRound; ++e) score[e] = partial[e] + sExch[tid ^ 1][e];
+        barrier();
+
+        for (int e = 0; e < count; ++e) {
+          const int p = tile_key0 + round0 + e;
+          const int ky = top + (p >> pc.column_shift);
+          const int kx = left + (p & (cols - 1));
+          if (ky < ky_lo || ky >= ky_hi || kx < kx_lo || kx >= kx_hi) continue;
+          const bool allowed = ky >= q_top && ky < q_top + pc.window_size &&
+                               kx >= q_left && kx < q_left + pc.window_size && ky < pc.height &&
+                               kx < pc.width && p < rows * cols;
+          const float sc = allowed ? score[e] * pc.scale : neg_inf();
+          const float next_max = max(running_max, sc);
+          const float safe_max = (next_max == neg_inf()) ? 0.0 : next_max;
+          const float correction = (running_max == neg_inf()) ? 0.0 : exp2(running_max - safe_max);
+          const float prob = allowed ? exp2(sc - safe_max) : 0.0;
+          running_sum = running_sum * correction + prob;
+          running_max = next_max;
+          if (allowed) {
+            for (int d0 = 0; d0 < kHalfDim; d0 += 8) {
+              for (int d = 0; d < 8; ++d) {
+                acc[d0 + d] =
+                    acc[d0 + d] * correction + prob * rcsr_bf16_to_f32(sV[round0 + e][dim_half * half_dim + d0 + d]);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const float denom = max(running_sum, 1e-20);
+  const int oidx = (head * pc.tokens_per_frame * pc.qf + qt * pc.tokens_per_frame + token) *
+                       pc.dim +
+                   dim_half * half_dim;
+  for (int d = 0; d < kHalfDim; ++d) dst.x[oidx + d] = rcsr_f32_to_bf16(acc[d] / denom);
+}

@@ -1,0 +1,33 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// Elementwise product of two BF16 tensors.
+//
+// Mirrors native/cuda/src/model.cu (mul_kernel): both operands are widened to
+// FP32, multiplied and the product is rounded back to BF16.
+//
+// Dispatch: (ceil(count / 256), 1, 1).
+//
+// Push constant layout (must match the host struct in include/rcsrvk/kern_misc.hpp):
+//   0: int count
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer A { uint16_t x[]; } a;
+layout(set = 0, binding = 1) readonly buffer B { uint16_t x[]; } b;
+layout(set = 0, binding = 2) writeonly buffer Out { uint16_t x[]; } dst;
+
+layout(push_constant) uniform Params {
+  int count;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  if (idx >= pc.count) return;
+  const float av = rcsr_bf16_to_f32(a.x[idx]);
+  const float bv = rcsr_bf16_to_f32(b.x[idx]);
+  dst.x[idx] = rcsr_f32_to_bf16(av * bv);
+}

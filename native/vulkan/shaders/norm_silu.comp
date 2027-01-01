@@ -1,0 +1,32 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+// SiLU (x * sigmoid(x)) on a BF16 buffer.
+//
+// Mirrors native/cuda/src/norms.cu (silu_kernel): the activation is evaluated
+// in FP32 with rcsr_silu() and the result is rounded to BF16.
+//
+// Push constant layout (must match NormsCountParams in rcsrvk/kern_norms.hpp):
+//   0: int count
+//
+// Bindings:
+//   0: x BF16 in
+//   1: y BF16 out
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer Src { uint16_t x[]; } src;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint16_t y[]; } dst;
+
+layout(push_constant) uniform Params {
+  int count;
+} pc;
+
+void main() {
+  const int idx = int(gl_GlobalInvocationID.x);
+  if (idx >= pc.count) return;
+  dst.y[idx] = rcsr_f32_to_bf16(rcsr_silu(rcsr_bf16_to_f32(src.x[idx])));
+}

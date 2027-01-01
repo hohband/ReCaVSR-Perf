@@ -1,0 +1,164 @@
+// C[M,N] = A[M,K] * Bq[N,K]^T * scale[N] for INT8 weights.
+//
+// This is the variant that makes the 8 GB AMD target possible: the BF16
+// weights of the DiT are 10.60 GB and do not fit into 8 GB of video memory,
+// while the INT8 weights plus the per output channel scales are 5.30 GB.
+//
+// A is row major BF16 (the activations), Bq is row major INT8 (the
+// quantised weights) and scale holds one FP32 value per row of B, so the
+// scale belongs to the output column and can be applied in the epilogue.
+//
+// The quantisation is symmetric per output channel:
+//     scale[n] = max_k |B[n,k]| / 127
+//     Bq[n,k] = round(B[n,k] / scale[n])
+//
+// Push constant layout (must match the host struct in src/kern_gemm_i8.hpp):
+//   0: int m
+//   1: int n
+//   2: int k
+//   3: int out_mode   0 = bf16, 1 = fp32
+//   4: int act_mode   0 = none, 1 = gelu tanh, 2 = silu
+//   5: int has_bias
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "rcsr_common.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(set = 0, binding = 0) readonly buffer BufA { uint16_t a[]; } A;
+layout(set = 0, binding = 1) readonly buffer BufB { int8_t b[]; } B;
+layout(set = 0, binding = 2) readonly buffer BufBias { uint16_t bias[]; } bias_buf;
+layout(set = 0, binding = 3) writeonly buffer BufC { uint c[]; } C;
+layout(set = 0, binding = 4) readonly buffer BufScale { float s[]; } scale_buf;
+
+layout(push_constant) uniform Params {
+  int m;
+  int n;
+  int k;
+  int out_mode;
+  int act_mode;
+  int has_bias;
+} pc;
+
+const int kBM = 128;
+const int kBN = 128;
+const int kBK = 16;
+const int kLda = kBM + 4;
+const int kLdb = kBN + 4;
+const int kGroupM = 8;
+
+shared uint16_t sA[kBK][kLda];
+shared int8_t sB[kBK][kLdb];
+
+float act_apply(float v) {
+  if (pc.out_mode == 1) {
+    if (pc.act_mode == 1) return rcsr_gelu_tanh(v);
+    if (pc.act_mode == 2) return rcsr_silu(v);
+    return v;
+  }
+  if (pc.act_mode == 1) return rcsr_gelu_tanh(rcsr_bf16_round(v));
+  if (pc.act_mode == 2) return rcsr_silu(rcsr_bf16_round(v));
+  return v;
+}
+
+void main() {
+  const int tx = int(gl_LocalInvocationID.x);
+  const int ty = int(gl_LocalInvocationID.y);
+  const int tid = ty * 16 + tx;
+
+  const int tiles_m = (pc.m + kBM - 1) / kBM;
+  const int tiles_n = (pc.n + kBN - 1) / kBN;
+  const int in_group = int(gl_WorkGroupID.x) % (kGroupM * tiles_n);
+  const int group_id = int(gl_WorkGroupID.x) / (kGroupM * tiles_n);
+  const int first_m = group_id * kGroupM;
+  const int group_size_m = min(tiles_m - first_m, kGroupM);
+  const int block_m = (first_m + in_group % group_size_m) * kBM;
+  const int block_n = (in_group / group_size_m) * kBN;
+
+  float acc[8][8];
+  for (int i = 0; i < 8; ++i)
+    for (int j = 0; j < 8; ++j) acc[i][j] = 0.0;
+
+  const int tiles = (pc.k + kBK - 1) / kBK;
+  for (int tile = 0; tile < tiles; ++tile) {
+    const int k0 = tile * kBK;
+    for (int part = 0; part < 2; ++part) {
+      const int t = tid + part * 256;
+      if (t < 2 * kBM) {
+        const int row = t >> 1;
+        const int kk = (t & 1) * 8;
+        const int gm = block_m + row;
+        for (int e = 0; e < 8; ++e) {
+          const int gk = k0 + kk + e;
+          const uint16_t v = (gm < pc.m && gk < pc.k)
+                                 ? A.a[gm * pc.k + gk]
+                                 : uint16_t(0);
+          sA[kk + e][row] = v;
+        }
+      } else {
+        const int u = t - 2 * kBM;
+        const int row = u >> 1;
+        const int kk = (u & 1) * 8;
+        const int gn = block_n + row;
+        for (int e = 0; e < 8; ++e) {
+          const int gk = k0 + kk + e;
+          const int8_t v = (gn < pc.n && gk < pc.k)
+                               ? B.b[gn * pc.k + gk]
+                               : int8_t(0);
+          sB[kk + e][row] = v;
+        }
+      }
+    }
+    barrier();
+
+    for (int kk = 0; kk < kBK; ++kk) {
+      float av[8];
+      float bv[8];
+      for (int i = 0; i < 8; ++i) av[i] = rcsr_bf16_to_f32(sA[kk][ty * 8 + i]);
+      for (int j = 0; j < 8; ++j) bv[j] = float(sB[kk][tx * 8 + j]);
+      for (int i = 0; i < 8; ++i) {
+        for (int j = 0; j < 8; ++j) {
+          acc[i][j] += av[i] * bv[j];
+        }
+      }
+    }
+    barrier();
+  }
+
+  // --- epilogue -----------------------------------------------------------
+  const int m_base = block_m + ty * 8;
+  const int n_base = block_n + tx * 8;
+  for (int i = 0; i < 8; ++i) {
+    const int row = m_base + i;
+    if (row >= pc.m) continue;
+    float v[8];
+    for (int j = 0; j < 8; ++j) {
+      const int col = n_base + j;
+      float value = acc[i][j];
+      if (col < pc.n) value *= scale_buf.s[col];
+      if (pc.has_bias != 0 && col < pc.n) {
+        value += rcsr_bf16_to_f32(bias_buf.bias[col]);
+      }
+      v[j] = act_apply(value);
+    }
+    if (pc.out_mode == 1) {
+      for (int j = 0; j < 8; ++j) {
+        const int col = n_base + j;
+        if (col < pc.n) C.c[row * pc.n + col] = floatBitsToUint(v[j]);
+      }
+    } else {
+      for (int j = 0; j < 8; j += 2) {
+        const int col = n_base + j;
+        if (col + 1 < pc.n) {
+          const uint lo = rcsr_f32_to_bf16(v[j]);
+          const uint hi = rcsr_f32_to_bf16(v[j + 1]);
+          C.c[row * (pc.n / 2) + (col / 2)] = lo | (hi << 16);
+        } else if (col < pc.n) {
+          C.c[row * (pc.n / 2) + (col / 2)] = rcsr_f32_to_bf16(v[j]);
+        }
+      }
+    }
+  }
+}
