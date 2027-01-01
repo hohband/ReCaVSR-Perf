@@ -36,6 +36,12 @@ class Pack {
   void close();
 
   const TensorInfo* find(const std::string& name) const;
+  // Every tensor of the package, so that the executor can walk them.
+  const std::unordered_map<std::string, TensorInfo>& tensors() const { return tensors_; }
+  // The tensor whose payload starts at the given byte offset inside the data
+  // section, or nullptr.  The executor uses it to map a weight view back to
+  // the tensor it was created from.
+  const TensorInfo* findByDataOffset(uint64_t offset) const;
   const void* data(const TensorInfo& info) const;
   const uint8_t* base() const { return data_; }
   // Offset of the data section inside the mapped file.

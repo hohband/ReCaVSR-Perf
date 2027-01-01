@@ -144,6 +144,65 @@ struct Impl {
   Buffer b_weights;
   std::unordered_map<std::string, Buffer> weight_views;
 
+  // The INT8 weights.  The BF16 weights of the DiT are 10.60 GB and do not
+  // fit into the 8 GB of the target card, so the weight matrices of the GEMMs
+  // are quantised on the host when the package is opened and the BF16 copy is
+  // never uploaded to the device.
+  bool int8_weights = false;
+  struct QuantizedWeight {
+    Buffer values;  // INT8 [N][K]
+    Buffer scales;  // FP32 [N]
+  };
+  std::unordered_map<uint64_t, QuantizedWeight> int8_cache;
+  // The byte offset of every tensor inside the compact BF16 buffer.  The
+  // quantised tensors are not in it, so they keep the offset of the package.
+  std::unordered_map<std::string, uint64_t> compact_offsets;
+
+  // A tensor is the weight of a GEMM when it is a two dimensional matrix
+  // whose name ends in ".weight" or ".weight_gemm".  The tables (the
+  // modulation, the rotary embeddings and the output normalisation) have
+  // other names and stay in BF16.
+  static bool is_gemm_weight(const TensorInfo& info) {
+    if (info.ndim != 2) return false;
+    const std::string& name = info.name;
+    const size_t n = name.size();
+    if (n >= 7 && name.compare(n - 7, 7, ".weight") == 0) return true;
+    if (n >= 12 && name.compare(n - 12, 12, ".weight_gemm") == 0) return true;
+    return false;
+  }
+
+  // Quantises the weight that the given view points at and returns the INT8
+  // values and the per output channel scales.  Returns false when the weight
+  // is not a two dimensional matrix.
+  bool quantize_weight(const Buffer& view, Buffer* values, Buffer* scales) {
+    if (!int8_weights || view.handle == VK_NULL_HANDLE) return false;
+    auto cached = int8_cache.find(view.offset);
+    if (cached == int8_cache.end()) {
+      const TensorInfo* info = pack.findByDataOffset(view.offset);
+      if (info == nullptr || info->ndim != 2) return false;
+      const size_t rows = static_cast<size_t>(info->dims[0]);
+      const size_t cols = static_cast<size_t>(info->dims[1]);
+      std::vector<int8_t> host_values;
+      std::vector<float> host_scales;
+      quantize_bf16_per_row(pack.data(*info), rows, cols, &host_values, &host_scales);
+      QuantizedWeight q{};
+      const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+      if (!device.createBuffer(&q.values, host_values.size(), usage, false)) return false;
+      if (!device.createBuffer(&q.scales, host_scales.size() * sizeof(float), usage, false)) {
+        return false;
+      }
+      if (!device.upload(q.values, host_values.data(), host_values.size())) return false;
+      if (!device.upload(q.scales, host_scales.data(),
+                         host_scales.size() * sizeof(float))) {
+        return false;
+      }
+      cached = int8_cache.emplace(view.offset, q).first;
+    }
+    *values = cached->second.values;
+    *scales = cached->second.scales;
+    return true;
+  }
+
   // The activations.
   Buffer b_lq_u8;       // LQ tensor, planar 8 bit
   Buffer b_lq_bf16;     // LQ tensor, planar BF16
@@ -228,10 +287,13 @@ struct Impl {
     Buffer view{};
     const TensorInfo* info = pack.find(name);
     if (info != nullptr && b_weights.handle != VK_NULL_HANDLE) {
+      uint64_t offset = pack.offsetOf(pack.data(*info));
+      auto moved = compact_offsets.find(name);
+      if (moved != compact_offsets.end()) offset = moved->second;
       view.handle = b_weights.handle;
       view.memory = b_weights.memory;
       view.size = info->bytes;
-      view.offset = pack.offsetOf(pack.data(*info));
+      view.offset = offset;
       view.owned = false;
     }
     weight_views.emplace(name, view);
@@ -303,6 +365,7 @@ Executor::~Executor() { destroy(); }
 bool Executor::init(const std::string& pack_path, std::string* error) {
   if (!impl_) impl_.reset(new Impl());
   Impl& e = *impl_;
+  e.int8_weights = int8_weights;
   std::fprintf(stderr, "[vk] opening the pack %s\n", pack_path.c_str());
   std::fflush(stderr);
   if (!e.pack.open(pack_path, error)) return false;
@@ -499,6 +562,35 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   std::fprintf(stderr, "[vk] buffers allocated, uploading %.2f GB of weights\n",
                e.pack.dataSize() / (1024.0 * 1024.0 * 1024.0));
   std::fflush(stderr);
+  if (e.int8_weights) {
+    // Only the tensors that are not the weight of a GEMM are copied to the
+    // device in BF16; the GEMM weights are quantised to INT8 when they are
+    // used, so the 10.60 GB of BF16 weights never reach the video memory.
+    std::vector<uint8_t> compact;
+    std::vector<const TensorInfo*> keep;
+    for (const auto& entry : e.pack.tensors()) {
+      if (Impl::is_gemm_weight(entry.second)) continue;
+      keep.push_back(&entry.second);
+    }
+    for (const TensorInfo* info : keep) {
+      e.compact_offsets.emplace(info->name, compact.size());
+      const uint8_t* src = static_cast<const uint8_t*>(e.pack.data(*info));
+      compact.insert(compact.end(), src, src + info->bytes);
+    }
+    if (!alloc(&e.b_weights, compact.size() ? compact.size() : 4)) return false;
+    if (!compact.empty() &&
+        !e.device.upload(e.b_weights, compact.data(), compact.size())) {
+      if (error) *error = "cannot upload the weight package";
+      return false;
+    }
+    std::fprintf(stderr, "[vk] %.2f MB of BF16 weights kept, the GEMM weights are INT8\n",
+                 compact.size() / (1024.0 * 1024.0));
+    std::fflush(stderr);
+    e.gemm.int8_provider = [&e](const Buffer& view, Buffer* values, Buffer* scales) {
+      return e.quantize_weight(view, values, scales);
+    };
+    return true;
+  }
   if (!alloc(&e.b_weights, e.pack.dataSize())) return false;
   {
     const uint8_t* source = e.pack.base() + e.pack.dataBytes();

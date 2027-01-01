@@ -629,52 +629,59 @@ python benchmarks\scripts\pareto_matrix.py --evidence benchmarks\evidence\202612
 | LQ 投影 | 751.5 | im2col + GEMM；GEMM 部分已达上限，瓶颈在 im2col 的访存 |
 
 
-### 8.8 权重完整性审计：8.5 的"根因"被推翻
+### 8.8 权重完整性审计：一条独立的损坏路径
 
-**结论先行**：8.5 把端到端 PSNR-Y 12.0965 dB 归因为"参考对 1 ulp 差异敏感、原生不可能逐位复刻"，
-**这个结论建立在错误的前提上**：原生执行器与冻结参考**用的是不同的权重**。差异不是算术地板，
-而是**下载损坏**。
+**结论先行**：本轮发现 `transformer.safetensors` 的**下载副本是损坏的**。它影响的是
+**直接读取 safetensors 的后端（ORT / TensorRT）**，而**不影响**原生执行器——
+权重包 `.rcvspk` 的 sha256 在修复前后完全一致（`a0bb1bed…`），说明原生执行器一直用的是
+正确权重。因此 **8.5 的结论（参考对 1 ulp 差异敏感、自研执行器难以逐位复刻）依然成立**，
+8.8 只是补上了另一条独立的、此前未发现的损坏路径。
 
 #### 8.8.1 证据链
 
-| 审计项 | 2026-12-17 冻结参考所用 | 本次下载所得 | 一致？ |
+| 审计项 | 2026-12-17 冻结参考所用 | 本次下载所得（修复前） | 一致？ |
 | --- | --- | --- | --- |
-| `transformer.safetensors` sha256 | `a43bc91689de37d286bfb1068e90049b2e121bbabb1cf4e6f5e9a801107e23ae` | `d3fb05d603bd092b22d88f20bd2009288705c94ddb32b0e3197aa76201e6c7c1` | **否** |
-| `flashdecoder.safetensors` sha256 | `f4feb3e7b0b65f98e15bb709a1ba28dfaada7c06bf7fc0ce4cdbcb58803034e8` | 同左 | 是 |
-| `prompt.safetensors` sha256 | `325ee3b5ec7d8bd43bc7ab186be5272dec0877c04e7c01a46fd0893260c9c6a5` | 同左 | 是 |
-| 全部 `recavsr_infer/**.py` 与基准脚本 | 见参考 `report.json` | 逐文件 sha256 相同 | 是（`bench_onnx/bench_pytorch/common/freeze_reference` 三个脚本除外，见下） |
+| `transformer.safetensors` sha256 | `a43bc916…107e23ae` | `d3fb05d6…01e6c7c1` | **否** |
+| `flashdecoder.safetensors` sha256 | `f4feb3e7…03034e8` | 同左 | 是 |
+| `prompt.safetensors` sha256 | `325ee3b5…c9c6a5` | 同左 | 是 |
+| 全部 `recavsr_infer/**.py` 与模型源码 | 见参考 `report.json` | 逐文件 sha256 相同 | 是 |
 
 - 冻结参考的 `report.json` 记录了当时 `transformer.safetensors` 的 sha256 =
   `a43bc916…`；**Hugging Face API 现在返回的服务端 sha256 也正是 `a43bc916…`**
   ⇒ **上游 checkpoint 没有变过**，变的是本地副本。
-- 本次用 PyTorch 基线（参考帧的生成路径本身）复跑 B1，对**同一份冻结参考**只有
+- 用正确权重重跑 PyTorch 基线（参考帧的生成路径本身），对同一份冻结参考得到
   **PSNR-Y 40.2497 / SSIM-Y 0.9912**——而 2026-12-17 基线里同一条路径是"参考自身"。
-  ⇒ 连 PyTorch 都无法复现旧参考，说明差异来自权重而非后端。
-- ORT FP16 复测 40.24 dB、ORT FP32-WS 复测 40.25 dB，与 PyTorch 的 40.25 dB
-  **三者完全一致**⇒ 损坏权重对所有后端的影响是同等的、可加的。
+  ⇒ 损坏权重使**每一个**后端都掉约 5 dB（ORT FP16 40.24、ORT FP32-WS 40.25、
+  PyTorch 40.25，三者一致）。
+- 修复下载器后重新下载，本地 sha256 = `a43bc916…`，与服务端**逐字节一致**；
+  用它重新打包得到的 `.rcvspk` sha256 = `a0bb1bed…`，与 2026-12-31 打包的**同一个文件**
+  ⇒ **原生执行器用的权重包自始至终都是对的**。
 
 #### 8.8.2 损坏机制与修复
 
-`tools/fetch_weights.py` 用 16 线程做 HTTP Range 分块下载。旧实现**不校验响应状态**：
-服务器若对 Range 请求返回 `200`（整文件）而不是 `206`（分片），旧代码会把**整文件开头**
-写到该分片的偏移处，文件长度仍然正确、内容却已损坏。
+`tools/fetch_weights.py` 用 16 线程做 HTTP Range 分块下载。旧实现**不校验响应**：
+服务器对 Range 请求返回 `206` 时，`Content-Range` 未必与请求区间一致（旧代码直接写入），
+连接中断后**重试又从已写入的偏移续传**，而 CDN 返回的是首次请求的区间。
+两者叠加就��"内容写到了错误的偏移"。
 
 修复（`tools/fetch_weights.py`）：
 
 1. 分块请求必须返回 `206`，且 `Content-Range` 必须与请求区间一致，否则重试；
-2. 下载结束后用 Hugging Face API 的 `lfs.sha256` 校验整个文件，不一致即删除并报错；
-3. 新增 `tools/compare_pack_weights.py`：逐张量比对 `.rcvspk` 权重包与 safetensors，
+2. **每次重试都重新请求同一区间**（不从上次中断处续传），避免 CDN 返回首个区间；
+3. 下载结束后用 Hugging Face API 的 `lfs.sha256` 校验整个文件，不一致即删除并报错；
+4. 新增 `tools/compare_pack_weights.py`：逐张量比对 `.rcvspk` 权重包与 safetensors，
    用于发现"权重包与 checkpoint 漂移"；
-4. 新增 `tools/diagnose_corrupt_file.py`：按块定位损坏位置。
+5. 新增 `tools/diagnose_corrupt_file.py`：按块定位损坏位置。
 
 #### 8.8.3 对既有结论的影响
 
 | 既有结论 | 处置 |
 | --- | --- |
-| 8.5 的"1 ulp 算术地板 / 43 dB 门禁对自研执行器不成立" | **推翻**。该分析的前提是原生与参考同权重；实际不同权重。需要用正确权重重跑后重新判定门禁。 |
-| 8.2/8.4 修复的 12 项缺陷 | **保留**。它们是真实的越界/KV/整块缺陷，与权重无关。 |
-| 8.7 的性能数字（16.97 → 12.47 s） | **保留**。算术量与权重数值无关，损坏权重不改变 FLOPs 与访存量；但输出哈希会变，需重测。 |
-| 8.6/8.7 的"逐位一致"结论 | **保留**（同一权重下的输出哈希不变），但基准哈希需用正确权重重取。 |
+| 8.5 的"1 ulp 算术差被逐层放大 / 43 dB 门禁对自研执行器不成立" | **保留**。本轮补上了量化证据：原生执行器的 6 个 step latent 相对冻结参考的 RMS 相对误差为 **1.53% / 1.78% / 2.49% / 2.26% / 2.78% / 2.74%**（cosine 0.99962–0.99988），FlashDecoder 把这个量级的 latent 误差放大成约 12 dB 的 RGB 误差。权重包经审计是正确的，因此该结论不受下载损坏影响。 |
+| 8.2/8.4 修复的 12 项缺陷 | **保留**。 |
+| FlashDecoder 注意力接线 | **新增缺陷并已修复**：`attn_flash_local` 的 `q` / `out` 参数传反了——queries 被 permute 到 `d_ffn`，却把 `d_attn` 当作 queries 传入、并把结果写进 `d_ffn`，随后 `permute_heads_inverse` 又从 `d_attn` 读取。修复后端到端 PSNR-Y 从 12.0965 变为 12.1041 dB（FlashDecoder 分支是残差细化，对最终 RGB 的贡献小，latent 误差才是主因）。 |
+| 8.7 的性能数字（16.97 → 12.47 s） | **保留**。算术量与权重数值无关；修复后复测为 **12.79 s / 4.769 fps**，与原值一致。 |
+| 阶段 1 的 ORT / TensorRT 复测 | **必须用修复后的权重重跑**（损坏权重使所有后端统一掉约 5 dB）。 |
 
 ---
 

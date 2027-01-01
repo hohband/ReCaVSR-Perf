@@ -134,6 +134,13 @@ const TensorInfo* Pack::find(const std::string& name) const {
   return it == tensors_.end() ? nullptr : &it->second;
 }
 
+const TensorInfo* Pack::findByDataOffset(uint64_t offset) const {
+  for (const auto& entry : tensors_) {
+    if (data_bytes_ + entry.second.offset == offset) return &entry.second;
+  }
+  return nullptr;
+}
+
 const void* Pack::data(const TensorInfo& info) const {
   return data_ + data_bytes_ + info.offset;
 }

@@ -1794,9 +1794,13 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
     permute_heads_kernel<<<(current_frames * tokens * heads * dim + kCh - 1) / kCh, kCh, 0, s>>>(
         reinterpret_cast<const __nv_bfloat16*>(e.d_qkv),
         reinterpret_cast<__nv_bfloat16*>(e.d_ffn), current_frames * tokens, heads, dim);
-    attn_flash_local(e.d_attn, base,
+    // The queries are the permuted projection in d_ffn and the attention writes
+    // its result to d_attn, which the inverse permutation below reads.  The
+    // arguments used to be the other way round, which fed the attention with
+    // the stale content of d_attn and discarded its output.
+    attn_flash_local(e.d_ffn, base,
                      base + (size_t)e.fd_kv_groups * cache_frames * cache_plane,
-                     e.d_ffn, e.fd_rope[0], e.fd_rope[1], e.fd_rope[2], e.fd_rope[3], e.fd_rope[4],
+                     e.d_attn, e.fd_rope[0], e.fd_rope[1], e.fd_rope[2], e.fd_rope[3], e.fd_rope[4],
                      e.fd_rope[5], e.latent_h, e.latent_w, current_frames, nf, prev, group_size,
                      temporal_window, e.fd_spatial_window, head_dim, tokens, prev, heads, groups,
                      cache_frames, s);

@@ -26,6 +26,12 @@ class Executor {
   bool init(const std::string& pack_path, std::string* error);
   void destroy();
 
+  // Quantises the weights of the GEMMs to INT8 with a scale per output
+  // channel.  The BF16 weights of the DiT are 10.60 GB and do not fit into
+  // the 8 GB of the target card; with this the device only holds the INT8
+  // weights (5.30 GB).  It has to be set before init().
+  void set_int8_weights(bool enabled) { int8_weights = enabled; }
+
   // Runs the full pipeline over one video; returns the RGB frames.
   // frames_in:  [T][H][W][3] uint8 (the decoded low resolution RGB frames).
   // frames_out: [T][out_h][out_w][3] uint8.
@@ -68,6 +74,7 @@ class Executor {
   void fd_stack(Impl& e, bool refinement, int step, int current_frames, int tokens);
 
   std::unique_ptr<Impl> impl_;
+  bool int8_weights = false;
 };
 
 }  // namespace rcsvk
