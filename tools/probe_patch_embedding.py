@@ -1,11 +1,12 @@
-"""Check whether the reference patch embedding can be reproduced by a GEMM.
+"""Compare the native patch embedding with the reference convolution.
 
-    python tools/probe_patch_embedding.py --pack <pack> --native <hidden dir>
+    python tools/probe_patch_embedding.py --pack <pack> --native <hidden dir> \
+        --reference <reference dir>
 
-The reference patches the latents with ``nn.Conv3d(kernel=patch_size)`` while
-the native executor uses an explicit im2col + GEMM.  This script compares the
-convolution against a plain unfold + cuBLAS GEMM to show how much of the
-difference is inherent to the two implementations.
+The reference patches the latents with ``nn.Conv3d(kernel=patch_size)`` on the
+device, the native executor uses an explicit im2col plus a tensor-core GEMM.
+Both see the same noise and the same weights, so any difference is a pure
+accumulation-order effect.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--pack", type=Path, required=True)
     parser.add_argument("--native", type=Path, required=True)
-    parser.add_argument("--layer", type=int, default=0)
+    parser.add_argument("--reference", type=Path, required=True)
     args = parser.parse_args()
 
     raw = args.pack.read_bytes()
@@ -48,47 +49,44 @@ def main() -> None:
     noise = tensor("noise0")  # [C][T][H][W]
     weight = tensor("dit.patch_emb.weight_gemm")  # [hidden, C*4]
     bias = tensor("dit.patch_emb.bias")
-    c, t, h, w = noise.shape
+    c = noise.shape[0]
 
-    x = torch.from_numpy(noise).unsqueeze(0).to(torch.bfloat16)  # [1, C, T, H, W]
-    # Conv3d with kernel (1, 2, 2) and stride (1, 2, 2).
-    conv_weight = torch.from_numpy(weight).to(torch.bfloat16).reshape(3072, c, 1, 2, 2)
-    conv_bias = torch.from_numpy(bias).to(torch.bfloat16)
-    conv_out = F.conv3d(x, conv_weight, conv_bias, stride=(1, 2, 2))
-    conv_flat = conv_out.flatten(2).transpose(1, 2).reshape(-1, 3072).float().numpy()
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    # The reference rounds the noise on the device; a host-side conversion
+    # rounds differently and would poison the comparison.
+    x = torch.from_numpy(noise).unsqueeze(0).to(device=device, dtype=torch.bfloat16)
+    conv_weight = torch.from_numpy(weight).to(device=device, dtype=torch.bfloat16)
+    conv_weight = conv_weight.reshape(3072, c, 1, 2, 2)
+    conv_bias = torch.from_numpy(bias).to(device=device, dtype=torch.bfloat16)
 
-    # The same convolution in FP32, rounded to BF16 afterwards.
-    conv32 = F.conv3d(x.float(), conv_weight.float(), conv_bias.float(), stride=(1, 2, 2))
-    conv32_flat = conv32.flatten(2).transpose(1, 2).reshape(-1, 3072).numpy()
-
-    # The same thing as an unfold + GEMM (K order: c * 4 + kh * 2 + kw).
-    xp = x.permute(0, 2, 3, 4, 1)  # B, T, H, W, C
-    patches = xp.unfold(2, 2, 2).unfold(3, 2, 2)  # B, T, H/2, W/2, 2, 2, C
-    patches = patches.permute(0, 1, 2, 3, 6, 4, 5).reshape(-1, c * 4)
-    gemm_out = F.linear(patches, torch.from_numpy(weight).to(torch.bfloat16),
-                        torch.from_numpy(bias).to(torch.bfloat16)).float().numpy()
+    with torch.inference_mode():
+        conv_out = F.conv3d(x, conv_weight, conv_bias, stride=(1, 2, 2))
+        # FP64 reference of the same BF16 inputs, rounded back to BF16.
+        truth = F.conv3d(x.double(), conv_weight.double(), conv_bias.double(), stride=(1, 2, 2))
+    conv_flat = conv_out.flatten(2).transpose(1, 2).reshape(-1, 3072).float().cpu().numpy()
+    truth_flat = truth.to(torch.bfloat16).flatten(2).transpose(1, 2)
+    truth_flat = truth_flat.reshape(-1, 3072).float().cpu().numpy()
 
     native = bf16_to_float(
         np.fromfile(args.native / "patch_hidden_step0.bin", dtype=np.uint16)
     ).reshape(-1, 3072)
     reference = bf16_to_float(
-        np.fromfile(args.native.parent / "ref" / "patch_hidden_step0.bin", dtype=np.uint16)
-    ).reshape(-1, 3072) if (args.native.parent / "ref" / "patch_hidden_step0.bin").exists() else None
+        np.fromfile(args.reference / "patch_hidden_step0.bin", dtype=np.uint16)
+    ).reshape(-1, 3072)
 
     def report(label: str, a: np.ndarray, b: np.ndarray) -> None:
         n = min(len(a), len(b))
         diff = np.abs(a[:n] - b[:n])
-        print(f"{label:26s} max={diff.max():.6e} mean={diff.mean():.6e} "
+        print(f"{label:32s} max={diff.max():.6e} mean={diff.mean():.6e} "
               f"ref_max={np.abs(b[:n]).max():9.4f} "
               f"exact={100 * (1 - np.count_nonzero(diff) / diff.size):.2f}%")
 
-    report("conv3d vs unfold+gemm", conv_flat, gemm_out)
     report("conv3d vs native", conv_flat, native)
-    report("unfold+gemm vs native", gemm_out, native)
-    if reference is not None:
-        report("conv3d vs reference dump", conv_flat, reference)
-        report("conv3d fp32 vs reference", conv32_flat, reference)
-        report("native vs reference dump", native, reference)
+    report("conv3d vs reference dump", conv_flat, reference)
+    report("native vs reference dump", native, reference)
+    report("native vs fp64 truth", native, truth_flat)
+    report("reference vs fp64 truth", reference, truth_flat)
+    report("conv3d vs fp64 truth", conv_flat, truth_flat)
 
 
 if __name__ == "__main__":
