@@ -75,13 +75,16 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
 
   const int lane = threadIdx.x & 31;
   const int warp = threadIdx.x >> 5;
-  const int head = blockIdx.z;
+  // The head is the fastest moving part of the grid.  The blocks of one
+  // spatial position then run together and they read the same key and value
+  // planes, so the cache is fetched from DRAM once instead of once per head.
+  const int head = blockIdx.x;
   const int kv_head = head / (heads / kv_groups);
   const int tiles_x = (width + 15) / 16;
   const int tiles_y = (height + 3) / 4;
-  const int tile_x = blockIdx.x % tiles_x;
-  const int tile_y = (blockIdx.x / tiles_x) % tiles_y;
-  const int qt = blockIdx.x / (tiles_x * tiles_y);
+  const int tile_x = blockIdx.y % tiles_x;
+  const int tile_y = (blockIdx.y / tiles_x) % tiles_y;
+  const int qt = blockIdx.y / (tiles_x * tiles_y);
 
   const int query_local = lane >> 1;
   const int dim_half = lane & 1;
@@ -302,7 +305,7 @@ void attn_flash_local(const void* q, const void* k, const void* v, void* out,
   // and the modulo of the key index into a shift and a mask.
   int column_shift = 0;
   while ((1 << column_shift) < columns) ++column_shift;
-  dim3 grid(qf * tiles_x * tiles_y, 1, heads);
+  dim3 grid(heads, qf * tiles_x * tiles_y);
   attn_flash_kernel<<<grid, kThreads, 0, stream>>>(
       reinterpret_cast<const __nv_bfloat16*>(q),
       reinterpret_cast<const __nv_bfloat16*>(k),
