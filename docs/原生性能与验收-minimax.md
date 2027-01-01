@@ -397,6 +397,13 @@ DiT latent（相对误差约 1%，latent RMS ≈ 1.03）**。
 装载、时序 RoPE、spatial tile 分解（曾用错 `blockIdx`，已修正）、key 区域几何、
 softmax 归约与 rescale 顺序。
 
+**新增的单元测试**（`native/cuda/tests/test_mma_frag.cu`，构建目标
+`powershell -File native\cuda\build.ps1 -Target test_mma_frag`）用已知的
+16×16 / 16×8 矩阵逐元素校验 `rcsr/mma.hpp` 的片布局：**A 的行映射（lane → 行
+group / group+8）与 B 的 (列, 收缩) 索引均与实现一致，mma 本身输出正确**。
+因此剩余缺陷不在 mma 助手，而在注意力核里的 key 暂存/取片路径（下一步：
+用同样的单元测试手法复刻注意力的暂存与取片，逐元素比对分数）。
+
 **下一步**：把 mma 的 A/B 片装载抽成独立单元测试（`native/cuda/tests/`），用
 已知的 16×16 / 16×8 矩阵逐元素校验片布局，再接回注意力；片布局一旦对齐，
 这既是吞吐的主杠杆（理论上 ~2.6 ms/层），也让分数的计算顺序与参考的

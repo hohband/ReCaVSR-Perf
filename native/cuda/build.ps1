@@ -33,6 +33,14 @@ switch ($Target) {
     $files = @((Join-Path $TST 'test_lqnorm.cu'), (Join-Path $SRC 'lqproj.cu'))
     $exe = Join-Path $OUT 'test_lqnorm.exe'
   }
+  'calibrate_mma' {
+    $files = @((Join-Path $TST 'calibrate_mma.cu'))
+    $exe = Join-Path $OUT 'calibrate_mma.exe'
+  }
+  'test_mma_frag' {
+    $files = @((Join-Path $TST 'test_mma_frag.cu'))
+    $exe = Join-Path $OUT 'test_mma_frag.exe'
+  }
   'recavsr_cuda' {
     $files = @(
       (Join-Path $SRC 'main.cpp'),
