@@ -361,7 +361,7 @@ DiT latent（相对误差约 1%，latent RMS ≈ 1.03）**。
 | 配置 | 稳态中位 | fps | 备注 |
 | --- | ---: | ---: | --- |
 | PyTorch BF16（统一基线，本次复测） | 9.218 s | 6.618 | 参考实现 |
-| 原生 CUDA 执行器（当前，无 dump） | **21.6 s** | 2.828 | 数值未验收；注意力为 FP32 FMA 实现 |
+| 原生 CUDA 执行器（当前，无 dump） | **18.7 s** | 3.262 | 注意力为 mma 张量核（见 8.6.1） |
 | 原生 CUDA 执行器（含 hidden/latent/LQ dump） | 26.3 s | 2.317 | dump 仅为诊断开关 |
 
 逐层实测（prefix 步，30 层）：
@@ -379,35 +379,34 @@ DiT latent（相对误差约 1%，latent RMS ≈ 1.03）**。
 **瓶颈：DiT 自注意力（226 ms/层，占 74%）**。原因：当前注意力用 FP32 FMA 实现，
 每次访存都要做 bf16→fp32 转换并逐元素发射指令，指令吞吐受限。
 
-#### 8.6.1 mma 张量核注意力的原型（未完成）
+#### 8.6.1 DiT 自注意力的 mma 张量核重写（已完成）
 
-已实现并构建了一个 `mma.m16n8k16` 版的注意力原型（`native/cuda/include/rcsr/mma.hpp`
-提供 mma 与 A/B 片加载助手，`native/cuda/src/gemm.cu` 已改为共用该头文件）：
+DiT 自注意力原用 FP32 FMA 实现（226 ms/层，占 74%）。现已改为
+`mma.m16n8k16` 张量核（`native/cuda/src/attn_dit.cu`，
+mma 与 A/B 片助手在 `native/cuda/include/rcsr/mma.hpp`）：
 
-* 每个 warp 负责 16 个 query（正好是 mma 的 M 维）；
-* 分数用两个 mma 组（每组 8 个 key）算，16 个 key 一块；
-* P·V 用 16 个 key 一块的 mma，值缓冲在 shared memory 里转置存放；
-* 在线 softmax 的行最大/行和用 `__shfl_xor` 在共享同一 query 的 4 个 lane 上归约。
+* 每个 warp 负责 16 个 query（正好是 mma 的 M 维），query 与 key 分别暂存到
+  shared memory 并在暂存时完成时序 RoPE；
+* 分数用两个 mma 组（每组 8 个 key）计算，16 个 key 一块；
+* P·V 用 16 个 key 一块的 mma，值缓冲在 shared memory 里按 [dim][key] 转置存放；
+* 在线 softmax 的行最大/行和用 `__shfl_xor` 在共享同一 query 的 4 个 lane 上归约，
+  与参考的 exp2 在线 softmax 语义一致。
 
-**实测**：端到端 61 帧从 21.6 s 降到 **19.6 s（−9%）**，但**数值不正确**：
-注意力输出出现 NaN/1e30 量级的离群值。
+**数值**：layer 0 的注意力输出与参考的偏差为 max 1.56e-2 / mean 8.11e-4 /
+exact 48.21%，与重写前的 FP32 FMA 版本**逐位一致**；端到端
+PSNR-Y 12.0965 / SSIM-Y 0.213647 与重写前（12.0964 / 0.213631）在小数点后
+4–5 位一致。
 
-**已定位的范围**：暂存后的 query 与参考一致、量级正常；而 mma 输出的分数是 1e30
-量级，说明 A/B 片之一读到了被破坏的 shared memory。已排除的项：query 的 warp 内
-装载、时序 RoPE、spatial tile 分解（曾用错 `blockIdx`，已修正）、key 区域几何、
-softmax 归约与 rescale 顺序。
+**性能**：61 帧端到端 **21.6 s → 18.7 s（−13.4%）**，fps 2.828 → 3.262。
 
-**新增的单元测试**（`native/cuda/tests/test_mma_frag.cu`，构建目标
-`powershell -File native\cuda\build.ps1 -Target test_mma_frag`）用已知的
-16×16 / 16×8 矩阵逐元素校验 `rcsr/mma.hpp` 的片布局：**A 的行映射（lane → 行
-group / group+8）与 B 的 (列, 收缩) 索引均与实现一致，mma 本身输出正确**。
-因此剩余缺陷不在 mma 助手，而在注意力核里的 key 暂存/取片路径（下一步：
-用同样的单元测试手法复刻注意力的暂存与取片，逐元素比对分数）。
-
-**下一步**：把 mma 的 A/B 片装载抽成独立单元测试（`native/cuda/tests/`），用
-已知的 16×16 / 16×8 矩阵逐元素校验片布局，再接回注意力；片布局一旦对齐，
-这既是吞吐的主杠杆（理论上 ~2.6 ms/层），也让分数的计算顺序与参考的
-`tl.dot` 一致。当前分支保留的是**已验证正确**的 FP32 FMA 版本（原型已回退）。
+**踩到的坑**：暂存循环最初写成 `pairs_per_row = half_dim / 2`（32），
+而每行应有 **64** 个 pair（head dim 128）——只暂存了一半的 head 维度，
+另一半是未初始化的 shared memory（1e30 量级的位模式），注意力输出全是 NaN。
+该问题由 `native/cuda/tests/test_mma_frag.cu`（构建目标
+`powershell -File native\cuda\build.ps1 -Target test_mma_frag`）定位：
+该测试用已知的 16×16 / 16×8 矩阵逐元素校验 `rcsr/mma.hpp` 的片布局，
+确认 A 的行映射（lane → 行 group / group+8）、B 的 [N][K] 索引与 mma 本身
+都正确，从而把问题缩小到注意力核的暂存路径。
 
 预计注意力可降到 10 ms 量级，整体可进入 5–6 s 区间。
 
