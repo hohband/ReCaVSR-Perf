@@ -1,36 +1,32 @@
+// Pixel unshuffle of the upscaled LQ input.
+//
+//   rgb : [T][3][H][W] uint8 (planar, channel first)
+//   out : [T][H/16][W/16][768] BF16 (channel last)
+//
+// The index arithmetic is the one of the CUDA kernel in
+// native/cuda/src/lqproj.cu (unshuffle_kernel), so the two backends see the
+// same pixels.  The CUDA chain keeps the pixels as BF16 in the channel first
+// layout and normalises them with v / 127.5 - 1.0 (norm_u8_to_bf16 in
+// model.cu) before the unshuffle copies them; the normalisation is folded in
+// here, which produces exactly the same BF16 values and saves the planar
+// BF16 tensor (155 MB on the 8 GB target).
+//
+// One invocation handles one (frame, cell, colour) triple and writes the 16x16
+// block of that colour.
+//
+// Push constant layout (must match LqUnshufflePc in include/rcsrvk/kern_lq.hpp):
+//   0: int   T
+//   1: int   H
+//   2: int   W
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_shader_explicit_arithmetic_types : require
 #extension GL_EXT_shader_16bit_storage : require
 #include "rcsr_common.glsl"
 
-// 16x16 pixel unshuffle of the LQ RGB input.
-//
-// Mirrors native/cuda/src/lqproj.cu (unshuffle_kernel).
-//
-// The CUDA kernel copies the 16x16 pixel block of one colour channel into the
-// channel last output [T][H/16][W/16][768] at the channel offset c*256 +
-// ph*16 + pw.  That is the "(c ph pw)" channel order of the reference
-// recavsr_infer/models/lq_proj.py pixel unshuffle, so the channel layout of
-// the output matches the reference exactly.
-//
-// Input payload: uint8 RGB, channel last, [T][H][W][3].  The CUDA backend
-// keeps the same pixels as BF16 in the channel first layout [T][3][H][W] and
-// converts them with v / 127.5 - 1.0 (norm_u8_to_bf16 in model.cu); the
-// conversion is folded in here so the produced BF16 values are the ones the
-// CUDA unshuffle copies.
-//
-// One invocation handles one (frame, cell, colour) triple and writes the
-// 16x16 block of that colour, exactly like the CUDA thread.
-//
-// Push constant layout (must match LqUnshufflePc in include/rcsrvk/kern_lq.hpp):
-//   0: int   T
-//   1: int   H
-//   2: int   W
-
 layout(local_size_x = 256) in;
 
-layout(set = 0, binding = 0) readonly buffer Rgb { uint8_t x[]; } rgb;
+layout(set = 0, binding = 0) readonly buffer Src { uint8_t x[]; } rgb;
 layout(set = 0, binding = 1) writeonly buffer Dst { uint16_t y[]; } dst;
 
 layout(push_constant) uniform Params {
@@ -40,30 +36,29 @@ layout(push_constant) uniform Params {
 } pc;
 
 void main() {
-  const uint idx = uint(gl_GlobalInvocationID.x);
-  const uint gw = uint(pc.W) / 16u;   // cells along x
-  const uint gh = uint(pc.H) / 16u;   // cells along y
-  const uint total = uint(pc.T) * gh * gw * 3u;
+  const int idx = int(gl_GlobalInvocationID.x);
+  const int total = pc.T * (pc.H / 16) * (pc.W / 16) * 3;
   if (idx >= total) return;
 
-  const uint c = idx % 3u;
-  uint rest = idx / 3u;
-  const uint x = rest % gw;
-  rest /= gw;
-  const uint y = rest % gh;
-  const uint t = rest / gh;
+  const int c = idx % 3;
+  const int rest = idx / 3;
+  const int x = rest % (pc.W / 16);
+  const int rest2 = rest / (pc.W / 16);
+  const int y = rest2 % (pc.H / 16);
+  const int t = rest2 / (pc.H / 16);
+  const int ox = x * 16;
+  const int oy = y * 16;
 
-  const uint ox = x * 16u;
-  const uint oy = y * 16u;
-  const uint dst_base = ((t * gh + y) * gw + x) * 768u + c * 256u;
-
-  for (uint ph = 0u; ph < 16u; ++ph) {
-    const uint row = (t * uint(pc.H) + oy + ph) * uint(pc.W) + ox;
-    for (uint pw = 0u; pw < 16u; ++pw) {
-      // The mask makes the widening to 32 bit explicit; a uint8 element is
-      // 0..255, never a negative number.
-      const uint v = uint(rgb.x[(row + pw) * 3u + c]) & 0xffu;
-      dst.y[dst_base + ph * 16u + pw] = rcsr_f32_to_bf16(float(v) / 127.5 - 1.0);
+  const int src = (t * 3 + c) * pc.H * pc.W;
+  const int dst_off = t * (pc.H / 16) * (pc.W / 16) * 768 + (y * (pc.W / 16) + x) * 768;
+  const int base = c * 256;
+  for (int ph = 0; ph < 16; ++ph) {
+    const int row = src + (oy + ph) * pc.W + ox;
+    for (int pw = 0; pw < 16; ++pw) {
+      // A uint8 element is 0..255, never a negative number; the mask makes the
+      // widening to 32 bit explicit.
+      const uint v = uint(rgb.x[row + pw]) & 0xffu;
+      dst.y[dst_off + base + ph * 16 + pw] = rcsr_f32_to_bf16(float(v) / 127.5 - 1.0);
     }
   }
 }

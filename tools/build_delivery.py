@@ -24,6 +24,15 @@ SOURCE_GLOBS = (
     "native/cuda/src/*.cu",
     "native/cuda/src/*.cpp",
     "native/cuda/tests/*.cu",
+    "native/vulkan/README.md",
+    "native/vulkan/build.ps1",
+    "native/vulkan/include/rcsrvk/*.hpp",
+    "native/vulkan/src/*.cpp",
+    "native/vulkan/shaders/*.comp",
+    "native/vulkan/shaders/*.glsl",
+    "native/vulkan/tests/*.cpp",
+    "native/vulkan/tools/*.py",
+    "native/vulkan/tools/*.ps1",
 )
 
 # The tools that build the pack, drive the executor and score the result.
@@ -33,6 +42,9 @@ TOOL_GLOBS = (
     "tools/read_pack.py",
     "tools/compare_*.py",
     "tools/fetch_weights.py",
+    "tools/diagnose_corrupt_file.py",
+    "tools/recheck_all.ps1",
+    "tools/update_doc_89.py",
 )
 
 # The evidence of the run: the JSON files and the logs, not the frames.
@@ -40,6 +52,8 @@ EVIDENCE_GLOBS = (
     "benchmarks/evidence/20261217_baseline/*.json",
     "benchmarks/evidence/20261217_baseline/README.md",
     "benchmarks/evidence/20261217_baseline/build/*.json",
+    "benchmarks/evidence/20270101_recheck/*.json",
+    "benchmarks/evidence/20270101_recheck/*.md",
     "benchmarks/scripts/pareto_matrix.py",
     "benchmarks/scripts/common.py",
 )
@@ -54,6 +68,8 @@ BINARIES = (
     "native/cuda/build/test_mma_frag.exe",
     "native/cuda/build/bench_gemm.exe",
     "native/cuda/build/bench_mma.exe",
+    "native/vulkan/build/recavsr_vulkan.exe",
+    "native/vulkan/build/vk_selftest.exe",
 )
 
 

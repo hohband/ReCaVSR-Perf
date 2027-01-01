@@ -22,7 +22,9 @@ struct TensorInfo {
   std::string name;
   DType dtype = DType::FP32;
   uint32_t ndim = 0;
-  int64_t dims[4] = {0, 0, 0, 0};
+  // The package stores up to five dimensions.  The array has to hold five,
+  // otherwise the reader writes the fifth dimension over the offset.
+  int64_t dims[5] = {0, 0, 0, 0, 0};
   uint64_t offset = 0;  // relative to the data section
   uint64_t count = 0;
   size_t bytes = 0;

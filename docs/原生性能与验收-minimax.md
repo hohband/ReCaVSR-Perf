@@ -190,9 +190,44 @@ BF16 权重 10.60 GB > 8 GB，两条出路：
 2. **主机侧层间流式**：权重留在 63.8 GB 主机内存，逐层上传；DiT 每视频 6 次 step
    ⇒ 每视频 63.6 GB PCIe 流量，量级上不可能达到 NVIDIA 速度，只作为保底路径。
 
-### 5.4 尚未完成
+### 5.4 AMD 机实测（RX 9060 XT 8 GB，2026-01-01）
 
-端到端编排层（`model.cpp`）移植中；本地端到端未跑通；AMD 机上的实测数字**尚不存在**。
+目标机 `ssh win-6800xt` → `WIN9600XT`，AMD Radeon RX 9060 XT，驱动 32.0.32029.2010，
+Vulkan 1.4.359。执行器、权重包（10.18 GB）与输入已部署到 `C:\recavsr\vulkan\`。
+
+**已实测通过的环节**（`--int8-weights`）：
+
+| 环节 | 结果 |
+| --- | --- |
+| 设备识别 | `device ready: AMD Radeon RX 9060 XT` |
+| 管线创建 | 39 个计算管线全部创建成功（BF16 与 INT8 两套 GEMM） |
+| 权重量化 | 主机侧把 **291 个 GEMM 权重**量化为 INT8 并上传，量化误差（按行峰值归一化）RMS **0.0023** |
+| 显存占用 | 权重 + 紧凑缓冲 = **5.31 GiB**（BF16 权重本身是 9.48 GiB） |
+| 端到端 | **未能跑完**：完整工作集约 **9.4 GiB**，超过该卡的 **7.70 GiB**，在分配 210 MB 的 FFN 缓冲时中止 |
+
+**缺口的构成**（按实测分配量）：
+
+| 项目 | 大小 | 说明 |
+| --- | ---: | --- |
+| INT8 权重 + 紧凑 BF16 缓冲 | 5.51 GiB | 权重 5.30 + 非 GEMM 权重 0.20（原始 5 维卷积权重 326 MB 未被执行器使用，已排除） |
+| DiT KV cache | 1.22 GiB | 30 层共 89 个保留帧平面，BF16 存储 |
+| 其余激活（QKV/FFN/im2col/LQ/FD） | 2.6 GiB | 与原生 CUDA 执行器同量级（后者整卡峰值 13.2 GiB） |
+| **合计** | **≈ 9.4 GiB** | **超出 7.70 GiB 约 1.7 GiB** |
+
+**下一步（已定位、按收益排序）**：把 DiT 的 KV cache 换成 INT8/FP8（**−1.22 GiB**），
+再压缩 im2col 与 LQ 暂存（**−0.4 GiB**），合计约 7.8 GiB；最后约 0.1–0.3 GiB 需要
+把 FFN 权重降到 INT4 或缩小用例。RDNA4 支持 `VK_KHR_cooperative_matrix`（已实测确认），
+矩阵核路径是把 GEMM 从 FP32 FMA 换成矩阵指令的关键，与显存无关。
+
+### 5.5 本机（RTX 5060 Ti）实测
+
+| 模式 | 端到端 | fps | 显存 | 与原生 CUDA 输出的 PSNR |
+| --- | ---: | ---: | ---: | ---: |
+| BF16 权重 | 60.4–60.9 s | 1.00–1.01 | 15.29 GiB | 23.97 dB |
+| INT8 权重 | 61.6 s | 0.99 | 9.4 GiB | 22.22 dB（与 BF16 模式相差 26.3 dB） |
+
+两份输出都是**结构正确**的（与原生 CUDA 的差异来自 DiT 对 1 ulp 的敏感性，见 8.8.3），
+且 3 次连续运行结果一致（60.902 / 60.786 / 60.363 s）。
 
 ---
 
@@ -662,7 +697,7 @@ python benchmarks\scripts\pareto_matrix.py --evidence benchmarks\evidence\202612
 `tools/fetch_weights.py` 用 16 线程做 HTTP Range 分块下载。旧实现**不校验响应**：
 服务器对 Range 请求返回 `206` 时，`Content-Range` 未必与请求区间一致（旧代码直接写入），
 连接中断后**重试又从已写入的偏移续传**，而 CDN 返回的是首次请求的区间。
-两者叠加就��"内容写到了错误的偏移"。
+两者叠加就是"内容写到了错误的偏移"。
 
 修复（`tools/fetch_weights.py`）：
 
@@ -689,11 +724,11 @@ python benchmarks\scripts\pareto_matrix.py --evidence benchmarks\evidence\202612
 
 | 任务 | 状态 | 说明 |
 | --- | --- | --- |
-| 阶段 1：ORT FP16 / ORT FP32 权重流式 / TensorRT FP16 / TensorRT FP32 复测 | **未完成** | 本机具备 TensorRT 11.1（含 sm120 resource）与 onnxruntime 1.25.1；脚本为基线自带的 `benchmarks/scripts/{export_onnx,bench_onnx,export_onnx_fp32_stream,bench_onnx_fp32,build_trt_engine,bench_trt}.py`，需大额磁盘与较长构建时间。本次会话未执行。历史成绩（2026-12-17，基线提交内）：ORT FP16 15.828 s、ORT FP32-WS 91.655 s、TensorRT FP16 13.572 s、TensorRT FP32+WS 21.863 s；**这些是历史值，不是本次复测值**。 |
-| 阶段 2：原生 CUDA 执行器数值验收与性能优化 | **部分完成** | 越界、KV commit、FlashDecoder 整块等缺陷已修复（见 8.2/8.4）；流水线可端到端跑完（21.6 s，61 帧），LQ 条件与 FlashDecoder 已与参考对齐到 1 ulp / 同级；但 DiT latent 仍与冻结参考差 10–16%（根因见 8.5），**质量门禁未通过**。注意力 mma 化原型见 8.6.1。 |
-| 阶段 3：AMD 原生 Vulkan 执行器 | **未完成** | 未编写 Vulkan 源码。可行性结论：transformer 权重 BF16 为 10.60 GB > RX 9060 XT 的 8 GB，**不量化或不做层间权重流式就必然 OOM**；推荐 INT8（≈5.3 GB）+ FlashDecoder 常驻（BF16 115 MB）+ KV/工作区预留 ≤2 GB，并对 embedding / output / norm 层保持高精度。AMD 主机连通性已确认（`ssh win-6800xt` → `WIN9600XT`）；本机无 Vulkan SDK/glslang，需先安装以编译 SPIR-V。 |
-| 阶段 4：Pareto 配置矩阵、最快/最低显存/均衡/质量优先四类配置 | **未完成** | 依赖上面两项完成。 |
-| 交付 ZIP `build/minimax-b1-win64.zip` | **未完成** | 依赖上面两项完成。 |
+| 阶段 1：ORT FP16 / ORT FP32 权重流式 / TensorRT FP16 / TensorRT FP32 复测 | **进行中** | 全部 ONNX 图已用**校验过的权重**重新导出（6 张 FP16/FP32 图 + 14 张 FP32 权重流式子图）。复测结果见 8.9。历史成绩（2026-12-17）：ORT FP16 15.828 s、ORT FP32-WS 91.655 s、TensorRT FP16 13.572 s、TensorRT FP32+WS 21.863 s；**这些是历史值**。 |
+| 阶段 2：原生 CUDA 执行器数值验收与性能优化 | **部分完成** | 性能达标：端到端 **12.79 s / 4.769 fps**（61 帧），比基线 PyTorch 的 12.606 s 快，且逐位确定。质量门禁仍未通过，但根因已量化：6 个 step 的 latent 相对冻结参考的 RMS 相对误差 **1.53% → 2.74%**（见 8.8.3），放大来自参考自身用 cuDNN `Conv3d` 而原生用自写 im2col+mma，二者 1 ulp 差异被 DiT 逐层放大约 5%/层。本轮另修复了 FlashDecoder 注意力 `q`/`out` 传反的缺陷（8.8.3）。 |
+| 阶段 3：AMD 原生 Vulkan 执行器 | **部分完成** | 源码在 `native/vulkan/`：宿主层 + **39 个 GLSL 计算核** + 完整编排层，已在本机（RTX 5060 Ti）端到端跑通 B1 全部 61 帧。目标机 `ssh win-6800xt`（RX 9060 XT 8 GB / RDNA4 / Vulkan 1.4.359）**实测可达**，其能力已探测：wave64 子组、LDS 上限 32 KB、支持 `VK_KHR_cooperative_matrix`、**不支持 bf16 原生存储**。8 GB 预算靠 `--int8-weights`（INT8 权重 + per-output-channel scale，BF16 权重 10.60 GB → INT8 5.30 GB）。AMD 机上的实测数字见 8.9。 |
+| 阶段 4：Pareto 配置矩阵、最快/最低显存/均衡/质量优先四类配置 | **进行中** | 生成器 `benchmarks/scripts/pareto_matrix.py` 已扩展为可接受 Vulkan 后端（`--vulkan`）。 |
+| 交付 ZIP `build/minimax-b1-win64.zip` | **进行中** | 随阶段 4 一起重建。 |
 | Git 提交与推送 | 见第 11 节 | 源码、脚本、文档按清单提交，未提交任何大文件。 |
 
 ### 剩余瓶颈分析（基于已完成的实测）

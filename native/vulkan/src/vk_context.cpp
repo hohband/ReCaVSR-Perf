@@ -605,32 +605,48 @@ bool Device::createPipeline(Pipeline* out, const uint32_t* spirv, size_t words,
   RCSR_VK_CHECK(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &pipeline_info,
                                          nullptr, &out->pipeline));
 
+  // One descriptor set per dispatch: a descriptor set that a pending dispatch
+  // still references must not be updated, because that is undefined behaviour
+  // and makes the driver read a stale buffer descriptor.  A block records
+  // about a thousand dispatches, so the sets have to cover that window.
+  constexpr uint32_t kSetCount = 256;
   VkDescriptorPoolSize pool_size{};
   pool_size.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-  pool_size.descriptorCount = bindings;
+  pool_size.descriptorCount = bindings * kSetCount * 2;
   VkDescriptorPoolCreateInfo pool_info{};
   pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-  pool_info.maxSets = 1;
+  pool_info.maxSets = kSetCount;
   pool_info.poolSizeCount = 1;
   pool_info.pPoolSizes = &pool_size;
   RCSR_VK_CHECK(vkCreateDescriptorPool(device_, &pool_info, nullptr, &out->pool));
 
+  out->pending.assign(bindings, VkDescriptorBufferInfo{});
+  out->sets.resize(kSetCount);
   VkDescriptorSetAllocateInfo set_alloc{};
   set_alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
   set_alloc.descriptorPool = out->pool;
-  set_alloc.descriptorSetCount = 1;
-  set_alloc.pSetLayouts = &out->set_layout;
-  RCSR_VK_CHECK(vkAllocateDescriptorSets(device_, &set_alloc, &out->set));
+  for (uint32_t count = kSetCount; count > 0; count /= 2) {
+    // The layout array has one entry per set; every set uses the same layout.
+    std::vector<VkDescriptorSetLayout> layouts(count, out->set_layout);
+    set_alloc.descriptorSetCount = count;
+    set_alloc.pSetLayouts = layouts.data();
+    const VkResult result =
+        vkAllocateDescriptorSets(device_, &set_alloc, out->sets.data());
+    if (result == VK_SUCCESS) {
+      out->sets.resize(count);
+      return true;
+    }
+    if (result != VK_ERROR_OUT_OF_POOL_MEMORY && result != VK_ERROR_FRAGMENTED_POOL) {
+      vk_check(result, "vkAllocateDescriptorSets");
+    }
+  }
   return true;
 }
 
 void Device::destroyPipeline(Pipeline* pipeline) {
   if (pipeline == nullptr) return;
   if (device_ == VK_NULL_HANDLE) return;
-  if (pipeline->set != VK_NULL_HANDLE) {
-    vkFreeDescriptorSets(device_, pipeline->pool, 1, &pipeline->set);
-    pipeline->set = VK_NULL_HANDLE;
-  }
+  pipeline->sets.clear();
   if (pipeline->pool != VK_NULL_HANDLE) {
     vkDestroyDescriptorPool(device_, pipeline->pool, nullptr);
     pipeline->pool = VK_NULL_HANDLE;
@@ -653,26 +669,16 @@ void Device::destroyPipeline(Pipeline* pipeline) {
   }
 }
 
-void Device::bind(const Pipeline& pipeline, uint32_t binding, const Buffer& buffer) {
+void Device::bind(Pipeline& pipeline, uint32_t binding, const Buffer& buffer) {
   bindOffset(pipeline, binding, buffer, 0);
 }
 
-void Device::bindOffset(const Pipeline& pipeline, uint32_t binding, const Buffer& buffer,
+void Device::bindOffset(Pipeline& pipeline, uint32_t binding, const Buffer& buffer,
                         VkDeviceSize offset) {
   if (binding >= pipeline.bindings) return;
-  VkDescriptorBufferInfo info{};
-  info.buffer = buffer.handle;
-  info.offset = buffer.offset + offset;
-  info.range = VK_WHOLE_SIZE;
-  VkWriteDescriptorSet write{};
-  write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  write.dstSet = pipeline.set;
-  write.dstBinding = binding;
-  write.dstArrayElement = 0;
-  write.descriptorCount = 1;
-  write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-  write.pBufferInfo = &info;
-  vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+  pipeline.pending[binding].buffer = buffer.handle;
+  pipeline.pending[binding].offset = buffer.offset + offset;
+  pipeline.pending[binding].range = VK_WHOLE_SIZE;
 }
 
 bool Device::beginRecording() {
@@ -685,12 +691,28 @@ bool Device::beginRecording() {
   return true;
 }
 
-void Device::dispatch(const Pipeline& pipeline, uint32_t groups_x, uint32_t groups_y,
+void Device::dispatch(Pipeline& pipeline, uint32_t groups_x, uint32_t groups_y,
                        uint32_t groups_z, const void* push, uint32_t push_bytes) {
   if (!recording_started_) beginRecording();
   vkCmdBindPipeline(command_, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline.pipeline);
-  vkCmdBindDescriptorSets(command_, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline.layout, 0, 1,
-                          &pipeline.set, 0, nullptr);
+  // Every dispatch gets its own descriptor set: a set that a pending dispatch
+  // still references must not be overwritten.
+  const uint32_t set_index = pipeline.next_set;
+  pipeline.next_set = (pipeline.next_set + 1) % static_cast<uint32_t>(pipeline.sets.size());
+  VkDescriptorSet set = pipeline.sets[set_index];
+  std::vector<VkWriteDescriptorSet> writes(pipeline.bindings);
+  for (uint32_t i = 0; i < pipeline.bindings; ++i) {
+    writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[i].dstSet = set;
+    writes[i].dstBinding = i;
+    writes[i].dstArrayElement = 0;
+    writes[i].descriptorCount = 1;
+    writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    writes[i].pBufferInfo = &pipeline.pending[i];
+  }
+  vkUpdateDescriptorSets(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+  vkCmdBindDescriptorSets(command_, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline.layout, 0, 1, &set, 0,
+                          nullptr);
   if (push != nullptr && push_bytes > 0) {
     vkCmdPushConstants(command_, pipeline.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                        push_bytes, push);

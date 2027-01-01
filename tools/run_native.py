@@ -47,6 +47,12 @@ def main() -> None:
     parser.add_argument("--json", type=Path, default=None)
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument(
+        "--extra-arg",
+        action="append",
+        default=[],
+        help="extra argument for the executor, repeatable (for example --int8-weights)",
+    )
     args = parser.parse_args()
 
     spec = CASES[args.case]
@@ -75,6 +81,7 @@ def main() -> None:
         "--warmup", str(args.warmup),
         "--runs", str(args.runs),
     ]
+    cmd.extend(args.extra_arg)
     print("[native] " + " ".join(cmd), flush=True)
     # The executor is started with a pipe so the device memory can be sampled
     # while it runs; the peak of the samples is the resident set.

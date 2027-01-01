@@ -1,4 +1,4 @@
-// ReCaVSR native executor: the Vulkan host orchestration.
+﻿// ReCaVSR native executor: the Vulkan host orchestration.
 //
 // This is the host side port of native/cuda/src/model.cu.  The kernels are not
 // in this file: they live in the shader families (kern_gemm, kern_norms,
@@ -172,42 +172,43 @@ struct Impl {
   }
 
   // Quantises the weight that the given view points at and returns the INT8
-  // values and the per output channel scales.  Returns false when the weight
-  // is not a two dimensional matrix.
+  // values and the per output channel scales.  The weights are prepared when
+  // the package is opened, because a device upload cannot happen while a
+  // command buffer is being recorded.
   bool quantize_weight(const Buffer& view, Buffer* values, Buffer* scales) {
     if (!int8_weights || view.handle == VK_NULL_HANDLE) return false;
     auto cached = int8_cache.find(view.offset);
-    if (cached == int8_cache.end()) {
-      const TensorInfo* info = pack.findByDataOffset(view.offset);
-      if (info == nullptr || info->ndim != 2) return false;
-      const size_t rows = static_cast<size_t>(info->dims[0]);
-      const size_t cols = static_cast<size_t>(info->dims[1]);
-      std::vector<int8_t> host_values;
-      std::vector<float> host_scales;
-      quantize_bf16_per_row(pack.data(*info), rows, cols, &host_values, &host_scales);
-      QuantizedWeight q{};
-      const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-      if (!device.createBuffer(&q.values, host_values.size(), usage, false)) return false;
-      if (!device.createBuffer(&q.scales, host_scales.size() * sizeof(float), usage, false)) {
-        return false;
-      }
-      if (!device.upload(q.values, host_values.data(), host_values.size())) return false;
-      if (!device.upload(q.scales, host_scales.data(),
-                         host_scales.size() * sizeof(float))) {
-        return false;
-      }
-      cached = int8_cache.emplace(view.offset, q).first;
-    }
+    if (cached == int8_cache.end()) return false;
     *values = cached->second.values;
     *scales = cached->second.scales;
     return true;
   }
 
+  // Quantises one weight matrix and uploads it.
+  void prepare_quantized(const TensorInfo& info) {
+    if (info.ndim != 2) return;
+    const size_t rows = static_cast<size_t>(info.dims[0]);
+    const size_t cols = static_cast<size_t>(info.dims[1]);
+    if (rows == 0 || cols == 0) return;
+    std::vector<int8_t> host_values;
+    std::vector<float> host_scales;
+    quantize_bf16_per_row(pack.data(info), rows, cols, &host_values, &host_scales);
+    QuantizedWeight q{};
+    const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    if (!device.createBuffer(&q.values, host_values.size(), usage, false)) return;
+    if (!device.createBuffer(&q.scales, host_scales.size() * sizeof(float), usage, false)) {
+      return;
+    }
+    if (!device.upload(q.values, host_values.data(), host_values.size())) return;
+    if (!device.upload(q.scales, host_scales.data(),
+                       host_scales.size() * sizeof(float))) {
+      return;
+    }
+    int8_cache.emplace(pack.offsetOf(pack.data(info)), q);
+  }
+
   // The activations.
   Buffer b_lq_u8;       // LQ tensor, planar 8 bit
-  Buffer b_lq_bf16;     // LQ tensor, planar BF16
-  Buffer b_lq_cl_bf16;  // LQ tensor, channel last BF16
-  Buffer b_lq_cl_u8;    // LQ tensor, channel last 8 bit
   Buffer b_rgb_in;      // the uploaded RGB frames, host visible
   Buffer b_recycle_f32;
   Buffer b_unsh;
@@ -441,9 +442,6 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   // 8 bit and the planar BF16 copy; the Vulkan unshuffle needs the channel
   // last 8 bit copy.
   if (!alloc(&e.b_lq_u8, (VkDeviceSize)max_rgb_frames * lq_per_frame)) return false;
-  if (!alloc(&e.b_lq_bf16, (VkDeviceSize)max_rgb_frames * lq_per_frame * 2)) return false;
-  if (!alloc(&e.b_lq_cl_bf16, (VkDeviceSize)max_rgb_frames * lq_per_frame * 2)) return false;
-  if (!alloc(&e.b_lq_cl_u8, (VkDeviceSize)max_rgb_frames * lq_per_frame)) return false;
   if (!alloc(&e.b_recycle_f32,
              (VkDeviceSize)e.latent_channels * max_frames * e.latent_h * e.latent_w * 4)) {
     return false;
@@ -488,7 +486,7 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
                                    (VkDeviceSize)lq_tokens * e.fd_dim * 2))) {
     return false;
   }
-  if (!alloc(&e.b_conv1, std::max((VkDeviceSize)e.prefix_rgb * lq_tokens * 2048 * 2,
+  if (!alloc(&e.b_conv1, std::max((VkDeviceSize)(e.prefix_rgb / 2 + 4) * lq_tokens * 2048 * 2,
                                   (VkDeviceSize)e.fd_temporal * lq_tokens *
                                       std::max(e.fd_hidden, e.fd_dim) * 2))) {
     return false;
@@ -503,7 +501,7 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
     return false;
   }
   if (!alloc(&e.b_rgb, (VkDeviceSize)max_rgb_frames * e.out_h * e.out_w * 3)) return false;
-  if (!alloc(&e.b_fd, std::max((VkDeviceSize)e.fd_temporal * e.latent_h * e.latent_w * e.fd_dim * 2 * 8,
+  if (!alloc(&e.b_fd, std::max((VkDeviceSize)e.fd_temporal * e.latent_h * e.latent_w * e.fd_dim * 2 * 2,
                                (VkDeviceSize)e.fd_temporal * lq_tokens * 768 * 2))) {
     return false;
   }
@@ -570,13 +568,46 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
     std::vector<const TensorInfo*> keep;
     for (const auto& entry : e.pack.tensors()) {
       if (Impl::is_gemm_weight(entry.second)) continue;
+      // The raw five dimensional convolution weights are kept in the package
+      // for reference, but the executor only uses their "_weight_gemm"
+      // counterpart, so they stay out of the device copy (326 MB).
+      if (entry.second.ndim == 5 &&
+          e.pack.find(entry.second.name + "_gemm") != nullptr) {
+        continue;
+      }
       keep.push_back(&entry.second);
     }
+    std::fprintf(stderr, "[vk]   %zu tensors are not GEMM weights\n", keep.size());
+    std::fflush(stderr);
     for (const TensorInfo* info : keep) {
       e.compact_offsets.emplace(info->name, compact.size());
       const uint8_t* src = static_cast<const uint8_t*>(e.pack.data(*info));
+      if (info->bytes > (8u << 20)) {
+        std::fprintf(stderr, "[vk]   copy %-40s %llu bytes at %llu\n", info->name.c_str(),
+                     static_cast<unsigned long long>(info->bytes),
+                     static_cast<unsigned long long>(e.pack.offsetOf(src)));
+        std::fflush(stderr);
+      }
       compact.insert(compact.end(), src, src + info->bytes);
     }
+    std::fprintf(stderr, "[vk]   compact buffer = %.2f MB\n",
+                 compact.size() / (1024.0 * 1024.0));
+    std::fflush(stderr);
+    // The GEMM weights are quantised now, before any command buffer is
+    // recorded: a device upload is a submission and cannot happen in the
+    // middle of a recording.
+    size_t quantised = 0;
+    for (const auto& entry : e.pack.tensors()) {
+      if (!Impl::is_gemm_weight(entry.second)) continue;
+      e.prepare_quantized(entry.second);
+      ++quantised;
+    }
+    std::fprintf(stderr, "[vk]   %zu GEMM weights quantised to INT8\n", quantised);
+    std::fflush(stderr);
+    std::fprintf(stderr, "[vk] device local memory in use: %.2f GiB of %.2f GiB\n",
+                 e.device.usedDeviceLocalBytes() / (1024.0 * 1024.0 * 1024.0),
+                 e.device.deviceLocalMemory() / (1024.0 * 1024.0 * 1024.0));
+    std::fflush(stderr);
     if (!alloc(&e.b_weights, compact.size() ? compact.size() : 4)) return false;
     if (!compact.empty() &&
         !e.device.upload(e.b_weights, compact.data(), compact.size())) {
@@ -604,6 +635,10 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
     }
   }
   std::fprintf(stderr, "[vk] weights uploaded\n");
+  std::fflush(stderr);
+  std::fprintf(stderr, "[vk] device local memory in use: %.2f GiB of %.2f GiB\n",
+               e.device.usedDeviceLocalBytes() / (1024.0 * 1024.0 * 1024.0),
+               e.device.deviceLocalMemory() / (1024.0 * 1024.0 * 1024.0));
   std::fflush(stderr);
   return true;
 }
@@ -650,7 +685,7 @@ void Executor::destroy() {
   if (!impl_) return;
   Impl& e = *impl_;
   const Buffer* buffers[] = {
-      &e.b_weights,   &e.b_lq_u8,      &e.b_lq_bf16,  &e.b_lq_cl_bf16, &e.b_lq_cl_u8,
+      &e.b_weights,   &e.b_lq_u8,
       &e.b_rgb_in,    &e.b_recycle_f32, &e.b_unsh,    &e.b_lq_hist_unsh, &e.b_lq_hist_c1,
       &e.b_hidden,    &e.b_hidden2,    &e.b_norm,    &e.b_qkv,       &e.b_q,
       &e.b_k,         &e.b_v,          &e.b_attn,    &e.b_ffn,       &e.b_proj,
@@ -735,17 +770,19 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
     // 1. the bilinear upscale into the planar 8 bit tensor,
     e.misc.rgb_to_lq_kernel(e.b_rgb_in, e.b_lq_u8, valid, H, W, e.out_h, e.out_w,
                             (float)H / e.out_h);
-    // 2. the [-1, 1] normalisation into the planar BF16 tensor,
-    e.misc.norm_u8_to_bf16_kernel(e.b_lq_u8, e.b_lq_bf16, valid * lq_per_frame);
-    // 3. the transposition into the channel last layout, one frame at a time,
-    for (int f = 0; f < valid; ++f) {
-      e.misc.permute_groups_kernel(view_at(e.b_lq_bf16, (VkDeviceSize)f * lq_per_frame * 2),
-                                   view_at(e.b_lq_cl_bf16, (VkDeviceSize)f * lq_per_frame * 2),
-                                   3, upscaled, 1);
-    }
-    // 4. and back to 8 bit, in the channel last layout the unshuffle reads.
-    e.misc.clamp_rgb_kernel(e.b_lq_cl_bf16, e.b_lq_cl_u8, valid * lq_per_frame);
+    // 2. the unshuffle reads the planar 8 bit tensor and folds in the
+    // [-1, 1] normalisation, exactly like the CUDA chain (rgb_to_lq,
+    // norm_u8_to_bf16, unshuffle) does.
 
+    {
+      std::string split_error;
+      if (!e.device.submitAndWait(&split_error)) {
+        e.error = "lq stage A: " + split_error;
+        return false;
+      }
+    }
+    std::fprintf(stderr, "[vk]   lq stage A submitted\n");
+    std::fflush(stderr);
     // --- DiT step ---------------------------------------------------------
     const int tokens = latent_frames * tokens_per_latent;
     auto dump_input = [&](const char* tag, const Buffer& src, int count) {
@@ -952,7 +989,7 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
   const int seen1 = e.conv1_frames;
   const int base1 = std::max(0, seen1 - 3);
   const int off1 = seen1 - base1;  // 0 for the prefix, 3 afterwards
-  e.lq.lq_unshuffle(e.b_lq_cl_u8,
+  e.lq.lq_unshuffle(e.b_lq_u8,
                     view_at(e.b_unsh, (VkDeviceSize)off1 * gy * gx * 768 * 2), valid, e.out_h,
                     e.out_w);
   if (off1 != 0) {
@@ -986,6 +1023,15 @@ void Executor::lq_project(Impl& e, int valid, int rgb_frames, int block_start,
   e.lq.lq_channel_norm_silu(
       view_at(e.b_conv1, (VkDeviceSize)off1 * gy * gx * 2048 * 2), e.weight("dit.lq.norm1.weight"),
       rows1, 2048, 1e-6f);
+  {
+    std::string split_error;
+    if (!e.device.submitAndWait(&split_error)) {
+      e.error = "lq stage B: " + split_error;
+      return;
+    }
+  }
+  std::fprintf(stderr, "[vk]   lq stage B submitted\n");
+  std::fflush(stderr);
   {
     // The reference refreshes the streaming history only after the convolution
     // consumed it, so the copy has to happen here and not before the kernel.
@@ -1342,7 +1388,7 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
   // The reference expands the first chunk to four LR frames (the first frame
   // repeated three times) so that the early projection always covers one group.
   const int lr_frames = (e.fd_frame_index == 0) ? 4 : take;
-  e.lq.lq_unshuffle(view_at(e.b_lq_cl_u8, (VkDeviceSize)lr_offset * 3 * e.out_h * e.out_w),
+  e.lq.lq_unshuffle(view_at(e.b_lq_u8, (VkDeviceSize)lr_offset * 3 * e.out_h * e.out_w),
                     e.b_unsh, take, e.out_h, e.out_w);
   if (lr_frames != take) {
     for (int r = 1; r < lr_frames; ++r) {

@@ -16,7 +16,9 @@ param(
 # The script is pure ASCII on purpose: PowerShell 5.1 reads a UTF-8 file
 # without a BOM as ANSI, and a non ASCII byte would break the parse.
 
-$ErrorActionPreference = 'Stop'
+# The compiler and glslang write progress information to stderr, so the error
+# preference stays on Continue and the exit codes are checked explicitly.
+$ErrorActionPreference = 'Continue'
 $root = $PSScriptRoot
 $build = Join-Path $root 'build'
 $spvDir = Join-Path $build 'spv'

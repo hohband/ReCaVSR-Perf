@@ -1,4 +1,4 @@
-// Minimal Vulkan compute host layer for the ReCaVSR native executor.
+﻿// Minimal Vulkan compute host layer for the ReCaVSR native executor.
 //
 // The layer is intentionally small: it owns the instance/device, a flat buffer
 // allocator, compute pipelines with storage-buffer bindings plus push
@@ -54,16 +54,18 @@ struct Buffer {
 
 // ------------------------------------------------------------------ pipeline
 // A compute pipeline with a fixed number of storage buffer bindings and a
-// fixed push constant block.  Descriptor sets are allocated once per
-// pipeline and refreshed before every dispatch, which is cheap compared to
-// reallocating them.
+// fixed push constant block.  Descriptor sets are allocated per pipeline and
+// handed out one per dispatch: a descriptor set that a pending dispatch still
+// references must not be updated, so every dispatch needs its own set.
 struct Pipeline {
   VkShaderModule module = VK_NULL_HANDLE;
   VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
   VkPipelineLayout layout = VK_NULL_HANDLE;
   VkPipeline pipeline = VK_NULL_HANDLE;
   VkDescriptorPool pool = VK_NULL_HANDLE;
-  VkDescriptorSet set = VK_NULL_HANDLE;
+  std::vector<VkDescriptorSet> sets;
+  std::vector<VkDescriptorBufferInfo> pending;
+  uint32_t next_set = 0;
   uint32_t bindings = 0;
   uint32_t push_bytes = 0;
 };
@@ -112,13 +114,14 @@ class Device {
                       uint32_t bindings, uint32_t push_bytes);
   void destroyPipeline(Pipeline* pipeline);
 
-  // Binds a storage buffer to a descriptor binding of the given pipeline.
-  void bind(const Pipeline& pipeline, uint32_t binding, const Buffer& buffer);
-  void bindOffset(const Pipeline& pipeline, uint32_t binding, const Buffer& buffer,
+  // Binds a storage buffer to a descriptor binding of the given pipeline.  The
+  // binding is written into the descriptor set of the next dispatch.
+  void bind(Pipeline& pipeline, uint32_t binding, const Buffer& buffer);
+  void bindOffset(Pipeline& pipeline, uint32_t binding, const Buffer& buffer,
                   VkDeviceSize offset);
 
   // Records a dispatch of the pipeline.  `push` may be null.
-  void dispatch(const Pipeline& pipeline, uint32_t groups_x, uint32_t groups_y,
+  void dispatch(Pipeline& pipeline, uint32_t groups_x, uint32_t groups_y,
                 uint32_t groups_z, const void* push, uint32_t push_bytes);
 
   // Starts recording into the single command buffer.  All dispatches until
