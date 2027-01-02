@@ -111,3 +111,11 @@ prefix 前 21 帧 PSNR-Y 45.7330、SSIM-Y 0.997178；首个 attention MAE 0.0024
 - 微基准仅用于选择候选，不替代完整 B1。
 
 证据目录：`benchmarks/evidence/kimi31_rerun/`。本文和证据不包含大型权重、引擎、视频或中间张量。
+
+## 交付与清理
+
+- Windows ZIP：`build/kimi31-rerun-b1-win64.zip`，含 CUDA/Vulkan EXE、生产 SPIR-V、运行脚本、README、LICENSE 和内部 SHA-256 清单；已验证 ZIP 与全部内部哈希。
+- ZIP SHA-256：`4f44677392d1456859dd695269a03cb5dba32e6623c3b25bf314dc4655343768`。
+- 本机清理前 C/E 可用空间：53.78/14.55 GiB；清理后 160.84/70.38 GiB。
+- AMD 清理前/后 C 盘可用空间：279.98/346.35 GiB。
+- 已删除临时 ONNX/TRT、可再生模型包、诊断 RGB 和测试构建目录；保留原始权重、原始输入、独立冻结参考、最终源码/文档/证据、最终 RGB 和 ZIP。
