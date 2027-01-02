@@ -1,7 +1,7 @@
 {
   "case": "B1",
   "exe": "E:\\ReCaVSR-minimax-perf\\native\\vulkan\\build\\recavsr_vulkan.exe",
-  "exe_sha256": "9502d706e982a0a1ee0d3effb9746915a2c687ff925d203ed2c09fb3292f422c",
+  "exe_sha256": "66899cb6d8a09092c3bf2e7d1e83cb12af2740d212991cb664ad41e41bdb42d9",
   "pack": "E:\\ReCaVSR_minimax_01\\pack\\recavsr_b1.rcvspk",
   "pack_sha256": "a0bb1bed768cc691d63e7ad7eafe9ba4402aaae7a708910c892387e9909a0855",
   "input_sha256": "c130dc554f44cb4210b9656dc00108d2056d2761923ee42c371acd9c5e7a5753",
@@ -15,14 +15,14 @@
   ],
   "summary": {
     "runs": 3,
-    "loop_s": 67.474,
-    "fps": 0.9040519311142069,
+    "loop_s": 67.93666666666667,
+    "fps": 0.8978950983759384,
     "steady_s": [
-      67.479,
-      68.239,
-      66.704
+      66.707,
+      67.689,
+      69.414
     ],
-    "external_peak_total_mib": 14343.0,
+    "external_peak_total_mib": 14360.0,
     "quality_vs_reference": {
       "psnr_y_mean": 12.066161637920677,
       "psnr_y_min": 11.42799732505311,

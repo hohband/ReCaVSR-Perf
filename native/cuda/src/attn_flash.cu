@@ -103,7 +103,11 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
   const int qy = tile_y * 4 + (r % 64) / 16;
   const int qx = tile_x * 16 + r % 16;
   const int query_frame = query_frame_base + qt;
-  const int token = qy * width + qx;
+  // The tiles cover a whole number of tiles, so the last row and column can
+  // reach past the frame.  Such a query has no token, and it must neither read
+  // nor write outside the frame.
+  const bool valid_query = (qy < height) && (qx < width);
+  const int token = valid_query ? qy * width + qx : 0;
 
   const __nv_bfloat16* q_ptr = q + ((size_t)head * tokens_per_frame * qf + (size_t)qt *
                                                        tokens_per_frame +
@@ -175,14 +179,14 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
     const int tiles_per_row = (cols % kKeyTile == 0) ? (cols / kKeyTile) : 0;
 
     for (int tile = 0; tile * kKeyTile < rows * cols; ++tile) {
-      if (tiles_per_row > 0) {
-        // The tile covers the columns [tile_off, tile_off + kKeyTile) of one
-        // row.  The column offset is relative to left, which is kx_lo.
-        const int tile_off = (tile % tiles_per_row) * kKeyTile;
-        if (tile_off >= usable_cols) continue;
-      }
+      // A tile that lies outside the usable columns is dropped with a flag
+      // instead of a continue statement: the barriers below have to be reached
+      // by every thread of the block, and a continue would skip them for part
+      // of the block only.
+      const int tile_off = (tiles_per_row > 0) ? (tile % tiles_per_row) * kKeyTile : 0;
+      const bool drop = (tiles_per_row > 0) && (tile_off >= usable_cols);
       const int tile_key0 = tile * kKeyTile;
-      {
+      if (!drop) {
         // Every warp stages a quarter of the tile; a single staging warp would
         // serialise the whole block.
         for (int j = warp * (kKeyTile / 4); j < (warp + 1) * (kKeyTile / 4); ++j) {
@@ -254,7 +258,7 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
           }
         }
         partial += __shfl_xor_sync(0xffffffff, partial, 1);
-        const float score = allowed ? partial * scale : -INFINITY;
+        const float score = (allowed && valid_query) ? partial * scale : -INFINITY;
         const float next_max = fmaxf(running_max, score);
         const float safe_max = (next_max == -INFINITY) ? 0.f : next_max;
         const float correction = exp2f(running_max - safe_max);
@@ -286,12 +290,14 @@ __global__ __launch_bounds__(kThreads) void attn_flash_kernel(
   }
 
   const float denom = fmaxf(running_sum, 1e-20f);
-  __nv_bfloat16* out_ptr =
-      out + ((size_t)head * tokens_per_frame * qf + (size_t)qt * tokens_per_frame + token) * dim +
-      dim_half * half_dim;
+  if (valid_query) {
+    __nv_bfloat16* out_ptr =
+        out + ((size_t)head * tokens_per_frame * qf + (size_t)qt * tokens_per_frame + token) * dim +
+        dim_half * half_dim;
 #pragma unroll
-  for (int d = 0; d < 32; ++d) {
-    out_ptr[d] = __float2bfloat16(acc[d] / denom);
+    for (int d = 0; d < 32; ++d) {
+      out_ptr[d] = __float2bfloat16(acc[d] / denom);
+    }
   }
 }
 

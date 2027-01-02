@@ -1,7 +1,7 @@
 {
   "case": "B1",
   "exe": "E:\\ReCaVSR-minimax-perf\\native\\cuda\\build\\recavsr_cuda.exe",
-  "exe_sha256": "4d1c85c346f096c88054cbb797c1fdf2d952da347fcd802edafc73befc0350cb",
+  "exe_sha256": "8bbcd96179d244aea7adcfa52d3c9b94fd7224345202c4a5e711b966640dafce",
   "pack": "E:\\ReCaVSR_minimax_01\\pack\\recavsr_b1.rcvspk",
   "pack_sha256": "a0bb1bed768cc691d63e7ad7eafe9ba4402aaae7a708910c892387e9909a0855",
   "input_sha256": "c130dc554f44cb4210b9656dc00108d2056d2761923ee42c371acd9c5e7a5753",
@@ -15,14 +15,14 @@
   ],
   "summary": {
     "runs": 3,
-    "loop_s": 12.519666666666666,
-    "fps": 4.872334194201124,
+    "loop_s": 13.091333333333333,
+    "fps": 4.65957121759943,
     "steady_s": [
-      12.664,
-      12.236,
-      12.659
+      12.85,
+      13.509,
+      12.915
     ],
-    "external_peak_total_mib": 13223.0,
+    "external_peak_total_mib": 13240.0,
     "quality_vs_reference": {
       "psnr_y_mean": 12.097140902601224,
       "psnr_y_min": 11.435023038284145,

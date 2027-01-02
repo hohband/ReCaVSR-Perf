@@ -553,8 +553,9 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   // still stages a whole tile of keys, so the planes that were never written
   // have to hold a defined value: otherwise the output depends on the memory
   // content of the allocation and the first run of a process differs from the
-  // runs after it.
+  // runs after it.  The same holds for the key cache of the DiT.
   cudaMemset(e.d_fd_cache, 0, (fd_back + fd_ref) * 2);
+  cudaMemset(e.d_kv, 0, total > 0 ? total : 1);
   alloc(&e.d_fd, (size_t)e.fd_temporal * e.latent_h * e.latent_w * e.fd_dim * 2 * 8);
   alloc(&e.d_qpos, 64 * sizeof(int));
   alloc(&e.d_slots, 64 * sizeof(int));
@@ -1825,8 +1826,9 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
         reinterpret_cast<__nv_bfloat16*>(e.d_ffn), current_frames * tokens, heads, dim);
     // The queries are the permuted projection in d_ffn and the attention writes
     // its result to d_attn, which the inverse permutation below reads.  The
-    // arguments used to be the other way round, which fed the attention with
-    // the stale content of d_attn and discarded its output.
+    // CUDA backend passes the two buffers the other way round: it permutes the
+    // queries into d_ffn, hands d_attn to the kernel as the query and d_ffn as
+    // the output, and then permutes d_attn back.
     attn_flash_local(e.d_ffn, base,
                      base + (size_t)e.fd_kv_groups * cache_frames * cache_plane,
                      e.d_attn, e.fd_rope[0], e.fd_rope[1], e.fd_rope[2], e.fd_rope[3], e.fd_rope[4],

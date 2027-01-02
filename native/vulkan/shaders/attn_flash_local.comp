@@ -141,7 +141,11 @@ void main() {
   const int qy = tile_y * 4 + warp;
   const int qx = tile_x * 16 + query_local;
   const int query_frame = pc.query_frame_base + qt;
-  const int token = qy * pc.width + qx;
+  // The tiles cover a whole number of tiles, so the last row and column can
+  // reach past the frame.  Such a query has no token, and it must neither read
+  // nor write outside the frame.
+  const bool valid_query = (qy < pc.height) && (qx < pc.width);
+  const int token = valid_query ? qy * pc.width + qx : 0;
 
   // ------------------------------------------------------------- the query
   float qreg[kHalfDim];
@@ -288,7 +292,7 @@ void main() {
           if (ky < ky_lo || ky >= ky_hi || kx < kx_lo || kx >= kx_hi) continue;
           const bool allowed = ky >= q_top && ky < q_top + pc.window_size &&
                                kx >= q_left && kx < q_left + pc.window_size && ky < pc.height &&
-                               kx < pc.width && p < rows * cols;
+                               kx < pc.width && p < rows * cols && valid_query;
           const float sc = allowed ? score[e] * pc.scale : neg_inf();
           const float next_max = max(running_max, sc);
           const float safe_max = (next_max == neg_inf()) ? 0.0 : next_max;
@@ -310,8 +314,10 @@ void main() {
   }
 
   const float denom = max(running_sum, 1e-20);
-  const int oidx = (head * pc.tokens_per_frame * pc.qf + qt * pc.tokens_per_frame + token) *
-                       pc.dim +
-                   dim_half * half_dim;
-  for (int d = 0; d < kHalfDim; ++d) dst.x[oidx + d] = rcsr_f32_to_bf16(acc[d] / denom);
+  if (valid_query) {
+    const int oidx = (head * pc.tokens_per_frame * pc.qf + qt * pc.tokens_per_frame + token) *
+                         pc.dim +
+                     dim_half * half_dim;
+    for (int d = 0; d < kHalfDim; ++d) dst.x[oidx + d] = rcsr_f32_to_bf16(acc[d] / denom);
+  }
 }
