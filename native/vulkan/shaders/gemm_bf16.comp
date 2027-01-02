@@ -1,0 +1,27 @@
+#version 450
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+layout(binding = 0) readonly buffer ABuffer { bfloat16_t a_data[]; };
+layout(binding = 1) readonly buffer BBuffer { bfloat16_t b_data[]; };
+layout(binding = 2) buffer CBuffer { bfloat16_t c_data[]; };
+layout(binding = 3) readonly buffer BiasBuffer { bfloat16_t bias_data[]; };
+layout(push_constant) uniform Parameters {
+    uint M; uint N; uint K; uint activation; uint use_bias;
+} p;
+
+void main() {
+    uint m = gl_GlobalInvocationID.y, n = gl_GlobalInvocationID.x;
+    if (m >= p.M || n >= p.N) return;
+    float sum = p.use_bias != 0 ? float(bias_data[n]) : 0.0;
+    for (uint k = 0; k < p.K; ++k)
+        sum += float(a_data[m * p.K + k]) * float(b_data[k * p.N + n]);
+    if (p.activation == 1) {
+        sum = 0.5 * sum * (1.0 + tanh(0.7978845608028654 * (sum + 0.044715 * sum * sum * sum)));
+    } else if (p.activation == 2) {
+        sum = sum / (1.0 + exp(-sum));
+    }
+    c_data[m * p.N + n] = bfloat16_t(sum);
+}

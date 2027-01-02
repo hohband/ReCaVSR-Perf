@@ -1,0 +1,55 @@
+{
+  "case": "B1",
+  "gate": {"psnr_y_min": 42.99, "ssim_y_min": 0.9940},
+  "configs": [
+    {
+      "platform": "cuda",
+      "name": "A_fast_resident",
+      "status": "quality_pass_speed_target_missed",
+      "median_loop_s_six_runs": 40.67285,
+      "fps": 1.49954,
+      "psnr_y": 46.3671,
+      "ssim_y": 0.997067,
+      "external_peak_mib": 15297,
+      "allocator_peak_bytes": 15622695120,
+      "rgb_sha256": "4107e5485a46d42d41f07d7458c4ba49bccb40eb5e31abff7d726c93fb244bac",
+      "pareto": "fastest_valid_but_speed_target_missed"
+    },
+    {
+      "platform": "cuda",
+      "name": "B_layer_streamed_low_memory",
+      "status": "quality_pass",
+      "median_loop_s": 46.5931,
+      "fps": 1.30863,
+      "psnr_y": 46.3671,
+      "ssim_y": 0.997067,
+      "external_peak_mib": 7291,
+      "allocator_peak_bytes": 7227814096,
+      "pinned_host_bytes": 9601214304,
+      "streamed_bytes_per_run": 52106158080,
+      "rgb_sha256": "4107e5485a46d42d41f07d7458c4ba49bccb40eb5e31abff7d726c93fb244bac",
+      "pareto": "lowest_memory_independent_value"
+    },
+    {
+      "platform": "cuda",
+      "name": "C_balanced_streamed",
+      "status": "quality_pass",
+      "median_loop_s": 46.5931,
+      "psnr_y": 46.3671,
+      "ssim_y": 0.997067,
+      "external_peak_mib": 7291,
+      "pareto": "recommended_balance_when_memory_is_constrained; A_dominates_when_unconstrained"
+    },
+    {
+      "platform": "vulkan",
+      "name": "rejected_full_b1",
+      "status": "quality_gate_failed",
+      "median_loop_s": 206.249,
+      "psnr_y": 36.8678,
+      "ssim_y": 0.957572,
+      "allocator_peak_bytes": 5426632928,
+      "pareto": "not_a_valid_config"
+    }
+  ],
+  "notes": "No valid AMD configuration yet. CUDA speed target 11.4097 s was not reached. A is preferred for speed; B/C is preferred for constrained VRAM. No mathematical global-optimality claim."
+}

@@ -1,0 +1,41 @@
+#version 450
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
+float bf_exp(float x) { return exp2(x * 1.4426950408889634); }
+layout(binding = 0) readonly buffer QBuffer { bfloat16_t q_data[]; };
+layout(binding = 1) readonly buffer KBuffer { bfloat16_t k_data[]; };
+layout(binding = 2) readonly buffer VBuffer { bfloat16_t v_data[]; };
+layout(binding = 3) buffer OutBuffer { bfloat16_t out_data[]; };
+layout(push_constant) uniform Parameters { uint query_frames; uint total_frames; uint height; uint width; } p;
+void main() {
+    uint token = gl_GlobalInvocationID.x, span = p.height * p.width;
+    if (token >= p.query_frames * span * 8) return;
+    uint head = token % 8, query = token / 8, kv_head = head / 4;
+    uint qt = query / span, qy = (query % span) / p.width, qx = query % p.width;
+    float maximum = -1e30, denominator = 0.0, accum[64];
+    for (uint d = 0; d < 64; ++d) accum[d] = 0.0;
+    int qgroup = (int(qt) + int(p.total_frames) - int(p.query_frames)) / int(p.query_frames);
+    for (uint plane = 0; plane < p.total_frames; ++plane) {
+        int kgroup = int(plane) / int(p.query_frames);
+        if (kgroup > qgroup || kgroup <= qgroup - int(p.total_frames) / int(p.query_frames)) continue;
+        for (uint ky = 0; ky < p.height; ++ky) for (uint kx = 0; kx < p.width; ++kx) {
+            if (int(ky) < int(qy) - 12 || ky >= qy + 12 || int(kx) < int(qx) - 12 || kx >= qx + 12) continue;
+            uint key = plane * span + ky * p.width + kx;
+            float score = 0.0;
+            for (uint d = 0; d < 64; ++d)
+                score += float(q_data[(query * 8 + head) * 64 + d]) * float(k_data[(key * 2 + kv_head) * 64 + d]);
+            score *= inversesqrt(64.0);
+            float next_max = max(maximum, score);
+            float correction = maximum == -1e30 ? 0.0 : bf_exp(maximum - next_max);
+            float probability = float(bfloat16_t(bf_exp(score - next_max)));
+            for (uint d = 0; d < 64; ++d)
+                accum[d] = accum[d] * correction + probability * float(v_data[(key * 2 + kv_head) * 64 + d]);
+            denominator = denominator * correction + probability;
+            maximum = next_max;
+        }
+    }
+    for (uint d = 0; d < 64; ++d)
+        out_data[(query * 8 + head) * 64 + d] = bfloat16_t(accum[d] / max(denominator, 1e-20));
+}

@@ -1,0 +1,10 @@
+{
+  "run": 0,
+  "frames": 61,
+  "loop_s": 206.249,
+  "fps": 0.295759,
+  "allocator_peak_bytes": 5426632928,
+  "streamed_bytes_this_run": 52106158080,
+  "process_peak_working_set_bytes": 11903123456,
+  "output_bytes": 224870400
+}

@@ -1,0 +1,51 @@
+#version 450
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(binding = 0) readonly buffer XBuffer { bfloat16_t x_data[]; };
+layout(binding = 1) readonly buffer WBuffer { bfloat16_t w_data[]; };
+layout(binding = 2) readonly buffer WFBuffer { float wf_data[]; };
+layout(binding = 3) readonly buffer BiasBuffer { bfloat16_t bias_data[]; };
+layout(binding = 4) readonly buffer ModBuffer { float mod_data[]; };
+layout(binding = 5) buffer YBuffer { bfloat16_t y_data[]; };
+layout(push_constant) uniform Parameters {
+    uint rows; uint dim; uint x_stride; uint flags; float eps; uint x_offset; uint mod_offset;
+} p;
+shared float sums[256];
+shared float sums2[256];
+
+void main() {
+    uint row = gl_WorkGroupID.x, tid = gl_LocalInvocationIndex;
+    if (row >= p.rows) return;
+    bool rms = (p.flags & 1) != 0;
+    float sum = 0.0, sum2 = 0.0;
+    for (uint i = tid; i < p.dim; i += 256) {
+        float v = float(x_data[row * p.x_stride + p.x_offset + i]);
+        sum += v;
+        sum2 += v * v;
+    }
+    sums[tid] = sum;
+    sums2[tid] = sum2;
+    barrier();
+    for (uint stride = 128; stride > 0; stride >>= 1) {
+        if (tid < stride) {
+            sums[tid] += sums[tid + stride];
+            sums2[tid] += sums2[tid + stride];
+        }
+        barrier();
+    }
+    float mean = sums[0] / p.dim;
+    float denom = rms ? inversesqrt(sums2[0] / p.dim + p.eps)
+                      : inversesqrt(max(sums2[0] / p.dim - mean * mean + p.eps, 0.0));
+    for (uint i = tid; i < p.dim; i += 256) {
+        float xv = float(x_data[row * p.x_stride + p.x_offset + i]);
+        float value = (rms ? xv : xv - mean) * denom;
+        if ((p.flags & 2) != 0) value *= float(w_data[i]);
+        if ((p.flags & 4) != 0) value *= wf_data[i];
+        if ((p.flags & 8) != 0) value += float(bias_data[i]);
+        if ((p.flags & 16) != 0) value = value * (1.0 + mod_data[p.mod_offset + p.dim + i]) + mod_data[p.mod_offset + i];
+        y_data[row * p.dim + i] = bfloat16_t(value);
+    }
+}

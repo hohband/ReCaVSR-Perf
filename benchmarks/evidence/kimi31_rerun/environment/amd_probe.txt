@@ -1,0 +1,24 @@
+device=AMD Radeon RX 9060 XT api=1.4.359 driver=8389024
+shaderFloat16=1 shaderInt8=1 cooperativeMatrix=1 bf16Type=1 bf16Matrix=1 fp8Matrix=1
+heap=0 size=8271167488 budget=7403888128 usage=4915200
+heap=1 size=34275000320 budget=33469693952 usage=987136
+heap=2 size=268435456 budget=240288464 usage=0
+cooperative_matrix_entries=18
+M=16 N=16 K=16 A=0 B=0 C=1 result=1 saturating=0
+M=16 N=16 K=16 A=0 B=0 C=0 result=0 saturating=0
+M=16 N=16 K=16 A=0 B=0 C=0 result=0 saturating=1
+M=16 N=16 K=16 A=7 B=7 C=5 result=5 saturating=0
+M=16 N=16 K=16 A=7 B=7 C=5 result=5 saturating=1
+M=16 N=16 K=16 A=7 B=3 C=5 result=5 saturating=0
+M=16 N=16 K=16 A=7 B=3 C=5 result=5 saturating=1
+M=16 N=16 K=16 A=3 B=7 C=5 result=5 saturating=0
+M=16 N=16 K=16 A=3 B=7 C=5 result=5 saturating=1
+M=16 N=16 K=16 A=3 B=3 C=5 result=5 saturating=0
+M=16 N=16 K=16 A=3 B=3 C=5 result=5 saturating=1
+M=16 N=16 K=16 A=1000491002 B=1000491002 C=1 result=1 saturating=0
+M=16 N=16 K=16 A=1000491002 B=1000491003 C=1 result=1 saturating=0
+M=16 N=16 K=16 A=1000491003 B=1000491002 C=1 result=1 saturating=0
+M=16 N=16 K=16 A=1000491003 B=1000491003 C=1 result=1 saturating=0
+M=16 N=16 K=16 A=1000141000 B=1000141000 C=1000141000 result=1000141000 saturating=0
+M=16 N=16 K=16 A=1000141000 B=1000141000 C=1000141000 result=1000141000 saturating=1
+M=16 N=16 K=16 A=1000141000 B=1000141000 C=1 result=1 saturating=0

@@ -1,0 +1,20 @@
+#version 450
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(binding = 0) buffer CacheKBuffer { bfloat16_t cache_k[]; };
+layout(binding = 1) buffer CacheVBuffer { bfloat16_t cache_v[]; };
+layout(binding = 2) readonly buffer CurrentKBuffer { bfloat16_t current_k[]; };
+layout(binding = 3) readonly buffer CurrentVBuffer { bfloat16_t current_v[]; };
+layout(binding = 4) readonly buffer SourceBuffer { int source[]; };
+layout(push_constant) uniform Parameters { uint cap; uint span; uint dim; } p;
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= p.cap * p.span * p.dim) return;
+    uint slot = i / (p.span * p.dim), offset = i % (p.span * p.dim);
+    int src = source[slot];
+    if (src < 0) return;
+    cache_k[i] = current_k[src * p.span * p.dim + offset];
+    cache_v[i] = current_v[src * p.span * p.dim + offset];
+}

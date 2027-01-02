@@ -1,0 +1,33 @@
+#version 450
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
+float bf_exp(float x) { return exp2(x * 1.4426950408889634); }
+layout(binding = 0) readonly buffer QBuffer { bfloat16_t q_data[]; };
+layout(binding = 1) readonly buffer KBuffer { bfloat16_t k_data[]; };
+layout(binding = 2) readonly buffer VBuffer { bfloat16_t v_data[]; };
+layout(binding = 3) buffer OutBuffer { bfloat16_t out_data[]; };
+layout(push_constant) uniform Parameters { uint tokens; } p;
+void main() {
+    uint token = gl_GlobalInvocationID.x;
+    if (token >= p.tokens * 24) return;
+    uint head = token % 24, query = token / 24;
+    float maximum = -1e30, denominator = 0.0, accum[128];
+    for (uint d = 0; d < 128; ++d) accum[d] = 0.0;
+    for (uint key = 0; key < 512; ++key) {
+        float score = 0.0;
+        for (uint d = 0; d < 128; ++d)
+            score += float(q_data[(query * 24 + head) * 128 + d]) * float(k_data[(key * 24 + head) * 128 + d]);
+        score *= inversesqrt(128.0);
+        float next_max = max(maximum, score);
+        float correction = maximum == -1e30 ? 0.0 : bf_exp(maximum - next_max);
+        float probability = float(bfloat16_t(bf_exp(score - next_max)));
+        for (uint d = 0; d < 128; ++d)
+            accum[d] = accum[d] * correction + probability * float(v_data[(key * 24 + head) * 128 + d]);
+        denominator = denominator * correction + probability;
+        maximum = next_max;
+    }
+    for (uint d = 0; d < 128; ++d)
+        out_data[(query * 24 + head) * 128 + d] = bfloat16_t(accum[d] / max(denominator, 1e-20));
+}

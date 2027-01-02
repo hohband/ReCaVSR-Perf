@@ -1,0 +1,66 @@
+#version 450
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(binding = 0) readonly buffer ABuffer { bf16vec4 a_data[]; };
+layout(binding = 1) readonly buffer BBuffer { bf16vec4 b_data[]; };
+layout(binding = 2) buffer CBuffer { float c_data[]; };
+layout(push_constant) uniform Parameters { uint M; uint N; uint K; } p;
+shared bfloat16_t As[64 * 32];
+shared bfloat16_t Bs[32 * 64];
+
+float load_a(uint index) { return float(a_data[index >> 2][index & 3]); }
+float load_b(uint index) { return float(b_data[index >> 2][index & 3]); }
+
+void main() {
+    uint m0 = gl_WorkGroupID.y * 64, n0 = gl_WorkGroupID.x * 64;
+    if (m0 + 64 > p.M || n0 + 64 > p.N) {
+        for (uint i = gl_LocalInvocationIndex; i < 64 * 64; i += 256) {
+            uint m = m0 + i / 64, n = n0 + i % 64;
+            if (m < p.M && n < p.N) {
+                float sum = 0.0;
+                for (uint k = 0; k < p.K; ++k) sum += load_a(m * p.K + k) * load_b(k * p.N + n);
+                c_data[m * p.N + n] = sum;
+            }
+        }
+        return;
+    }
+    uint warp = gl_LocalInvocationIndex / 64;
+    uint wm = (warp / 2) * 32, wn = (warp % 2) * 32;
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc[2][2];
+    for (uint i = 0; i < 2; ++i) for (uint j = 0; j < 2; ++j)
+        acc[i][j] = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+    for (uint k0 = 0; k0 < p.K; k0 += 32) {
+        for (uint i = gl_LocalInvocationIndex * 4; i < 64 * 32; i += 256 * 4) {
+            uint m = i / 32, k = i % 32;
+            bf16vec4 value = bf16vec4(0.0);
+            if (m0 + m < p.M && k0 + k < p.K) value = a_data[((m0 + m) * p.K + k0 + k) >> 2];
+            As[i] = value.x; As[i + 1] = value.y; As[i + 2] = value.z; As[i + 3] = value.w;
+        }
+        for (uint i = gl_LocalInvocationIndex * 4; i < 32 * 64; i += 256 * 4) {
+            uint k = i / 64, n = i % 64;
+            bf16vec4 value = bf16vec4(0.0);
+            if (k0 + k < p.K && n0 + n < p.N) value = b_data[((k0 + k) * p.N + n0 + n) >> 2];
+            Bs[i] = value.x; Bs[i + 1] = value.y; Bs[i + 2] = value.z; Bs[i + 3] = value.w;
+        }
+        barrier();
+        for (uint k = 0; k < 32; k += 16) {
+            coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> af[2];
+            coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> bf[2];
+            for (uint i = 0; i < 2; ++i) {
+                coopMatLoad(af[i], As, (wm + i * 16) * 32 + k, 32, gl_CooperativeMatrixLayoutRowMajor);
+                coopMatLoad(bf[i], Bs, k * 64 + wn + i * 16, 64, gl_CooperativeMatrixLayoutRowMajor);
+            }
+            for (uint i = 0; i < 2; ++i) for (uint j = 0; j < 2; ++j)
+                acc[i][j] = coopMatMulAdd(af[i], bf[j], acc[i][j]);
+        }
+        barrier();
+    }
+    for (uint i = 0; i < 2; ++i) for (uint j = 0; j < 2; ++j)
+        coopMatStore(acc[i][j], c_data, (m0 + wm + i * 16) * p.N + n0 + wn + j * 16,
+                     p.N, gl_CooperativeMatrixLayoutRowMajor);
+}

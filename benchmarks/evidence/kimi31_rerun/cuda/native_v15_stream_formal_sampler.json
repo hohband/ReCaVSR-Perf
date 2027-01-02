@@ -1,0 +1,35 @@
+{
+  "command": [
+    "native\\build\\cuda\\executor.exe",
+    "--pack",
+    "E:\\ReCaVSR_kimi31_rerun\\model_bf16.rcv",
+    "--input",
+    "E:\\ReCaVSR_kimi31_rerun\\input_B1.rci",
+    "--output-dir",
+    "E:\\ReCaVSR_kimi31_rerun\\native_v15_stream_formal",
+    "--warmups",
+    "2",
+    "--runs",
+    "3"
+  ],
+  "environment": {
+    "RECAVSR_WARP_ATTENTION": "1",
+    "RECAVSR_FLASH_MMA": "1",
+    "RECAVSR_GEMM_VEC": "1",
+    "RECAVSR_STREAM_WEIGHTS": "1",
+    "RECAVSR_PIN_PACK": "1"
+  },
+  "warmups": 2,
+  "runs": 3,
+  "process_start_s": 0.004958499994245358,
+  "memory": {
+    "before_total_used_mib": 49.0,
+    "after_total_used_mib": 49.0,
+    "samples": 2278,
+    "external_peak_total_used_mib": 7291.0,
+    "min_free_mib": 9019.5625
+  },
+  "pid": 44072,
+  "return_code": 0,
+  "wall_s": 240.0491800000018
+}

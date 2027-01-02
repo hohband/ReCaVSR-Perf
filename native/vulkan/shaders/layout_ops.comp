@@ -1,0 +1,136 @@
+#version 450
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(binding = 0) readonly buffer ABuffer { bfloat16_t a_data[]; };
+layout(binding = 1) readonly buffer BBuffer { bfloat16_t b_data[]; };
+layout(binding = 2) readonly buffer F0Buffer { float f0_data[]; };
+layout(binding = 3) readonly buffer F1Buffer { float f1_data[]; };
+layout(binding = 4) readonly buffer MetaBuffer { int meta_data[]; };
+layout(binding = 5) readonly buffer U8Buffer { uint8_t u8_data[]; };
+layout(binding = 6) buffer OutBuffer { bfloat16_t out_data[]; };
+layout(binding = 7) buffer OutFBuffer { float outf_data[]; };
+layout(binding = 8) buffer OutU8Buffer { uint8_t outu8_data[]; };
+layout(push_constant) uniform Parameters { uint op; uint a0; uint a1; uint a2; uint a3; uint a4; uint a5; uint a6; uint a7; uint a8; uint a9; uint a10; uint a11; uint a12; uint a13; uint a14; } p;
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (p.op == 0) {
+        uint t=p.a0,h=p.a1,w=p.a2, tokens=t*(h/2)*(w/2);
+        if(i>=tokens*192)return;
+        uint k=i%192,token=i/192,ph=(k/2)%2,pw=k%2,c=k/4,x=token%(w/2),y=(token/(w/2))%(h/2),f=token/((h/2)*(w/2));
+        uint iy=y*2+ph,ix=x*2+pw;
+        uint offset=((c*t+f)*h+iy)*w+ix;
+        float v=f0_data[offset];
+        out_data[i]=bfloat16_t(v);
+    } else if (p.op == 19) {
+        uint t=p.a0,h=p.a1,w=p.a2, tokens=t*(h/2)*(w/2);
+        if(i>=tokens*192)return;
+        uint k=i%192,token=i/192,ph=(k/2)%2,pw=k%2,c=k/4,x=token%(w/2),y=(token/(w/2))%(h/2),f=token/((h/2)*(w/2));
+        uint iy=y*2+ph,ix=x*2+pw;
+        uint offset=((c*t+f)*h+iy)*w+ix;
+        out_data[i]=a_data[offset];
+    } else if (p.op == 1) {
+        uint t=p.a0,h=p.a1,w=p.a2;
+        if(i>=t*48*h*w)return;
+        uint x=i%w,y=(i/w)%h,f=(i/(h*w))%t,c=i/(t*h*w);
+        uint token=(y/2)*(w/2)+x/2+f*(h/2)*(w/2),k=(y%2)*96+(x%2)*48+c;
+        outf_data[i]=f0_data[i]-float(a_data[token*192+k]);
+    } else if (p.op == 2) {
+        uint source_offset=p.a0,valid=p.a1,frames=p.a2,ih=p.a3,iw=p.a4,oh=p.a5,ow=p.a6;
+        if(i>=3*frames*oh*ow)return;
+        uint x=i%ow,y=(i/ow)%oh,t=(i/(ow*oh))%frames,c=i/(ow*oh*frames);
+        float fx=(float(x)+0.5)*iw/ow-0.5,fy=(float(y)+0.5)*ih/oh-0.5;
+        int x0=int(floor(fx)),y0=int(floor(fy)),x1=x0+1,y1=y0+1;
+        float ax=fx-x0,ay=fy-y0;
+        int cx0=clamp(x0,0,int(iw)-1),cx1=clamp(x1,0,int(iw)-1),cy0=clamp(y0,0,int(ih)-1),cy1=clamp(y1,0,int(ih)-1);
+        uint st=source_offset+min(t,valid-1);
+        uint base=st*ih*iw*3;
+        float v00=float(u8_data[base+(cy0*iw+cx0)*3+c]),v01=float(u8_data[base+(cy0*iw+cx1)*3+c]);
+        float v10=float(u8_data[base+(cy1*iw+cx0)*3+c]),v11=float(u8_data[base+(cy1*iw+cx1)*3+c]);
+        float v=(v00*(1-ax)+v01*ax)*(1-ay)+(v10*(1-ax)+v11*ax)*ay;
+        out_data[i]=bfloat16_t(v/127.5-1.0);
+    } else if (p.op == 3) {
+        uint out_t=p.a0,out_h=p.a1,out_w=p.a2,channels=p.a3,kernel_t=p.a4,ts=p.a5,ss=p.a6,current_frames=p.a7,prefix=p.a8,pixel_unshuffle=p.a9;
+        uint K=channels*kernel_t*9;
+        if(i>=out_t*out_h*out_w*K)return;
+        uint k=i%K,m=i/K,gm=m+p.a11,ox=gm%out_w,oy=(gm/out_w)%out_h,ot=gm/(out_w*out_h);
+        uint kw=k%3,kh=(k/3)%3,kt=(k/9)%kernel_t,c=k/(9*kernel_t);
+        int iy=int(oy*ss+kh)-1,ix=int(ox*ss+kw)-1;
+        float value=0.0;
+        if(iy>=0&&ix>=0){
+            int source_t=int(ot*ts+kt);uint available=current_frames;bool previous=false;
+            if(prefix!=0){if(source_t<3)source_t=0;else source_t-=3;}
+            else{if(source_t<2){previous=true;available=2;}else source_t-=2;}
+            if(pixel_unshuffle!=0){
+                uint ph=(c/16)%16,pw=c%16,rgb=c/256,py=iy*16+ph,px=ix*16+pw;
+                if(int(py)<int(out_h*16)&&int(px)<int(out_w*16)){
+                    uint H=out_h*16,W=out_w*16,idx=((rgb*available+source_t)*H+py)*W+px;
+                    value=previous?float(b_data[idx]):float(a_data[idx]);
+                }
+            }else{
+                uint H=out_h*ss,W=out_w*ss;
+                if(iy<int(H)&&ix<int(W)){
+                    uint idx=((source_t*H+iy)*W+ix)*channels+c;
+                    value=previous?float(b_data[idx]):float(a_data[idx]);
+                }
+            }
+        }
+        out_data[i]=bfloat16_t(value);
+    } else if (p.op == 4) {
+        uint tokens=p.a0,heads=p.a1,dim=p.a2,pairs=dim/2;
+        if(i>=tokens*heads*pairs)return;
+        uint pair=i%pairs,token=i/(heads*pairs),head=(i/pairs)%heads;
+        uint base=(token*heads+head)*dim+pair*2;
+        float even=float(a_data[base]),odd=float(a_data[base+1]),c=f0_data[token*pairs+pair],s=f1_data[token*pairs+pair];
+        out_data[base]=bfloat16_t(even*c-odd*s);out_data[base+1]=bfloat16_t(even*s+odd*c);
+    } else if (p.op == 6) {
+        uint tokens=p.a0,dim=p.a1;if(i>=tokens*dim)return;uint d=i%dim,token=i/dim;
+        out_data[i]=a_data[token*3*dim+2*dim+d];
+    } else if (p.op == 7) {
+        uint frames=p.a0,span=p.a1;if(i>=2*48*span)return;uint pixel=i%span,f=(i/span)%2,c=i/(2*span);
+        out_data[i]=bfloat16_t(f0_data[(c*frames+frames-2+f)*span+pixel]);
+    } else if (p.op == 8) {
+        uint frames=p.a0,channels=p.a1,span=p.a2;if(i>=2*channels*span)return;uint pixel=i%span,f=(i/span)%2,c=i/(2*span);
+        out_data[i]=a_data[(c*frames+frames-2+f)*span+pixel];
+    } else if (p.op == 9) {
+        uint span=p.a0,frames=p.a1,latent=p.a2;if(i>=span*48)return;uint pixel=i%span,c=i/span;
+        float raw=float(bfloat16_t(f0_data[(c*frames+latent)*span+pixel]));
+        out_data[pixel*48+c]=bfloat16_t(float(bfloat16_t(raw*float(b_data[c])))+float(a_data[c]));
+    } else if (p.op == 10) {
+        uint span=p.a0,height=p.a1,width=p.a2,first=p.a3,lq_offset=p.a4,total_frames=p.a5;
+        if(i>=4*span*768)return;uint k=i%768,m=i/768,pixel=m%span,f=m/span,y=pixel/width,x=pixel%width;
+        uint ph=(k/16)%16,pw=k%16,c=k/256,iy=y*16+ph,ix=x*16+pw,source_frame=first!=0?0:lq_offset+f;
+        out_data[i]=a_data[((c*total_frames+source_frame)*(height*16)+iy)*(width*16)+ix];
+    } else if (p.op == 11) {
+        uint span=p.a0;if(i>=span*192)return;uint k=i%192,pixel=i/192;
+        out_data[i]=a_data[(k/48)*span*48+pixel*48+k%48];
+    } else if (p.op == 12) {
+        uint span=p.a0;if(i>=4*span*512)return;uint c=i%512,pixel=(i/512)%span,f=i/(512*span);
+        out_data[i]=bfloat16_t(float(a_data[pixel*2048+f*512+c])+float(b_data[i]));
+    } else if (p.op == 13) {
+        uint output_offset=p.a0,skip=p.a1,lh=p.a2,lw=p.a3,H=lh*16,W=lw*16,frames=4-skip;
+        if(i>=frames*H*W*3)return;uint c=i%3,x=(i/3)%W,y=(i/3)/W%H,f=(i/3)/(W*H)+skip;
+        uint ly=y/16,lx=x/16,ph=y%16,pw=x%16,pixel=ly*lw+lx;
+        float v=float(a_data[(f*lh*lw+pixel)*768+c*256+ph*16+pw]);
+        outu8_data[(output_offset+f-skip)*H*W*3+(y*W+x)*3+c]=uint8_t(int(round((clamp(v,-1.0,1.0)+1.0)*127.5)));
+    } else if (p.op == 14) {
+        if(i<p.a0)out_data[i]=bfloat16_t(0.0);
+    } else if (p.op == 15) {
+        if(i<p.a0)out_data[i]=a_data[i];
+    } else if (p.op == 21) {
+        uint tokens=p.a0,heads=p.a1,dim=p.a2,pairs=dim/2;
+        if(i<16){uint j=i+p.a4,pair=j%pairs,token=j/(heads*pairs),head=(j/pairs)%heads,base=(token*heads+head)*dim+pair*2;float even=float(a_data[base]),odd=float(a_data[base+1]),c=f0_data[token*pairs+pair],s=f1_data[token*pairs+pair];outf_data[i*4]=even;outf_data[i*4+1]=odd;outf_data[i*4+2]=even*c-odd*s;outf_data[i*4+3]=even*s+odd*c;}
+    } else if (p.op == 20) {
+        uint tokens=p.a0,heads=p.a1,dim=p.a2,pairs=dim/2;
+        if(i<16){uint j=i+p.a4,pair=j%pairs,token=j/(heads*pairs),head=(j/pairs)%heads;outf_data[i*4]=token;outf_data[i*4+1]=pair;outf_data[i*4+2]=f0_data[token*pairs+pair];outf_data[i*4+3]=f1_data[token*pairs+pair];}
+    } else if (p.op == 18) {
+        if(i<p.a0){uint k=i%192,token=i/192,ph=(k/2)%2,pw=k%2,c=k/4,t=p.a0,h=p.a1,w=p.a2,x=token%(w/2),y=(token/(w/2))%(h/2),f=token/((h/2)*(w/2));uint iy=y*2+ph,ix=x*2+pw;uint offset=((c*t+f)*h+iy)*w+ix;outf_data[i]=offset;}
+    } else if (p.op == 17) {
+        if(i<p.a0)out_data[i]=bfloat16_t(f0_data[i]);
+    } else if (p.op == 16) {
+        if(i==0){outf_data[0]=p.op;outf_data[1]=p.a0;outf_data[2]=p.a1;outf_data[3]=p.a2;outf_data[4]=p.a3;outf_data[5]=p.a4;outf_data[6]=p.a5;outf_data[7]=p.a6;outf_data[8]=p.a7;outf_data[9]=p.a8;outf_data[10]=p.a9;outf_data[11]=p.a10;outf_data[12]=p.a11;outf_data[13]=p.a12;outf_data[14]=p.a13;outf_data[15]=p.a14;}
+    }
+}

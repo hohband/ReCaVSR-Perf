@@ -1,0 +1,78 @@
+#version 450
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
+float bf_exp(float x) { return exp2(x * 1.4426950408889634); }
+layout(binding = 0) readonly buffer QBuffer { bfloat16_t q_data[]; };
+layout(binding = 1) readonly buffer KBuffer { bfloat16_t k_data[]; };
+layout(binding = 2) readonly buffer VBuffer { bfloat16_t v_data[]; };
+layout(binding = 3) readonly buffer PKBuffer { bfloat16_t pk_data[]; };
+layout(binding = 4) readonly buffer PVBuffer { bfloat16_t pv_data[]; };
+layout(binding = 5) readonly buffer SlotBuffer { int slots[]; };
+layout(binding = 6) buffer OutBuffer { bfloat16_t out_data[]; };
+layout(push_constant) uniform Parameters { uint frames; uint height; uint width; uint cap; } p;
+
+void main() {
+    uint token = gl_GlobalInvocationID.x;
+    uint span = p.height * p.width;
+    if (token >= p.frames * span * 24) return;
+    uint head = token % 24, query = token / 24;
+    uint qy = (query % span) / p.width, qx = query % p.width;
+    float maximum = -1e30, denominator = 0.0, accum[128];
+    for (uint d = 0; d < 128; ++d) accum[d] = 0.0;
+    for (uint plane = 0; plane < p.cap + p.frames; ++plane) {
+        uint source_plane = plane;
+        bool past = plane < p.cap;
+        if (past) {
+            int slot = slots[plane];
+            if (slot < 0) continue;
+            source_plane = uint(slot);
+        } else {
+            source_plane = plane - p.cap;
+        }
+        for (uint base = 0; base < span; base += 64) {
+            float scores[64];
+            uint key_ids[64];
+            bool valid[64];
+            float chunk_max = -1e30;
+            for (uint j = 0; j < 64; ++j) {
+                uint ky = (base + j) / p.width, kx = (base + j) % p.width;
+                uint top = uint(min(max(int(qy) - 11, 0), int(p.height) - int(min(p.height, 22))));
+                uint left = uint(min(max(int(qx) - 20, 0), int(p.width) - int(min(p.width, 40))));
+                bool allowed = base + j < span && int(ky) >= int(top) && ky < top + min(p.height, 22) &&
+                               int(kx) >= int(left) && kx < left + min(p.width, 40);
+                uint key = source_plane * span + ky * p.width + kx;
+                key_ids[j] = key;
+                valid[j] = allowed;
+                float score = 0.0;
+                if (allowed) {
+                    for (uint d = 0; d < 128; ++d) {
+                        float k = past ? float(pk_data[(key * 24 + head) * 128 + d]) : float(k_data[(key * 24 + head) * 128 + d]);
+                        score += float(q_data[(query * 24 + head) * 128 + d]) * k;
+                    }
+                    score *= inversesqrt(128.0);
+                    chunk_max = max(chunk_max, score);
+                }
+                scores[j] = score;
+            }
+            float next_max = max(maximum, chunk_max);
+            float correction = maximum == -1e30 ? 0.0 : bf_exp(maximum - next_max);
+            for (uint d = 0; d < 128; ++d) accum[d] *= correction;
+            denominator *= correction;
+            for (uint j = 0; j < 64; ++j) {
+                if (!valid[j]) continue;
+                uint key = key_ids[j];
+                float probability = float(bfloat16_t(bf_exp(scores[j] - next_max)));
+                for (uint d = 0; d < 128; ++d) {
+                    float v = past ? float(pv_data[(key * 24 + head) * 128 + d]) : float(v_data[(key * 24 + head) * 128 + d]);
+                    accum[d] += probability * v;
+                }
+                denominator += probability;
+            }
+            maximum = next_max;
+        }
+    }
+    for (uint d = 0; d < 128; ++d)
+        out_data[(query * 24 + head) * 128 + d] = bfloat16_t(accum[d] / max(denominator, 1e-20));
+}

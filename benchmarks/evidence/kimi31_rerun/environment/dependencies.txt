@@ -1,0 +1,48 @@
+**********************************************************************
+** Visual Studio 2022 Developer Command Prompt v17.6.4
+** Copyright (c) 2022 Microsoft Corporation
+**********************************************************************
+Microsoft (R) COFF/PE Dumper Version 14.36.32535.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file E:\ReCaVSR-kimi31-rerun\native\build\cuda\executor.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    KERNEL32.dll
+
+  Summary
+
+        5000 .data
+        1000 .nvFatBi
+      3ED000 .nv_fatb
+        4000 .pdata
+       2A000 .rdata
+        2000 .reloc
+       67000 .text
+        1000 _RDATA
+Microsoft (R) COFF/PE Dumper Version 14.36.32535.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file E:\ReCaVSR-kimi31-rerun\native\build\vulkan\executor.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    KERNEL32.dll
+
+  Summary
+
+        3000 .data
+        4000 .pdata
+       18000 .rdata
+        1000 .reloc
+       4E000 .text
+        1000 _RDATA
+47f066fe27c517f2fdcded87f558b7edef23585885ff55069c9206f18dde3934 E:\ReCaVSR-kimi31-rerun\native\build\cuda\executor.exe
+fe3e3f7cc3da5cc70ccd6e8a84416e6c4d0c2c9495d1395443b4b407fa8cb845 E:\ReCaVSR-kimi31-rerun\native\build\vulkan\executor.exe
