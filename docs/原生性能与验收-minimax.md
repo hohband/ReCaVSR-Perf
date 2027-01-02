@@ -916,6 +916,51 @@ FlashDecoder 的 cache 现在在初始化时清零。
 
 
 
+### 8.10 FlashDecoder 逐阶段比对与本轮修复（2026-01-02）
+
+本轮重新做了隔离实验：把**原生产出的 latent** 喂给仓库自带的参考 FlashDecoder
+（`recavsr_infer.models.flashdecoder`，经 `tools/probe_fd_reference.py`），再与原生执行器
+的 RGB 对比。
+
+| 对比 | PSNR-Y |
+| --- | ---: |
+| 原生 RGB vs 参考 FD（**同一份**原生 latent） | 11.8 dB |
+| 原生 RGB vs 冻结参考 | 12.4 dB |
+| 参考 FD（**同一份**原生 latent）vs 冻结参考 | **44.7 dB** |
+
+**参考 FlashDecoder 用原生的 latent 就能复现冻结参考到 44.7 dB**，而原生执行器只差 12 dB：
+差距在 **FlashDecoder 实现本身**，不在 DiT latent。8.5 节"解码器不再是瓶颈"的归因不成立。
+
+为定位到具体算子，原生执行器新增 `--dump-fd`（逐层导出 FD 的残差流、归一化 key/value、
+注意力输出、时间投影与空间投影输出），参考侧由 `tools/probe_fd_reference.py --stages`
+导出同一批张量，逐阶段比对（B1 第 0 帧，2026-01-02）：
+
+| 阶段 | max_abs | mean_abs | 参考 RMS | 状态 |
+| --- | ---: | ---: | ---: | --- |
+| `fd_early`（LR 早期投影） | 0.0078 | 0.0008 | 0.264 | 已对齐（BF16 舍入级） |
+| `fd_in`（FD 输入 = latent 投影 + LR） | 0.0156 | 0.0012 | 0.268 | 修复后已对齐 |
+| `fd_key_bb_00_00`（归一化 key） | 0.0469 | 0.0024 | 1.222 | 修复后已对齐 |
+| `fd_bb_00_00`（backbone 第 0 层残差） | 6.4609 | 0.7659 | 2.057 | **未对齐（注意力核）** |
+| `fd_tp` / `fd_rf_*` / `fd_sp` | 1.9–5.4 | 0.31–0.56 | 0.40–0.57 | 随上游误差传播 |
+
+本轮定位并修复的 FD 缺陷：
+
+| # | 缺陷 | 症状 | 根因 | 修复 |
+| --- | --- | --- | --- | --- |
+| 1 | latent 布局读错 | 解码输出是规则网格噪声 | DiT 的 latent 布局是 `[channel][frame][h][w]`，FD 的 `latent_permute_kernel` 却按 `[frame][channel][h][w]` 读 | 按 DiT 的布局改索引，并传入帧数 |
+| 2 | 逐头 RMSNorm 的权重按组取 | 第 2 个 KV 组用别的张量当权重 | `nn.RMSNorm(head_dim)` 的权重是所有头共享的 `[64]`，核里却按 head 取 `weight + head*dim`（越界读） | 改为 `weight + d` |
+| 3 | refinement 的残差流接错 | refinement 的输出没有进入空间投影 | 参考把 `temporal_projection(backbone) + late-LR` 喂给 refinement，其输出再进 `spatial_projection`；原生让 refinement 读写 backbone 的 `d_fd` | refinement 的残差流改为 `d_conv2` |
+| 4 | KV cache 不是逐层的 | 12 层共用一份缓存、互相覆盖 | 参考每层各有一份 KV cache | cache 改为 `[layer][group][plane]` |
+| 5 | cache 修剪时机错误 | 时序注意力只看得到当前帧 | 参考在**写入前**把旧 cache 修剪到 `keep_frames` 帧；原生在写入后修剪，把历史丢了 | 修剪移到写入之前 |
+| 6 | 注意力输出缓冲越界 | refinement 的注意力写出 113 MB 越界 | `d_attn` 只按 DiT 的尺寸分配，FD 需要 4 帧 × 4800 token × 8 head × 512 dim | 按 FD 的需求取大 |
+
+修复后，FD 的输入与归一化 key 已与参考**逐位对齐到 BF16 舍入级**。
+
+**仍未解决**：注意力核的输出（`fd_bb_*`，残差流在第 0 层之后）仍与参考相差
+mean_abs 0.77（参考量级 2.06），端到端 PSNR-Y 只从 12.10 dB 升到 **12.41 dB**。
+因此本节不改写 8.9 的性能表（那一行仍是修复前的二进制）；**Vulkan 后端仍是修复前的实现**，
+同样带着上述 6 个缺陷，需要同步后才能重新给出端到端数字。
+
 ## 9. 未完成项与剩余瓶颈
 
 | 任务 | 状态 | 说明 |

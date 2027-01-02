@@ -360,6 +360,13 @@ struct Impl {
   void* d_conv2 = nullptr;
   void* d_fd = nullptr;
   void* d_fd_cache = nullptr;
+  // The staging buffer of the normalised FlashDecoder keys.  It is separate
+  // from the residual stream, because the refinement stack keeps its residual
+  // state in the same buffer that holds the temporally projected frames.
+  void* d_fd_key = nullptr;
+  // The size of the FlashDecoder backbone cache inside d_fd_cache.  The
+  // refinement cache follows it.
+  size_t fd_cache_backbone_bytes = 0;
   void* d_scratch = nullptr;
   void* d_weights = nullptr;
 
@@ -377,6 +384,8 @@ struct Impl {
   std::string error;
   std::string latent_dump;
   std::string hidden_dump;
+  std::string fd_dump;
+  int fd_dump_frames = 1;
   int hidden_dump_layers = 4;
   int detail_layer = -1;
   bool profile_attention = false;
@@ -475,6 +484,18 @@ void dump_device_buffer(FILE* f, const void* src, size_t bytes, cudaStream_t str
   RCSR_CUDA_CHECK(cudaStreamSynchronize(stream));
   std::fwrite(*pinned, 1, bytes, f);
 }
+
+// Writes one FlashDecoder stage tensor to the diagnostic directory.
+void dump_fd_tensor(const std::string& directory, const char* name, const void* src,
+                    size_t bytes, cudaStream_t stream, void** pinned, size_t* pinned_bytes) {
+  if (directory.empty()) return;
+  char path[512];
+  std::snprintf(path, sizeof(path), "%s/%s", directory.c_str(), name);
+  FILE* f = std::fopen(path, "wb");
+  if (!f) return;
+  dump_device_buffer(f, src, bytes, stream, pinned, pinned_bytes);
+  std::fclose(f);
+}
 }  // namespace
 
 bool Executor::init(const std::string& pack_path, std::string* error) {
@@ -520,7 +541,11 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   alloc(&e.d_q, (size_t)max_tokens * e.hidden_dim * 2);
   alloc(&e.d_k, (size_t)max_tokens * e.hidden_dim * 2);
   alloc(&e.d_v, (size_t)max_tokens * e.hidden_dim * 2);
-  alloc(&e.d_attn, (size_t)max_tokens * e.hidden_dim * 2);
+  // The FlashDecoder attention writes the result of every head of every token
+  // of the whole temporal group, which is larger than the DiT needs.
+  const size_t fd_attn_bytes = (size_t)e.fd_temporal * e.latent_h * e.latent_w * e.fd_heads *
+                               e.fd_dim * 2;
+  alloc(&e.d_attn, std::max((size_t)max_tokens * e.hidden_dim * 2, fd_attn_bytes));
   alloc(&e.d_ffn, (size_t)max_tokens * e.ffn_dim * 2);
   alloc(&e.d_proj, (size_t)max_tokens * 192 * 2);
   alloc(&e.d_latents, (size_t)e.latent_channels * max_frames * e.latent_h * e.latent_w * 4);
@@ -544,17 +569,25 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   }
   alloc(&e.d_kv, total > 0 ? total : 1);
 
-  const size_t fd_back =
-      (size_t)e.fd_kv_groups * e.fd_window * e.latent_h * e.latent_w * e.fd_dim * 2;
-  const size_t fd_ref = (size_t)e.fd_kv_groups * (e.fd_temporal * e.fd_window) *
-                        e.latent_h * e.latent_w * e.fd_dim * 2;
-  alloc(&e.d_fd_cache, (fd_back + fd_ref) * 2);
+  // The FlashDecoder cache holds one history per layer: every layer has its
+  // own key and value projection, so every layer keeps its own keys and
+  // values.  One layer needs groups * cache_frames planes of tokens *
+  // head_dim values, and the cache holds the keys and the values.
+  const size_t fd_head_dim = (size_t)e.fd_dim / e.fd_heads;
+  const size_t fd_plane = (size_t)e.latent_h * e.latent_w * fd_head_dim * 2;
+  const size_t fd_back_stride = (size_t)e.fd_kv_groups * e.fd_window * fd_plane;
+  const size_t fd_ref_stride =
+      (size_t)e.fd_kv_groups * (e.fd_temporal * e.fd_window) * fd_plane;
+  e.fd_cache_backbone_bytes = 2 * (size_t)e.fd_depth * fd_back_stride;
+  const size_t fd_cache_bytes =
+      e.fd_cache_backbone_bytes + 2 * (size_t)e.fd_refine_depth * fd_ref_stride;
+  alloc(&e.d_fd_cache, fd_cache_bytes);
   // The FlashDecoder cache keeps the frames that exist, but the attention
   // still stages a whole tile of keys, so the planes that were never written
   // have to hold a defined value: otherwise the output depends on the memory
   // content of the allocation and the first run of a process differs from the
   // runs after it.  The same holds for the key cache of the DiT.
-  cudaMemset(e.d_fd_cache, 0, (fd_back + fd_ref) * 2);
+  cudaMemset(e.d_fd_cache, 0, fd_cache_bytes);
   cudaMemset(e.d_kv, 0, total > 0 ? total : 1);
   alloc(&e.d_fd, (size_t)e.fd_temporal * e.latent_h * e.latent_w * e.fd_dim * 2 * 8);
   alloc(&e.d_qpos, 64 * sizeof(int));
@@ -562,6 +595,9 @@ bool Executor::init(const std::string& pack_path, std::string* error) {
   alloc(&e.d_positions, 64 * sizeof(int));
   alloc(&e.d_kvcache, (size_t)e.fd_temporal * e.latent_h * e.latent_w * e.fd_dim * 2);
   alloc(&e.d_vcache, (size_t)e.fd_temporal * e.latent_h * e.latent_w * e.fd_dim * 2);
+  // The staging buffer of the normalised keys of the FlashDecoder.
+  alloc(&e.d_fd_key, (size_t)e.fd_temporal * e.latent_h * e.latent_w * e.fd_kv_groups *
+                           fd_head_dim * 2);
 
   e.fd_latent_proj_w = pack_data(e.pack, "fd.latent_projection.weight");
   e.fd_latent_proj_b = pack_data(e.pack, "fd.latent_projection.bias");
@@ -711,6 +747,11 @@ void Executor::set_lq_dump(const std::string& directory) {
   impl_->lq_dump = directory;
 }
 
+void Executor::set_fd_dump(const std::string& directory, int frames) {
+  impl_->fd_dump = directory;
+  impl_->fd_dump_frames = frames > 0 ? frames : 1;
+}
+
 void Executor::destroy() {
   if (!impl_) return;
   Impl& e = *impl_;
@@ -719,7 +760,7 @@ void Executor::destroy() {
   f(e.d_lq_hist_c1); f(e.d_hidden); f(e.d_hidden2); f(e.d_norm); f(e.d_qkv); f(e.d_q);
   f(e.d_k); f(e.d_v); f(e.d_attn); f(e.d_ffn); f(e.d_proj); f(e.d_latents); f(e.d_recycle);
   f(e.d_kv); f(e.d_cross); f(e.d_a); f(e.d_lqcond); f(e.d_conv1); f(e.d_conv2); f(e.d_scratch);
-  f(e.d_fd_cache); f(e.d_fd); f(e.d_rgb); f(e.d_weights);
+  f(e.d_fd_cache); f(e.d_fd); f(e.d_fd_key); f(e.d_rgb); f(e.d_weights);
   if (e.stream) cudaStreamDestroy(e.stream);
   e.pack.close();
   impl_.reset();
@@ -1024,6 +1065,7 @@ bool Executor::run(const uint8_t* frames_in, int T, int H, int W, uint8_t* frame
         if (f) {
           dump_device_buffer(f, e.d_latents, sizeof(float) * total, s, &e.pinned,
                              &e.pinned_bytes);
+          std::fclose(f);
         }
       }
       const int keep = e.body_latent;
@@ -1481,14 +1523,19 @@ void Executor::dit_blocks(Impl& e, int step, int latent_frames, int tokens, cuda
 __global__ void latent_permute_kernel(const float* __restrict__ src,
                                      __nv_bfloat16* __restrict__ dst, int C, int H, int W,
                                      const float* __restrict__ mean, const float* __restrict__ stdv,
-                                     int frame_offset) {
+                                     int frame_offset, int frames) {
   const int idx = blockIdx.x * blockDim.x + threadIdx.x;
   const int total = C * H * W;
   if (idx >= total) return;
   const int w = idx % W;
   const int h = (idx / W) % H;
   const int c = idx / (W * H);
-  const float v = src[(size_t)frame_offset * total + idx] * stdv[c] + mean[c];
+  // The latents of the DiT are laid out as [channel][frame][height][width],
+  // the same layout that the patch embedding reads.  The decoder used to
+  // assume [frame][channel][height][width], so it read the wrong elements
+  // and decoded noise instead of the latent frame.
+  const float v = src[(size_t)c * frames * H * W + (size_t)frame_offset * H * W +
+                      (size_t)h * W + w] * stdv[c] + mean[c];
   dst[((size_t)(h * W + w)) * C + c] = __float2bfloat16(v);
 }
 
@@ -1530,7 +1577,7 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
       reinterpret_cast<const float*>(e.d_latents),
       reinterpret_cast<__nv_bfloat16*>(e.d_scratch), e.latent_channels, e.latent_h, e.latent_w,
       reinterpret_cast<const float*>(e.fd_latent_mean),
-      reinterpret_cast<const float*>(e.fd_latent_std), f);
+      reinterpret_cast<const float*>(e.fd_latent_std), f, latent_frames);
   gemm_nt(e.d_scratch, e.fd_latent_proj_w, e.fd_latent_proj_b, e.d_fd, tokens, dim,
           e.latent_channels, GemmOut::BF16, GemmAct::NONE, s);
 
@@ -1565,6 +1612,21 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
         reinterpret_cast<__nv_bfloat16*>(e.d_fd), count);
   }
 
+  if (!e.fd_dump.empty() && e.fd_frame_index < e.fd_dump_frames) {
+    char name[128];
+    std::snprintf(name, sizeof(name), "fd_in_%02d.bin", e.fd_frame_index);
+    dump_fd_tensor(e.fd_dump, name, e.d_fd, sizeof(uint16_t) * tokens * dim, s, &e.pinned,
+                   &e.pinned_bytes);
+  }
+  if (!e.fd_dump.empty() && e.fd_frame_index < e.fd_dump_frames) {
+    char name[128];
+    std::snprintf(name, sizeof(name), "fd_latproj_%02d.bin", e.fd_frame_index);
+    dump_fd_tensor(e.fd_dump, name, e.d_fd, sizeof(uint16_t) * tokens * dim, s, &e.pinned,
+                   &e.pinned_bytes);
+    std::snprintf(name, sizeof(name), "fd_early_%02d.bin", e.fd_frame_index);
+    dump_fd_tensor(e.fd_dump, name, e.d_lqcond, sizeof(uint16_t) * (lr_frames / 4) * tokens * dim,
+                   s, &e.pinned, &e.pinned_bytes);
+  }
   // 3. backbone
   e.stages.begin("fd_backbone", s);
   fd_stack(e, false, e.fd_frame_index, 1, tokens, s);
@@ -1582,6 +1644,12 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
         reinterpret_cast<const __nv_bfloat16*>(e.d_cross),
         reinterpret_cast<__nv_bfloat16*>(e.d_conv2), count);
   }
+  if (!e.fd_dump.empty() && e.fd_frame_index < e.fd_dump_frames) {
+    char name[128];
+    std::snprintf(name, sizeof(name), "fd_tp_%02d.bin", e.fd_frame_index);
+    dump_fd_tensor(e.fd_dump, name, e.d_conv2,
+                   sizeof(uint16_t) * e.fd_temporal * tokens * dim, s, &e.pinned, &e.pinned_bytes);
+  }
   e.stages.begin("fd_refine", s);
   fd_stack(e, true, e.fd_frame_index, e.fd_temporal, tokens, s);
   e.stages.end(s);
@@ -1592,6 +1660,12 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
           e.fd_hidden, dim, GemmOut::BF16, GemmAct::SILU, s);
   gemm_nt(e.d_conv1, e.fd_spatial2_w, e.fd_spatial2_b, e.d_conv2, e.fd_temporal * tokens, 768,
           e.fd_hidden, GemmOut::BF16, GemmAct::NONE, s);
+  if (!e.fd_dump.empty() && e.fd_frame_index < e.fd_dump_frames) {
+    char name[128];
+    std::snprintf(name, sizeof(name), "fd_sp_%02d.bin", e.fd_frame_index);
+    dump_fd_tensor(e.fd_dump, name, e.d_conv2,
+                   sizeof(uint16_t) * e.fd_temporal * tokens * 768, s, &e.pinned, &e.pinned_bytes);
+  }
   {
     const int total = e.fd_temporal * tokens * 768;
     pixel_shuffle16_kernel<<<(total + kCh - 1) / kCh, kCh, 0, s>>>(
@@ -1669,6 +1743,9 @@ __global__ void permute_groups_kernel(const __nv_bfloat16* __restrict__ in,
 }
 
 // RMSNorm over the head dimension of a [tokens][heads][dim] layout.
+// The weight is the one of nn.RMSNorm(dim): it is shared by every head, so
+// it holds dim elements and not one vector per head.  Reading it per head
+// took the values of the tensor that follows it in the weight pack.
 __global__ void rmsnorm_heads_kernel(const __nv_bfloat16* __restrict__ x,
                                      const __nv_bfloat16* __restrict__ weight,
                                      __nv_bfloat16* __restrict__ y, int tokens, int heads,
@@ -1676,8 +1753,6 @@ __global__ void rmsnorm_heads_kernel(const __nv_bfloat16* __restrict__ x,
   const int idx = blockIdx.x * blockDim.x + threadIdx.x;
   const int total = tokens * heads;
   if (idx >= total) return;
-  const int head = idx % heads;
-  const int token = idx / heads;
   const __nv_bfloat16* p = x + (size_t)idx * dim;
   float sumsq = 0.f;
   for (int d = 0; d < dim; ++d) {
@@ -1688,7 +1763,7 @@ __global__ void rmsnorm_heads_kernel(const __nv_bfloat16* __restrict__ x,
   __nv_bfloat16* o = y + (size_t)idx * dim;
   for (int d = 0; d < dim; ++d) {
     const float v = bf16_at(p + d);
-    o[d] = __float2bfloat16(v * inv * bf16_at(weight + head * dim + d));
+    o[d] = __float2bfloat16(v * inv * bf16_at(weight + d));
   }
 }
 
@@ -1706,9 +1781,19 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
   const int depth = refinement ? e.fd_refine_depth : e.fd_depth;
   const int cache_frames = refinement ? e.fd_temporal * e.fd_window : e.fd_window;
   const size_t cache_plane = (size_t)tokens * head_dim * 2;
+  // The residual stream of the stack.  The backbone keeps the hidden state of
+  // the latent frame; the reference feeds the refinement with the temporally
+  // projected frames and the spatial projection consumes the output of the
+  // refinement, so the refinement owns the residual stream of the projected
+  // frames.
+  char* resid = reinterpret_cast<char*>(refinement ? e.d_conv2 : e.d_fd);
+  // Every layer has its own key and value projection, so every layer keeps
+  // its own history.  The cache of one layer holds groups * cache_frames
+  // planes, the keys first and the values behind them.
+  const size_t layer_stride = (size_t)groups * cache_frames * cache_plane;
+  const size_t stack_stride = (size_t)depth * layer_stride;
   char* base = reinterpret_cast<char*>(e.d_fd_cache) +
-               (refinement ? (size_t)e.fd_kv_groups * e.fd_window * e.latent_h * e.latent_w * dim * 2
-                           : 0);
+               (refinement ? e.fd_cache_backbone_bytes : 0);
   // The reference keeps the last (max_frames - current_frames) cached frames and
   // appends the current ones, so the key tensor holds at most max_frames planes.
   const int keep_frames = cache_frames - current_frames;
@@ -1743,7 +1828,7 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
 
     // attention norm + projections
     e.stages.begin("fd_proj", s);
-    rmsnorm_bf16(e.d_fd, anorm, e.d_hidden2, current_frames * tokens, dim, 1e-5f, s);
+    rmsnorm_bf16(resid, anorm, e.d_hidden2, current_frames * tokens, dim, 1e-5f, s);
     gemm_nt(e.d_hidden2, qw, qb, e.d_qkv, current_frames * tokens, dim, dim, GemmOut::BF16,
             GemmAct::NONE, s);
     gemm_nt(e.d_hidden2, kw, kb, e.d_cross, current_frames * tokens, groups * head_dim, dim,
@@ -1755,27 +1840,67 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
     rmsnorm_heads_kernel<<<(current_frames * tokens * groups + kCh - 1) / kCh, kCh, 0, s>>>(
         reinterpret_cast<const __nv_bfloat16*>(e.d_cross),
         reinterpret_cast<const __nv_bfloat16*>(knorm),
-        reinterpret_cast<__nv_bfloat16*>(e.d_conv2), current_frames * tokens, groups, head_dim,
+        reinterpret_cast<__nv_bfloat16*>(e.d_fd_key), current_frames * tokens, groups, head_dim,
         1e-5f);
     rmsnorm_heads_kernel<<<(current_frames * tokens * groups + kCh - 1) / kCh, kCh, 0, s>>>(
         reinterpret_cast<const __nv_bfloat16*>(e.d_conv1),
         reinterpret_cast<const __nv_bfloat16*>(vnorm),
         reinterpret_cast<__nv_bfloat16*>(e.d_scratch), current_frames * tokens, groups, head_dim,
         1e-5f);
+    if (!e.fd_dump.empty() && e.fd_frame_index < e.fd_dump_frames) {
+      char vname[128];
+      std::snprintf(vname, sizeof(vname), "fd_val_%s_%02d_%02d.bin",
+                    refinement ? "rf" : "bb", e.fd_frame_index, l);
+      dump_fd_tensor(e.fd_dump, vname, e.d_scratch,
+                     sizeof(uint16_t) * tokens * groups * head_dim, s, &e.pinned,
+                     &e.pinned_bytes);
+    }
     // write the current frames into the cache
     {
       const int kv_total = current_frames * tokens * groups * head_dim;
+      if (!e.fd_dump.empty() && e.fd_frame_index < e.fd_dump_frames) {
+        char kname[128];
+        std::snprintf(kname, sizeof(kname), "fd_key_%s_%02d_%02d.bin",
+                      refinement ? "rf" : "bb", e.fd_frame_index, l);
+        dump_fd_tensor(e.fd_dump, kname, e.d_fd_key,
+                       sizeof(uint16_t) * tokens * groups * head_dim, s, &e.pinned,
+                       &e.pinned_bytes);
+      }
       permute_groups_kernel<<<(kv_total + kCh - 1) / kCh, kCh, 0, s>>>(
-          reinterpret_cast<const __nv_bfloat16*>(e.d_conv2),
+          reinterpret_cast<const __nv_bfloat16*>(e.d_fd_key),
           reinterpret_cast<__nv_bfloat16*>(e.d_kvcache), current_frames * tokens, groups,
           head_dim);
       permute_groups_kernel<<<(kv_total + kCh - 1) / kCh, kCh, 0, s>>>(
           reinterpret_cast<const __nv_bfloat16*>(e.d_scratch),
           reinterpret_cast<__nv_bfloat16*>(e.d_vcache), current_frames * tokens, groups,
           head_dim);
-      // cache layout: [group][frame][token][dim]
-      char* kbase = base;
-      char* vbase = base + (size_t)e.fd_kv_groups * cache_frames * cache_plane;
+      // cache layout: [layer][group][frame][token][dim]
+      char* kbase = base + (size_t)l * layer_stride;
+      char* vbase = base + stack_stride + (size_t)l * layer_stride;
+      // The reference trims the cache to the last keep_frames planes before it
+      // appends the current frames, so the retained planes are the previous
+      // frames of this layer and the attention sees them in front of the
+      // current frames.  The trim therefore has to run before the write: after
+      // the write the current frames sit at the end of the cache and the trim
+      // would drop the history instead of the oldest frames.
+      {
+        const int old_total = (step > 0)
+                                  ? std::min((step - 1) * current_frames, keep_frames) +
+                                        current_frames
+                                  : 0;
+        if (prev > 0 && old_total > prev) {
+          for (int g = 0; g < groups; ++g) {
+            for (int j = 0; j < prev; ++j) {
+              cudaMemcpyAsync(kbase + ((size_t)g * cache_frames + j) * cache_plane,
+                              kbase + ((size_t)g * cache_frames + (old_total - prev + j)) * cache_plane,
+                              (size_t)tokens * head_dim * 2, cudaMemcpyDeviceToDevice, s);
+              cudaMemcpyAsync(vbase + ((size_t)g * cache_frames + j) * cache_plane,
+                              vbase + ((size_t)g * cache_frames + (old_total - prev + j)) * cache_plane,
+                              (size_t)tokens * head_dim * 2, cudaMemcpyDeviceToDevice, s);
+            }
+          }
+        }
+      }
       for (int i = 0; i < current_frames; ++i) {
         const int frame = prev + i;
         for (int g = 0; g < groups; ++g) {
@@ -1798,26 +1923,6 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
                           (size_t)tokens * head_dim * 2, cudaMemcpyDeviceToDevice, s);
         }
       }
-      // The cache keeps the last keep_frames planes: the oldest ones are
-      // dropped and the retained ones move to the front of the cache.  The
-      // current frames were written first, so they are part of the retained
-      // set.
-      {
-        const int total = prev + current_frames;
-        if (total > keep_frames) {
-          const int drop = total - keep_frames;
-          for (int g = 0; g < groups; ++g) {
-            for (int j = 0; j < keep_frames; ++j) {
-              cudaMemcpyAsync(kbase + ((size_t)g * cache_frames + j) * cache_plane,
-                              kbase + ((size_t)g * cache_frames + drop + j) * cache_plane,
-                              (size_t)tokens * head_dim * 2, cudaMemcpyDeviceToDevice, s);
-              cudaMemcpyAsync(vbase + ((size_t)g * cache_frames + j) * cache_plane,
-                              vbase + ((size_t)g * cache_frames + drop + j) * cache_plane,
-                              (size_t)tokens * head_dim * 2, cudaMemcpyDeviceToDevice, s);
-            }
-          }
-        }
-      }
     }
     // attention: the kernel expects the [head][token][dim] layout
     e.stages.begin("fd_attn", s);
@@ -1829,8 +1934,8 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
     // CUDA backend passes the two buffers the other way round: it permutes the
     // queries into d_ffn, hands d_attn to the kernel as the query and d_ffn as
     // the output, and then permutes d_attn back.
-    attn_flash_local(e.d_ffn, base,
-                     base + (size_t)e.fd_kv_groups * cache_frames * cache_plane,
+    attn_flash_local(e.d_ffn, base + (size_t)l * layer_stride,
+                     base + stack_stride + (size_t)l * layer_stride,
                      e.d_attn, e.fd_rope[0], e.fd_rope[1], e.fd_rope[2], e.fd_rope[3], e.fd_rope[4],
                      e.fd_rope[5], e.latent_h, e.latent_w, current_frames, nf, prev, group_size,
                      temporal_window, e.fd_spatial_window, head_dim, tokens, prev, heads, groups,
@@ -1842,16 +1947,24 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
         reinterpret_cast<__nv_bfloat16*>(e.d_conv1), current_frames * tokens, heads, dim);
     gemm_nt(e.d_conv1, ow, ob, e.d_hidden2, current_frames * tokens, dim, dim, GemmOut::BF16,
             GemmAct::NONE, s);
+    if (!e.fd_dump.empty() && e.fd_frame_index < e.fd_dump_frames) {
+      char aname[128];
+      std::snprintf(aname, sizeof(aname), "fd_attnout_%s_%02d_%02d.bin",
+                    refinement ? "rf" : "bb", e.fd_frame_index, l);
+      dump_fd_tensor(e.fd_dump, aname, e.d_hidden2,
+                     sizeof(uint16_t) * current_frames * tokens * dim, s, &e.pinned,
+                     &e.pinned_bytes);
+    }
     {
       const int count = current_frames * tokens * dim;
       add_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(
-          reinterpret_cast<const __nv_bfloat16*>(e.d_fd),
+          reinterpret_cast<const __nv_bfloat16*>(resid),
           reinterpret_cast<const __nv_bfloat16*>(e.d_hidden2),
-          reinterpret_cast<__nv_bfloat16*>(e.d_fd), count);
+          reinterpret_cast<__nv_bfloat16*>(resid), count);
     }
     // 6. feed forward (SwiGLU)
     e.stages.begin("fd_ffn", s);
-    rmsnorm_bf16(e.d_fd, fnorm, e.d_hidden2, current_frames * tokens, dim, 1e-5f, s);
+    rmsnorm_bf16(resid, fnorm, e.d_hidden2, current_frames * tokens, dim, 1e-5f, s);
     {
       const int ff_rows = current_frames * tokens;
       char* gate = reinterpret_cast<char*>(e.d_ffn);
@@ -1871,9 +1984,16 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
     {
       const int count = current_frames * tokens * dim;
       add_kernel<<<(count + kCh - 1) / kCh, kCh, 0, s>>>(
-          reinterpret_cast<const __nv_bfloat16*>(e.d_fd),
+          reinterpret_cast<const __nv_bfloat16*>(resid),
           reinterpret_cast<const __nv_bfloat16*>(e.d_hidden2),
-          reinterpret_cast<__nv_bfloat16*>(e.d_fd), count);
+          reinterpret_cast<__nv_bfloat16*>(resid), count);
+    }
+    if (!e.fd_dump.empty() && e.fd_frame_index < e.fd_dump_frames) {
+      char name[128];
+      std::snprintf(name, sizeof(name),
+                    refinement ? "fd_rf_%02d_%02d.bin" : "fd_bb_%02d_%02d.bin", e.fd_frame_index, l);
+      dump_fd_tensor(e.fd_dump, name, resid, sizeof(uint16_t) * current_frames * tokens * dim, s,
+                     &e.pinned, &e.pinned_bytes);
     }
   }
 }

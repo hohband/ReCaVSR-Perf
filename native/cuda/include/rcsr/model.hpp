@@ -95,6 +95,11 @@ class Executor {
   // Optional diagnostic dump of the LQ conditioning intermediates (first block).
   void set_lq_dump(const std::string& directory);
 
+  // Optional diagnostic dump of the FlashDecoder stage tensors (BF16), one
+  // file per stage, so the decoder can be compared with the reference stage
+  // by stage.  Only the first `frames` decoded frames are written.
+  void set_fd_dump(const std::string& directory, int frames);
+
   int out_h() const;
   int out_w() const;
   double last_step_ms() const;

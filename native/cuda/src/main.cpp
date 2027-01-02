@@ -54,6 +54,8 @@ void write_file(const std::string& path, const void* data, size_t bytes) {
 
 int main(int argc, char** argv) {
   std::string pack_path, input_path, output_path, json_path, latent_dump, hidden_dump, lq_dump;
+  std::string fd_dump;
+  int fd_dump_frames = 1;
   int hidden_layers = 4;
  int detail_layer = -1;
  bool profile_attn = false;
@@ -73,6 +75,8 @@ int main(int argc, char** argv) {
     else if (a == "--profile-attn") profile_attn = true;
     else if (a == "--profile-stage") profile_stage = true;
     else if (a == "--dump-lq") lq_dump = next();
+    else if (a == "--dump-fd") fd_dump = next();
+    else if (a == "--dump-fd-frames") fd_dump_frames = std::atoi(next().c_str());
     else if (a == "--frames") frames = std::atoi(next().c_str());
     else if (a == "--width") width = std::atoi(next().c_str());
     else if (a == "--height") height = std::atoi(next().c_str());
@@ -107,6 +111,10 @@ int main(int argc, char** argv) {
   if (!lq_dump.empty()) {
     exec.set_lq_dump(lq_dump);
     ::CreateDirectoryA(lq_dump.c_str(), nullptr);
+  }
+  if (!fd_dump.empty()) {
+    exec.set_fd_dump(fd_dump, fd_dump_frames);
+    ::CreateDirectoryA(fd_dump.c_str(), nullptr);
   }
   const int out_h = exec.out_h();
   const int out_w = exec.out_w();
