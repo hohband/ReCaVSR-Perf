@@ -64,6 +64,7 @@ EVIDENCE_GLOBS = (
 
 DOCS = (
     "docs/原生性能与验收-minimax.md",
+    "docs/优化总结报告-20270102.md",
     "README.md",
 )
 

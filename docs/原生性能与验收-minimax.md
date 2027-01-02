@@ -956,6 +956,12 @@ FlashDecoder 的 cache 现在在初始化时清零。
 
 修复后，FD 的输入与归一化 key 已与参考**逐位对齐到 BF16 舍入级**。
 
+**首轮与稳态的差异同时消失**：同一进程里第一次执行（--warmup 0 --runs 1）与
+稳态执行（--warmup 1 --runs 3）的输出 SHA-256 完全一致
+（77F8A30A0801703D67E9E46BDF9F96CC5DF3B6647B4E6F0425AEB58FAA52DC65），
+与 8.8.4 记录的同一进程首轮与稳态输出不同相反——根因就是 refinement 读到了
+未初始化的内存。
+
 **仍未解决**：注意力核的输出（`fd_bb_*`，残差流在第 0 层之后）仍与参考相差
 mean_abs 0.77（参考量级 2.06），端到端 PSNR-Y 只从 12.10 dB 升到 **12.41 dB**。
 因此本节不改写 8.9 的性能表（那一行仍是修复前的二进制）；**Vulkan 后端仍是修复前的实现**，
@@ -970,6 +976,7 @@ mean_abs 0.77（参考量级 2.06），端到端 PSNR-Y 只从 12.10 dB 升到 *
 | 阶段 3：AMD 原生 Vulkan 执行器 | **完成** | 源码在 `native/vulkan/`：宿主层 + **39 个 GLSL 计算核** + 完整编排层。**本机（RTX 5060 Ti）与目标机（RX 9060 XT 8 GB / RDNA4 / Vulkan 1.4.359）都已端到端跑通 B1 全部 61 帧**。8 GB 预算靠 `--int8-weights`（INT8 权重 + per-output-channel scale）+ `--stream-weights`（DiT 的 FFN 权重留在主机侧按需上传），设备侧只占 **5.07 GiB**。此前的 `VK_ERROR_DEVICE_LOST` 已定位（NVIDIA 驱动 Xid 153，批量提交触发）并改为逐 dispatch 提交，见 5.6。AMD 数字见 5.4 与 8.9。 |
 | 阶段 4：Pareto 配置矩阵、最快/最低显存/均衡/质量优先四类配置 | **完成** | 生成器 `benchmarks/scripts/pareto_matrix.py` 接受 `--vulkan` / `--vulkan-amd`，矩阵与 Markdown 表在 `benchmarks/evidence/20270101_recheck/pareto_B1.{json,md}`。 |
 | 交付 ZIP `build/minimax-b1-win64.zip` | **完成** | 含 CUDA / Vulkan 两个执行器的源码、构建脚本、工具、证据与文档，`MANIFEST.json` 列出每个文件的 sha256。 |
+| FlashDecoder 与参考实现对齐（8.10） | **部分完成** | 新增 --dump-fd 与 	ools/probe_fd_reference.py --stages，逐阶段比对定位并修复 6 处缺陷（latent 布局、逐头 RMSNorm 权重、refinement 残差流、逐层 KV cache、cache 修剪时机、注意力输出缓冲越界）。FD 的输入与归一化 key 已与参考逐位对齐；注意力核仍差 mean_abs 0.77，端到端 PSNR-Y 12.41 dB。 |
 | Git 提交与推送 | **完成** | 源码、脚本、文档按清单提交到 `minimax-perf-opt`，未提交任何大文件（权重与权重包都不入库）。 |
 
 ### 剩余瓶颈分析（基于已完成的实测）
@@ -982,8 +989,13 @@ mean_abs 0.77（参考量级 2.06），端到端 PSNR-Y 只从 12.10 dB 升到 *
 * 瓶颈是注意力（FFMA 实现）与 LQ 卷积的 im2col 搬运。
 * 已定位的下一步：注意力改张量核（预计 −200 ms/层）、GEMM 引入 ldmatrix、
   CUDA Graph 捕获 prefix/body 两种形状、权重分页以进一步降显存。
-* **FlashDecoder 的状态泄漏未找全**（8.8.4）：缓存窗口与 RoPE 帧号已按参考实现修正，
-  但同一进程的首轮与稳态输出仍不同；分叉在 FD 的第 2 帧，DiT 的 latent 相同。
-  下一步是用 FD 中间量（cache 平面、注意力概率）做逐帧比对定位剩余的状态来源。
+* **FlashDecoder 的首轮/稳态差异已定位并修复**（8.10）：根因是 refinement 的残差流
+  接错缓冲——它按 4 帧读取 backbone 的隐藏状态，而那里只写过 1 帧，于是读到了未初始化的
+  内存，首轮与稳态自然不同。修复后 FD 的输入与归一化 key 与参考逐位对齐（BF16 舍入级）。
+* **FlashDecoder 的注意力核仍未对齐**：第 0 层残差与参考差 mean_abs 0.77（参考量级 2.06），
+  端到端 PSNR-Y **12.41 dB**。下一步：把 attn_flash_kernel 的打分/掩码/RoPE 与参考的
+  _local_attention（triton 核）逐项对齐，可复用 8.10 的逐阶段比对方法。
+* **Vulkan 后端尚未同步 8.10 的 6 处 FD 修复**，它仍带同样的缺陷；同步后需要重跑
+  本机与 AMD 机的端到端数字并刷新 8.9 的性能表。
 * **Vulkan 后端的 GEMM 仍是 FP32 FMA**：RDNA4 的 `VK_KHR_cooperative_matrix`
   （revision 2，已实测确认存在）是把 AMD 机从 428 s 拉近 NVIDIA 的主要杠杆。
