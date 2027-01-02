@@ -1,0 +1,127 @@
+{
+  "case": "B1",
+  "native_dir": "E:\\ReCaVSR_minimax_01\\fdnat",
+  "reference_dir": "E:\\ReCaVSR_minimax_01\\fdrefstages",
+  "stages": [
+    {
+      "file": "fd_attnout_bb_00_00.bin",
+      "kind": "attnout",
+      "count": 2457600,
+      "max_abs": 2.338623046875,
+      "mean_abs": 0.30336838960647583,
+      "ref_rms": 0.4350527226924896
+    },
+    {
+      "file": "fd_attnout_rf_00_00.bin",
+      "kind": "attnout",
+      "count": 9830400,
+      "max_abs": 1.0037841796875,
+      "mean_abs": 0.15893243253231049,
+      "ref_rms": 0.20429129898548126
+    },
+    {
+      "file": "fd_bb_00_00.bin",
+      "kind": "bb",
+      "count": 2457600,
+      "max_abs": 6.4609375,
+      "mean_abs": 0.7659056782722473,
+      "ref_rms": 2.056633949279785
+    },
+    {
+      "file": "fd_bb_01_00.bin",
+      "kind": "bb",
+      "count": 2457600,
+      "max_abs": 6.71875,
+      "mean_abs": 0.9027763605117798,
+      "ref_rms": 1.9304125308990479
+    },
+    {
+      "file": "fd_early_00.bin",
+      "kind": "early",
+      "count": 2457600,
+      "max_abs": 0.0078125,
+      "mean_abs": 0.0008128737681545317,
+      "ref_rms": 0.26400142908096313
+    },
+    {
+      "file": "fd_in_00.bin",
+      "kind": "in",
+      "count": 2457600,
+      "max_abs": 0.015625,
+      "mean_abs": 0.0011845362605527043,
+      "ref_rms": 0.26833009719848633
+    },
+    {
+      "file": "fd_key_bb_00_00.bin",
+      "kind": "key",
+      "count": 614400,
+      "max_abs": 0.046875,
+      "mean_abs": 0.002427764004096389,
+      "ref_rms": 1.222130298614502
+    },
+    {
+      "file": "fd_key_rf_00_00.bin",
+      "kind": "key",
+      "count": 2457600,
+      "max_abs": 7.515625,
+      "mean_abs": 0.8373422622680664,
+      "ref_rms": 1.0236083269119263
+    },
+    {
+      "file": "fd_latproj_00.bin",
+      "kind": "latproj",
+      "count": 2457600,
+      "max_abs": 0.0078125,
+      "mean_abs": 0.0007031414425000548,
+      "ref_rms": 0.22790122032165527
+    },
+    {
+      "file": "fd_rf_00_00.bin",
+      "kind": "rf",
+      "count": 9830400,
+      "max_abs": 5.5,
+      "mean_abs": 0.5177221894264221,
+      "ref_rms": 0.569779098033905
+    },
+    {
+      "file": "fd_rf_01_00.bin",
+      "kind": "rf",
+      "count": 9830400,
+      "max_abs": 6.078125,
+      "mean_abs": 0.5526148080825806,
+      "ref_rms": 0.5546175241470337
+    },
+    {
+      "file": "fd_sp_00.bin",
+      "kind": "sp",
+      "count": 14745600,
+      "max_abs": 1.95703125,
+      "mean_abs": 0.31347835063934326,
+      "ref_rms": 0.468304306268692
+    },
+    {
+      "file": "fd_tp_00.bin",
+      "kind": "tp",
+      "count": 9830400,
+      "max_abs": 5.3515625,
+      "mean_abs": 0.39534279704093933,
+      "ref_rms": 0.39681294560432434
+    },
+    {
+      "file": "fd_val_bb_00_00.bin",
+      "kind": "val",
+      "count": 614400,
+      "max_abs": 0.03125,
+      "mean_abs": 0.0028565048705786467,
+      "ref_rms": 0.8573014140129089
+    },
+    {
+      "file": "fd_val_rf_00_00.bin",
+      "kind": "val",
+      "count": 2457600,
+      "max_abs": 5.640625,
+      "mean_abs": 0.8140462636947632,
+      "ref_rms": 0.7851265072822571
+    }
+  ]
+}

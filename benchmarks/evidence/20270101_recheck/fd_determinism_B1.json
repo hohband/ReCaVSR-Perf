@@ -1,0 +1,33 @@
+{
+  "case": "B1",
+  "date": "2026-01-02",
+  "executor": "native/cuda/build/recavsr_cuda.exe",
+  "commit": "313deaa",
+  "note": "The FlashDecoder fixes of this round removed the read of uninitialised memory (the refinement stack consumed four frames of a buffer that only ever held one), so the first execution of a process and the steady executions now agree bit for bit.",
+  "runs": [
+    {
+      "label": "first execution of the process",
+      "command": "recavsr_cuda.exe --warmup 0 --runs 1",
+      "output": "fd_first.rgb",
+      "sha256": "77F8A30A0801703D67E9E46BDF9F96CC5DF3B6647B4E6F0425AEB58FAA52DC65"
+    },
+    {
+      "label": "steady executions of the same process",
+      "command": "recavsr_cuda.exe --warmup 1 --runs 3",
+      "output": "fd_steady.rgb",
+      "sha256": "77F8A30A0801703D67E9E46BDF9F96CC5DF3B6647B4E6F0425AEB58FAA52DC65"
+    },
+    {
+      "label": "independent invocation with the stage dump enabled",
+      "command": "recavsr_cuda.exe --warmup 0 --runs 1 --dump-fd <dir>",
+      "output": "out_fdfix6.rgb",
+      "sha256": "77F8A30A0801703D67E9E46BDF9F96CC5DF3B6647B4E6F0425AEB58FAA52DC65"
+    }
+  ],
+  "all_equal": true,
+  "before_the_fix": {
+    "note": "The first execution and the steady executions differed before the FlashDecoder fixes; the divergence started at the second decoded frame while the DiT latents were bit identical.",
+    "first_sha256": "d3839493",
+    "steady_sha256": "30d9dde2"
+  }
+}

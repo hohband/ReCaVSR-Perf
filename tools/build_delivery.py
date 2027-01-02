@@ -49,6 +49,8 @@ TOOL_GLOBS = (
     "tools/finish_evidence.py",
     "tools/recheck_all.ps1",
     "tools/update_doc_89.py",
+    "tools/probe_fd_reference.py",
+    "tools/compare_fd_stages.py",
 )
 
 # The evidence of the run: the JSON files and the logs, not the frames.
@@ -58,6 +60,7 @@ EVIDENCE_GLOBS = (
     "benchmarks/evidence/20261217_baseline/build/*.json",
     "benchmarks/evidence/20270101_recheck/*.json",
     "benchmarks/evidence/20270101_recheck/*.md",
+    "benchmarks/evidence/20270101_recheck/*.txt",
     "benchmarks/scripts/pareto_matrix.py",
     "benchmarks/scripts/common.py",
 )

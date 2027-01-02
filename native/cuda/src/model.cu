@@ -1580,6 +1580,12 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
       reinterpret_cast<const float*>(e.fd_latent_std), f, latent_frames);
   gemm_nt(e.d_scratch, e.fd_latent_proj_w, e.fd_latent_proj_b, e.d_fd, tokens, dim,
           e.latent_channels, GemmOut::BF16, GemmAct::NONE, s);
+  if (!e.fd_dump.empty() && e.fd_frame_index < e.fd_dump_frames) {
+    char name[128];
+    std::snprintf(name, sizeof(name), "fd_latproj_%02d.bin", e.fd_frame_index);
+    dump_fd_tensor(e.fd_dump, name, e.d_fd, sizeof(uint16_t) * tokens * dim, s, &e.pinned,
+                   &e.pinned_bytes);
+  }
 
   // 2. LR conditioning
   // The reference expands the first chunk to four LR frames (the first frame
@@ -1601,6 +1607,12 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
       reinterpret_cast<__nv_bfloat16*>(e.d_conv2), lr_frames / 4, tokens, 48);
   gemm_nt(e.d_conv2, e.fd_lr_early_w, nullptr, e.d_lqcond, (lr_frames / 4) * tokens, dim, 192,
           GemmOut::BF16, GemmAct::NONE, s);
+  if (!e.fd_dump.empty() && e.fd_frame_index < e.fd_dump_frames) {
+    char name[128];
+    std::snprintf(name, sizeof(name), "fd_early_%02d.bin", e.fd_frame_index);
+    dump_fd_tensor(e.fd_dump, name, e.d_lqcond, sizeof(uint16_t) * (lr_frames / 4) * tokens * dim,
+                   s, &e.pinned, &e.pinned_bytes);
+  }
   gemm_nt(e.d_conv1, e.fd_lr_late_w, nullptr, e.d_cross, lr_frames * tokens, dim, 48,
           GemmOut::BF16, GemmAct::NONE, s);
   // add the early projection to the backbone hidden states
@@ -1617,15 +1629,6 @@ void Executor::fd_step(Impl& e, int f, int latent_frames, int take, int lr_offse
     std::snprintf(name, sizeof(name), "fd_in_%02d.bin", e.fd_frame_index);
     dump_fd_tensor(e.fd_dump, name, e.d_fd, sizeof(uint16_t) * tokens * dim, s, &e.pinned,
                    &e.pinned_bytes);
-  }
-  if (!e.fd_dump.empty() && e.fd_frame_index < e.fd_dump_frames) {
-    char name[128];
-    std::snprintf(name, sizeof(name), "fd_latproj_%02d.bin", e.fd_frame_index);
-    dump_fd_tensor(e.fd_dump, name, e.d_fd, sizeof(uint16_t) * tokens * dim, s, &e.pinned,
-                   &e.pinned_bytes);
-    std::snprintf(name, sizeof(name), "fd_early_%02d.bin", e.fd_frame_index);
-    dump_fd_tensor(e.fd_dump, name, e.d_lqcond, sizeof(uint16_t) * (lr_frames / 4) * tokens * dim,
-                   s, &e.pinned, &e.pinned_bytes);
   }
   // 3. backbone
   e.stages.begin("fd_backbone", s);
@@ -1852,8 +1855,8 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
       std::snprintf(vname, sizeof(vname), "fd_val_%s_%02d_%02d.bin",
                     refinement ? "rf" : "bb", e.fd_frame_index, l);
       dump_fd_tensor(e.fd_dump, vname, e.d_scratch,
-                     sizeof(uint16_t) * tokens * groups * head_dim, s, &e.pinned,
-                     &e.pinned_bytes);
+                     sizeof(uint16_t) * current_frames * tokens * groups * head_dim, s,
+                     &e.pinned, &e.pinned_bytes);
     }
     // write the current frames into the cache
     {
@@ -1863,8 +1866,8 @@ void Executor::fd_stack(Impl& e, bool refinement, int step, int current_frames,
         std::snprintf(kname, sizeof(kname), "fd_key_%s_%02d_%02d.bin",
                       refinement ? "rf" : "bb", e.fd_frame_index, l);
         dump_fd_tensor(e.fd_dump, kname, e.d_fd_key,
-                       sizeof(uint16_t) * tokens * groups * head_dim, s, &e.pinned,
-                       &e.pinned_bytes);
+                       sizeof(uint16_t) * current_frames * tokens * groups * head_dim, s,
+                       &e.pinned, &e.pinned_bytes);
       }
       permute_groups_kernel<<<(kv_total + kCh - 1) / kCh, kCh, 0, s>>>(
           reinterpret_cast<const __nv_bfloat16*>(e.d_fd_key),

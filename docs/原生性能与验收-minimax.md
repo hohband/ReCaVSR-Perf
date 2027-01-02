@@ -77,6 +77,9 @@ ORT FP16 / ORT FP32 权重流式 / TensorRT FP16 / TensorRT FP32(WS) 的复测�
 
 * 运行时依赖：**仅** NVIDIA 驱动 + 静态 CUDA Runtime + 操作系统运行库。
   不使用 PyTorch / ONNX Runtime / TensorRT / Triton / cuBLAS / cuBLASLt / cuDNN。
+  依赖审计产物：`benchmarks/evidence/20270101_recheck/dependencies_windows.txt`
+  （`dumpbin /dependents`；CUDA 执行器只依赖 `KERNEL32.dll`，Vulkan 执行器只依赖
+  `vulkan-1.dll` 与 `KERNEL32.dll`，没有任何推理运行时）。
 * 全部 GPU 计算为自写内核：PTX `mma.m16n8k16` 张量核、注意力、归一化、卷积、
   像素重排等。
 * 数值语义逐条对齐 PyTorch 参考（见 4.4）。
@@ -933,15 +936,24 @@ FlashDecoder 的 cache 现在在初始化时清零。
 
 为定位到具体算子，原生执行器新增 `--dump-fd`（逐层导出 FD 的残差流、归一化 key/value、
 注意力输出、时间投影与空间投影输出），参考侧由 `tools/probe_fd_reference.py --stages`
-导出同一批张量，逐阶段比对（B1 第 0 帧，2026-01-02）：
+导出同一批张量，`tools/compare_fd_stages.py` 逐阶段比对并落盘为证据
+（`benchmarks/evidence/20270101_recheck/fd_stage_compare_B1.json`），
+逐阶段比对（B1 第 0 帧，2026-01-02）：
 
 | 阶段 | max_abs | mean_abs | 参考 RMS | 状态 |
 | --- | ---: | ---: | ---: | --- |
+| `fd_latproj`（latent 投影） | 0.0078 | 0.0007 | 0.228 | 已对齐（BF16 舍入级） |
 | `fd_early`（LR 早期投影） | 0.0078 | 0.0008 | 0.264 | 已对齐（BF16 舍入级） |
-| `fd_in`（FD 输入 = latent 投影 + LR） | 0.0156 | 0.0012 | 0.268 | 修复后已对齐 |
-| `fd_key_bb_00_00`（归一化 key） | 0.0469 | 0.0024 | 1.222 | 修复后已对齐 |
-| `fd_bb_00_00`（backbone 第 0 层残差） | 6.4609 | 0.7659 | 2.057 | **未对齐（注意力核）** |
-| `fd_tp` / `fd_rf_*` / `fd_sp` | 1.9–5.4 | 0.31–0.56 | 0.40–0.57 | 随上游误差传播 |
+| `fd_in`（FD 输入 = latent 投影 + LR） | 0.0156 | 0.0012 | 0.268 | 已对齐（BF16 舍入级） |
+| `fd_key_bb_00_00`（backbone 归一化 key） | 0.0469 | 0.0024 | 1.222 | 已对齐（BF16 舍入级） |
+| `fd_val_bb_00_00`（backbone 归一化 value） | 0.0313 | 0.0029 | 0.857 | 已对齐（BF16 舍入级） |
+| `fd_attnout_bb_00_00`（**注意力输出**） | 2.3386 | 0.3034 | 0.435 | **未对齐（误差 70%）** |
+| `fd_bb_00_00`（backbone 第 0 层残差） | 6.4609 | 0.7659 | 2.057 | 未对齐（继承注意力误差） |
+| `fd_key_rf_*` / `fd_val_rf_*` / `fd_tp` / `fd_rf_*` / `fd_sp` | 1.0–7.5 | 0.16–0.84 | 0.20–1.02 | 随上游误差传播 |
+
+即：**注意力的全部输入张量与参考逐位对齐，而同一层的注意力输出差 70%**，
+剩余缺陷被唯一地定位在 `attn_flash_kernel` 内部（打分、掩码与 RoPE），
+不再有数据流层面的嫌疑。
 
 本轮定位并修复的 FD 缺陷：
 
@@ -964,16 +976,24 @@ FlashDecoder 的 cache 现在在初始化时清零。
 
 **仍未解决**：注意力核的输出（`fd_bb_*`，残差流在第 0 层之后）仍与参考相差
 mean_abs 0.77（参考量级 2.06），端到端 PSNR-Y 只从 12.10 dB 升到 **12.41 dB**。
-因此本节不改写 8.9 的性能表（那一行仍是修复前的二进制）；**Vulkan 后端仍是修复前的实现**，
-同样带着上述 6 个缺陷，需要同步后才能重新给出端到端数字。
+
+**口径提醒**：本节的 12.41 dB 来自**修复后**的二进制，而 8.9 性能表里的
+13.091 s / 13240 MiB 来自**修复前**的二进制 —— 两者不是同一个二进制，不能并列解读。
+修复后二进制的干净端到端实测：**12.800 s / 4.686 fps / 13217 MiB**
+（`benchmarks/evidence/20270101_recheck/cuda_fdfix_B1.json`，steady 13.491 / 12.800 /
+12.761 s）。该测量要求测量期间设备空闲：另一个会话的工作负载会反复占用 GPU
+（利用率 100%、占用 15.3 GB），被污染的读数（88–118 s/次）已剔除，未作为结果使用。
+
+**Vulkan 后端仍是修复前的实现**，同样带着上述 6 个缺陷，需要同步后才能重新给出端到端数字。
 
 ## 9. 未完成项与剩余瓶颈
 
 | 任务 | 状态 | 说明 |
 | --- | --- | --- |
 | 阶段 1：ORT FP16 / ORT FP32 权重流式 / TensorRT FP16 / TensorRT FP32 复测 | **完成** | 全部后端用**校验过的权重**重跑（6 张 FP16/FP32 图 + 14 张 FP32 权重流式子图）。质量回到 2026-12-17 基线（ORT FP16 **45.238 dB** vs 基线 45.24），速度更快：ORT FP16 **13.469 s**、ORT FP32-WS **76.704 s**、TensorRT FP16 **11.832 s**、TensorRT FP32-WS **20.913 s**。数据见 8.9。 |
-| 阶段 2：原生 CUDA 执行器数值验收与性能优化 | **完成**（质量门禁未过，根因已量化） | 性能达标：端到端 **13.091 s / 4.660 fps**（61 帧），是除 TensorRT FP16 外最快的后端；同一口径下 PyTorch 参考的 loop 中位为 **9.218 s**（历史基线 12.606 s），即原生执行器比 PyTorch 参考慢约 42%，但显存峰值更低（13240 MiB vs 15279 MiB），且逐位确定。质量门禁仍未通过，但根因已量化：6 个 step 的 latent 相对冻结参考的 RMS 相对误差 **1.53% → 2.74%**（见 8.8.3），放大来自参考自身用 cuDNN `Conv3d` 而原生用自写 im2col+mma，二者 1 ulp 差异被 DiT 逐层放大约 7%/层。本轮另修复了 FlashDecoder 注意力 `q`/`out` 传反的缺陷（8.8.3）。 |
-| 阶段 3：AMD 原生 Vulkan 执行器 | **完成** | 源码在 `native/vulkan/`：宿主层 + **39 个 GLSL 计算核** + 完整编排层。**本机（RTX 5060 Ti）与目标机（RX 9060 XT 8 GB / RDNA4 / Vulkan 1.4.359）都已端到端跑通 B1 全部 61 帧**。8 GB 预算靠 `--int8-weights`（INT8 权重 + per-output-channel scale）+ `--stream-weights`（DiT 的 FFN 权重留在主机侧按需上传），设备侧只占 **5.07 GiB**。此前的 `VK_ERROR_DEVICE_LOST` 已定位（NVIDIA 驱动 Xid 153，批量提交触发）并改为逐 dispatch 提交，见 5.6。AMD 数字见 5.4 与 8.9。 |
+| 阶段 2：原生 CUDA 执行器数值验收与性能优化 | **实现完成，验收标准未达成** | 交接文档 `docs/性能优化交接-20261217.md` 规定阶段 2 的验收标准是"**稳态速度 ≥ TensorRT FP16（11.832 s）且质量门禁通过**"。实测 **13.091 s / 4.660 fps**（61 帧）：速度**未达标**（慢于 TensorRT FP16，也慢于同口径 PyTorch 参考 9.218 s 约 42%），质量门禁（PSNR-Y ≥ 42.99 dB / SSIM-Y ≥ 0.9940）**未通过**（12.41 dB / 0.2581）。原生执行器是除 TensorRT FP16 外最快的后端；同一口径下 PyTorch 参考的 loop 中位为 **9.218 s**（历史基线 12.606 s），即原生执行器比 PyTorch 参考慢约 42%，但显存峰值更低（13240 MiB vs 15279 MiB），且逐位确定。质量门禁仍未通过，但根因已量化：6 个 step 的 latent 相对冻结参考的 RMS 相对误差 **1.53% → 2.74%**（见 8.8.3），放大来自参考自身用 cuDNN `Conv3d` 而原生用自写 im2col+mma，二者 1 ulp 差异被 DiT 逐层放大约 7%/层。本轮另修复了 FlashDecoder 注意力 `q`/`out` 传反的缺陷（8.8.3）。 |
+| 阶段 3：AMD 原生 Vulkan 执行器 | **实现完成，验收标准未达成** | 源码在 `native/vulkan/`：宿主层 + **39 个 GLSL 计算核** + 完整编排层。**本机（RTX 5060 Ti）与目标机（RX 9060 XT 8 GB / RDNA4 / Vulkan 1.4.359）都已端到端跑通 B1 全部 61 帧**。8 GB 预算靠 `--int8-weights`（INT8 权重 + per-output-channel scale）+ `--stream-weights`（DiT 的 FFN 权重留在主机侧按需上传），目标机上执行器自报设备侧 **4.86 GiB / 7.70 GiB**（本机同模式为
+5.07 GiB；目标机没有外部采样器，该数字来自执行器自身的显存统计）。此前的 `VK_ERROR_DEVICE_LOST` 已定位（NVIDIA 驱动 Xid 153，批量提交触发）并改为逐 dispatch 提交，见 5.6。AMD 数字见 5.4 与 8.9。 |
 | 阶段 4：Pareto 配置矩阵、最快/最低显存/均衡/质量优先四类配置 | **完成** | 生成器 `benchmarks/scripts/pareto_matrix.py` 接受 `--vulkan` / `--vulkan-amd`，矩阵与 Markdown 表在 `benchmarks/evidence/20270101_recheck/pareto_B1.{json,md}`。 |
 | 交付 ZIP `build/minimax-b1-win64.zip` | **完成** | 含 CUDA / Vulkan 两个执行器的源码、构建脚本、工具、证据与文档，`MANIFEST.json` 列出每个文件的 sha256。 |
 | FlashDecoder 与参考实现对齐（8.10） | **部分完成** | 新增 --dump-fd 与 	ools/probe_fd_reference.py --stages，逐阶段比对定位并修复 6 处缺陷（latent 布局、逐头 RMSNorm 权重、refinement 残差流、逐层 KV cache、cache 修剪时机、注意力输出缓冲越界）。FD 的输入与归一化 key 已与参考逐位对齐；注意力核仍差 mean_abs 0.77，端到端 PSNR-Y 12.41 dB。 |

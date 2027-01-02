@@ -115,7 +115,8 @@ class StageRecorder:
                 )
                 block.attention.register_forward_hook(
                     lambda module, inputs, output, tag=f"{stack}{index}": recorder.records.append(
-                        (f"attnout:{tag}", output.detach())
+                        (f"attnout:{tag}",
+                         (output[0] if isinstance(output, tuple) else output).detach())
                     )
                 )
 
